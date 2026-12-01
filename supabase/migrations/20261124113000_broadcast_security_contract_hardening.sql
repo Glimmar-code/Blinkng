@@ -627,15 +627,15 @@ CREATE POLICY dismiss_insert_own ON public.broadcast_dismissals FOR INSERT TO au
   WITH CHECK(user_id=auth.uid() AND public.broadcast_writes_allowed());
 DROP POLICY IF EXISTS reads_insert_own ON public.broadcast_reads;
 CREATE POLICY reads_insert_own ON public.broadcast_reads FOR INSERT TO authenticated
-  WITH CHECK(user_id=auth.uid() AND public.broadcast_app_version_allowed(NULL));
+  WITH CHECK(user_id=auth.uid() AND public.broadcast_writes_allowed());
 DROP POLICY IF EXISTS own_prefs_all ON public.notification_prefs;
 CREATE POLICY own_prefs_all ON public.notification_prefs FOR ALL TO authenticated
   USING(user_id=auth.uid() AND public.broadcast_writes_allowed())
   WITH CHECK(user_id=auth.uid() AND public.broadcast_writes_allowed());
 DROP POLICY IF EXISTS own_device_tokens_all ON public.device_tokens;
 CREATE POLICY own_device_tokens_all ON public.device_tokens FOR ALL TO authenticated
-  USING(user_id=auth.uid() AND public.broadcast_app_version_allowed(NULL))
-  WITH CHECK(user_id=auth.uid() AND public.broadcast_app_version_allowed(NULL));
+  USING(user_id=auth.uid() AND public.broadcast_writes_allowed())
+  WITH CHECK(user_id=auth.uid() AND public.broadcast_writes_allowed());
 
 -- Function-specific grants are explicit; PUBLIC is never the default audience for a definer RPC.
 REVOKE EXECUTE ON FUNCTION public.admin_broadcast_analytics(uuid),public.admin_get_broadcast_audit(uuid,integer),

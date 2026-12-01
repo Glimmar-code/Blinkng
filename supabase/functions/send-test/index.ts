@@ -16,7 +16,7 @@ Deno.serve(async(req)=>{
   const raw=Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");if(!raw)return reply({error:"fcm_secret_missing"},503);const account=JSON.parse(raw),access=await cachedFcmAccessToken(account);
   const title=String(payload.title??b?.title??"BLINK Broadcast test").slice(0,60),body=String(payload.body??b?.body??"Test message").slice(0,240);
   const data={type:"broadcast",target_type:"broadcast",recipient_id:user.user.id,broadcast_id:String(b?.id??"test"),title,body,deep_link:String(payload.deep_link??b?.deep_link??""),image_url:String(b?.image_url??""),cta_label:String(b?.cta_label??""),test:"true"};
-  let sent=0,invalid=0;for(const t of tokens){const res=await sendToken(account.project_id,t.token,data,access);if(res.ok){sent++;continue;}const e=await res.json().catch(()=>({}));if((e?.error?.details??[]).some((x:any)=>x?.errorCode==="UNREGISTERED")){invalid++;await serviceClient.from("device_tokens").update({disabled_at:new Date().toISOString()}).eq("id",t.id);}}
+  let sent=0,invalid=0;for(const t of tokens){const res=await sendToken(account.project_id,t.token,data,access);if(res.ok){sent++;continue;}const e=await res.json().catch(()=>({}));if(e?.error?.status==="UNREGISTERED"||e?.error?.code===404||(e?.error?.details??[]).some((x:any)=>x?.errorCode==="UNREGISTERED")){invalid++;await serviceClient.from("device_tokens").update({disabled_at:new Date().toISOString()}).eq("id",t.id);}}
   return reply({ok:sent>0,sent,invalid_tokens:invalid,recipient:user.user.id,scope:"caller_devices_only"});
  }catch(e){return reply({error:"send_test_failed",message:String(e).slice(0,250)},500);}
 });
