@@ -12,6 +12,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -52,8 +53,8 @@ object MarketContactChannel {
 }
 
 /**
- * Pure, platform-independent contact rules. Kept free of Android types so it can move
- * to shared code for Windows parity (see AGENTS.md shared-first rule).
+ * Pure, platform-independent contact rules. Kept free of Android types except Uri building
+ * so it can move to shared code for Windows parity (see AGENTS.md shared-first rule).
  */
 object MarketContactPolicy {
     fun normalizeNigerianWhatsapp(raw: String): String {
@@ -146,7 +147,7 @@ private fun ContactButton(
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsStateCompat()
+    val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && !reduceMotion) 0.96f else 1f,
         animationSpec = if (reduceMotion) snap() else spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
@@ -185,7 +186,3 @@ private fun ContactButton(
         }
     }
 }
-
-@Composable
-private fun MutableInteractionSource.collectIsPressedAsStateCompat() =
-    androidx.compose.foundation.interaction.run { this@collectIsPressedAsStateCompat.collectIsPressedAsState() }
