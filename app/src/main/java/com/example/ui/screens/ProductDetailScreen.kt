@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
@@ -45,7 +44,6 @@ import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,17 +71,6 @@ import com.example.util.startActivitySafely
 import java.text.NumberFormat
 import java.util.Locale
 
-private fun normalizeMarketWhatsapp(raw: String): String {
-    val digits = raw.filter(Char::isDigit)
-    if (digits.isBlank()) return ""
-    return when {
-        digits.length == 13 && digits.startsWith("234") -> digits
-        digits.length == 11 && digits.startsWith("0") -> "234" + digits.drop(1)
-        digits.length == 10 -> "234" + digits
-        else -> ""
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductDetailScreen(
@@ -105,6 +92,10 @@ fun ProductDetailScreen(
     onUpdateListingStatus: (MarketItem, String) -> Unit = { _, _ -> },
     onDeleteListing: (MarketItem) -> Unit = {},
     isSubmittingOrder: Boolean = false,
+    // Phase 1: seller-enabled contact channels and contact-intent hook. Defaults keep
+    // existing callers compiling and behaving as before (chat + WhatsApp visible).
+    contactChannels: List<String> = MarketContactChannel.DEFAULT,
+    onContactIntent: (MarketItem, String) -> Unit = { _, _ -> },
     isDark: Boolean
 ) {
     val context = LocalContext.current
@@ -143,7 +134,13 @@ fun ProductDetailScreen(
 
     val availableQuantity = item.quantity.coerceAtLeast(0)
     val available = !item.isSold && item.status == "active" && availableQuantity > 0
-    val whatsappNumber = remember(item.sellerWhatsapp) { normalizeMarketWhatsapp(item.sellerWhatsapp) }
+    val visibleContactChannels = remember(contactChannels, item.sellerUsername, item.sellerWhatsapp) {
+        MarketContactPolicy.visibleChannels(
+            enabled = contactChannels,
+            hasUsername = item.sellerUsername.isNotBlank(),
+            hasWhatsapp = MarketContactPolicy.normalizeNigerianWhatsapp(item.sellerWhatsapp).isNotBlank()
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -668,57 +665,40 @@ fun ProductDetailScreen(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                  Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                  ) {
-                    OutlinedButton(
-                        onClick = { onDirectMessage(item.sellerUsername, item.sellerName, item.sellerAvatar) },
-                        enabled = item.sellerUsername.isNotBlank(),
-                        shape = RoundedCornerShape(MarketTokens.PillRadius),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.Chat, null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("DM", fontWeight = FontWeight.Bold)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            val message = "Hi ${item.sellerName}, I saw your ${item.title} listing on BLINK Market."
-                            val url = Uri.parse("https://wa.me/$whatsappNumber")
-                                .buildUpon()
-                                .appendQueryParameter("text", message)
-                                .build()
-                            context.startActivitySafely(
-                                Intent(Intent.ACTION_VIEW, url),
-                                "Unable to open WhatsApp for this listing."
+                  if (visibleContactChannels.isNotEmpty()) {
+                    MarketContactButtons(
+                        channels = visibleContactChannels,
+                        onChat = { onDirectMessage(item.sellerUsername, item.sellerName, item.sellerAvatar) },
+                        onWhatsapp = {
+                            val link = runCatching {
+                                ShareLinkManager.generateShareLink(ShareContentType.MARKET, item.id)
+                            }.getOrDefault("")
+                            val uri = MarketContactPolicy.whatsappUri(
+                                rawNumber = item.sellerWhatsapp,
+                                title = item.title,
+                                price = item.price.toLong(),
+                                link = link
                             )
+                            if (uri != null) {
+                                context.startActivitySafely(
+                                    Intent(Intent.ACTION_VIEW, uri),
+                                    "Unable to open WhatsApp for this listing."
+                                )
+                            }
                         },
-                        enabled = whatsappNumber.isNotBlank(),
-                        shape = RoundedCornerShape(MarketTokens.PillRadius),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier.weight(1.2f)
-                    ) {
-                        Icon(Icons.Default.Call, null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("WhatsApp", fontWeight = FontWeight.Bold)
-                    }
-
-                    Button(
-                        onClick = { showOrderDialog = true },
-                        enabled = available && !isSubmittingOrder,
-                        colors = ButtonDefaults.buttonColors(containerColor = BlinkPink),
-                        shape = RoundedCornerShape(MarketTokens.PillRadius),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier.weight(1.35f)
-                    ) {
-                        Icon(Icons.Default.ShoppingBag, null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(if (isSubmittingOrder) "Sending" else "Request", fontWeight = FontWeight.Bold)
-                    }
+                        onContact = { channel -> onContactIntent(item, channel) }
+                    )
+                  }
+                  Button(
+                      onClick = { showOrderDialog = true },
+                      enabled = available && !isSubmittingOrder,
+                      colors = ButtonDefaults.buttonColors(containerColor = BlinkPink),
+                      shape = RoundedCornerShape(MarketTokens.PillRadius),
+                      modifier = Modifier.fillMaxWidth()
+                  ) {
+                      Icon(Icons.Default.ShoppingBag, null, modifier = Modifier.size(17.dp))
+                      Spacer(modifier = Modifier.width(5.dp))
+                      Text(if (isSubmittingOrder) "Sending" else "Request to buy", fontWeight = FontWeight.Bold)
                   }
                   OutlinedButton(
                       onClick = { onPaystackBuy(item) },
