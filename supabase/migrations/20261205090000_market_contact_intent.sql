@@ -1,9 +1,6 @@
 -- Market chat-first Phase 1: contact options + contact-intent tracking.
 -- STAGED ONLY: not applied to production. Additive and non-destructive.
--- Rollback: drop function public.record_market_contact(uuid,text);
---           drop function public.market_contact_summary(uuid);
---           drop table public.market_contact_events;
---           alter table public.market_items drop column contact_options;
+-- Rollback steps live in docs/integration/market-contact-intent-rollback.md.
 
 alter table public.market_items
   add column if not exists contact_options text[] not null default array['blink_chat','whatsapp']::text[];
@@ -38,8 +35,12 @@ drop policy if exists market_contact_events_seller_read on public.market_contact
 create policy market_contact_events_seller_read on public.market_contact_events
   for select to authenticated using (seller_id = (select auth.uid()));
 
-revoke all on public.market_contact_events from anon, authenticated;
+-- Explicit Data API privileges (least privilege): anon none, authenticated read-only
+-- (further limited by RLS), service_role full access for trusted backend jobs.
+revoke all on public.market_contact_events from anon;
+revoke all on public.market_contact_events from authenticated;
 grant select on public.market_contact_events to authenticated;
+grant select, insert, update, delete on public.market_contact_events to service_role;
 
 create or replace function public.record_market_contact(p_item_id uuid, p_channel text)
 returns boolean
