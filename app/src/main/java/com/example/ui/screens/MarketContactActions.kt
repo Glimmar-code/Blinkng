@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -39,58 +38,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.blinkng.shared.MarketContactChannel
+import com.blinkng.shared.MarketContactPolicy
 import com.example.performance.rememberBlinkReduceMotion
 import kotlinx.coroutines.delay
-import java.text.NumberFormat
-import java.util.Locale
-
-/** Contact channels a seller can enable per listing. Names match the DB check constraint. */
-object MarketContactChannel {
-    const val BLINK_CHAT = "blink_chat"
-    const val WHATSAPP = "whatsapp"
-    const val PHONE = "phone"
-    val DEFAULT = listOf(BLINK_CHAT, WHATSAPP)
-}
 
 /**
- * Pure, platform-independent contact rules. Kept free of Android types except Uri building
- * so it can move to shared code for Windows parity (see AGENTS.md shared-first rule).
+ * Android presentation for Blink/WhatsApp Market contact buttons. The actual contact
+ * rules (number normalization, message text, which channels to show) live in the
+ * shared module as [MarketContactPolicy] / [MarketContactChannel] so Windows can reuse
+ * them without duplicating this logic.
  */
-object MarketContactPolicy {
-    fun normalizeNigerianWhatsapp(raw: String): String {
-        val digits = raw.filter(Char::isDigit)
-        return when {
-            digits.length == 13 && digits.startsWith("234") -> digits
-            digits.length == 11 && digits.startsWith("0") -> "234" + digits.drop(1)
-            digits.length == 10 -> "234" + digits
-            else -> ""
-        }
-    }
-
-    /** "Hi, I saw your {title} (₦{price}) on Blink. Is it still available? {link}" */
-    fun whatsappMessage(title: String, price: Long, link: String): String {
-        val formatted = NumberFormat.getNumberInstance(Locale.US).format(price)
-        return "Hi, I saw your ${title.trim()} (₦$formatted) on Blink. Is it still available? ${link.trim()}".trim()
-    }
-
-    fun whatsappUri(rawNumber: String, title: String, price: Long, link: String): Uri? {
-        val number = normalizeNigerianWhatsapp(rawNumber)
-        if (number.isBlank()) return null
-        return Uri.parse("https://wa.me/$number").buildUpon()
-            .appendQueryParameter("text", whatsappMessage(title, price, link))
-            .build()
-    }
-
-    /** Channels to show: what the seller enabled, limited to what is actually reachable. */
-    fun visibleChannels(enabled: List<String>, hasUsername: Boolean, hasWhatsapp: Boolean): List<String> =
-        (enabled.ifEmpty { MarketContactChannel.DEFAULT }).filter {
-            when (it) {
-                MarketContactChannel.BLINK_CHAT -> hasUsername
-                MarketContactChannel.WHATSAPP -> hasWhatsapp
-                else -> false // phone is reserved until a verified-phone display rule exists
-            }
-        }
-}
 
 /**
  * Animated Blink chat / WhatsApp buttons. Taps call [onContact] first so the caller can
