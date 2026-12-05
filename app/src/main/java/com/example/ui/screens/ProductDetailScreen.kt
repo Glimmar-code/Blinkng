@@ -22,6 +22,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import com.blinkng.shared.BlinkElasticGesturePhysics
+import com.blinkng.shared.MarketContactChannel
+import com.blinkng.shared.MarketContactPolicy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -673,15 +675,15 @@ fun ProductDetailScreen(
                             val link = runCatching {
                                 ShareLinkManager.generateShareLink(ShareContentType.MARKET, item.id)
                             }.getOrDefault("")
-                            val uri = MarketContactPolicy.whatsappUri(
+                            val whatsappUrl = MarketContactPolicy.whatsappUrl(
                                 rawNumber = item.sellerWhatsapp,
                                 title = item.title,
                                 price = item.price.toLong(),
                                 link = link
                             )
-                            if (uri != null) {
+                            if (whatsappUrl.isNotBlank()) {
                                 context.startActivitySafely(
-                                    Intent(Intent.ACTION_VIEW, uri),
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl)),
                                     "Unable to open WhatsApp for this listing."
                                 )
                             }
