@@ -1,0 +1,428 @@
+--- a/app/src/main/java/com/example/ui/screens/PremiumMessagesScreen.kt
++++ b/app/src/main/java/com/example/ui/screens/PremiumMessagesScreen.kt
+@@ -1169,7 +1169,7 @@
+         leadingIcon = {
+             Icon(
+                 Icons.Default.Search,
+-                contentDescription = "Image",
++                contentDescription = "Search",
+                 tint = palette.textSecondary,
+                 modifier = Modifier.size(19.dp)
+             )
+@@ -1439,7 +1439,7 @@
+                 ) {
+                     Icon(
+                         Icons.Default.EmojiEmotions,
+-                        contentDescription = "Image",
++                        contentDescription = "Emoji",
+                         tint = palette.accent,
+                         modifier = Modifier.padding(16.dp).size(26.dp)
+                     )
+@@ -1667,7 +1667,7 @@
+             voiceRecorder.stopAndKeep()
+                 .onSuccess { (uri, _) -> onSendAttachment(uri, "voice") }
+                 .onFailure {
+-                    Toast.makeText(context, "Voice recording could not be saved.", Toast.LENGTH_SHORT).show()
++                    Toast.makeText(context, it.message ?: "Voice recording could not be saved.", Toast.LENGTH_SHORT).show()
+                 }
+         } else {
+             voiceRecorder.cancel()
+@@ -1748,6 +1748,8 @@
+     var showSharedContent by remember(conversation.partnerUsername) { mutableStateOf(false) }
+     var showContactProfile by remember(conversation.partnerUsername) { mutableStateOf(false) }
+     var confirmClearChat by remember(conversation.partnerUsername) { mutableStateOf(false) }
++    var confirmDeleteForEveryone by remember(conversation.partnerUsername) { mutableStateOf<ChatMessage?>(null) }
++    var draftBeforeEdit by remember(conversation.partnerUsername) { mutableStateOf<String?>(null) }
+     var searchVisible by remember(conversation.partnerUsername) { mutableStateOf(false) }
+     var searchQuery by rememberPersistentTextState(
+         key = "chat_search_query",
+@@ -1772,6 +1774,7 @@
+         }
+     }
+     BackHandler(enabled = showContactProfile) { showContactProfile = false }
++    BackHandler(enabled = searchVisible && !showContactProfile) { searchVisible = false; searchQuery = "" }
+     // MESSAGING_RELIABILITY_AUDIT_V3: older pages load only after a real user scroll reaches the top.
+     var userHasScrolled by remember(conversation.id) { mutableStateOf(false) }
+     LaunchedEffect(listState.isScrollInProgress) {
+@@ -1844,19 +1847,19 @@
+         }
+         onPresenceChange("online")
+     }
+-    var cameraOutputFile by remember(conversation.id) {
+-        mutableStateOf<java.io.File?>(null)
++    var cameraOutputPath by rememberSaveable(conversation.id) {
++        mutableStateOf<String?>(null)
+     }
+     val captureChatPhoto = rememberLauncherForActivityResult(
+         ActivityResultContracts.TakePicture()
+     ) { success ->
+-        val file = cameraOutputFile
++        val file = cameraOutputPath?.let { java.io.File(it) }
+         if (success && file != null && file.isFile && file.length() > 0L) {
+             pendingPhotoReview = listOf(ChatPhotoReviewItem(uri = Uri.fromFile(file)))
+         } else {
+             file?.delete()
+         }
+-        cameraOutputFile = null
++        cameraOutputPath = null
+         onPresenceChange("online")
+     }
+     fun launchChatCamera() {
+@@ -1867,14 +1870,14 @@
+             val file = java.io.File.createTempFile(
+                 "blink-camera-", ".jpg", directory
+             )
+-            cameraOutputFile = file
++            cameraOutputPath = file.absolutePath
+             val uri = androidx.core.content.FileProvider.getUriForFile(
+                 context, "${context.packageName}.chatfiles", file
+             )
+             captureChatPhoto.launch(uri)
+         }.onFailure { failure ->
+-            cameraOutputFile?.delete()
+-            cameraOutputFile = null
++            cameraOutputPath?.let { runCatching { java.io.File(it).delete() } }
++            cameraOutputPath = null
+             Toast.makeText(
+                 context, failure.message ?: "Camera is unavailable.",
+                 Toast.LENGTH_SHORT
+@@ -1953,12 +1956,20 @@
+         text = listOf(text.trim(), spoken.trim()).filter { it.isNotBlank() }.joinToString(" ")
+     }
+ 
++    // Presence is throttled: one "typing" update per 3s instead of one per keystroke.
++    var lastTypingSentAt by remember(conversation.id) { mutableStateOf(0L) }
+     LaunchedEffect(conversation.id, text) {
+         if (text.isBlank()) {
++            lastTypingSentAt = 0L
+             onPresenceChange("online")
+         } else {
+-            onPresenceChange("typing")
++            val now = System.currentTimeMillis()
++            if (now - lastTypingSentAt >= 3_000L) {
++                lastTypingSentAt = now
++                onPresenceChange("typing")
++            }
+             delay(1800)
++            lastTypingSentAt = 0L
+             onPresenceChange("online")
+         }
+     }
+@@ -1975,7 +1986,8 @@
+     val albumGroups = remember(matchedMessages) {
+         matchedMessages.filter {
+             !it.imageViewOnce && !it.imageAlbumId.isNullOrBlank() &&
+-                it.imageAlbumSize > 1 && !it.attachedImageUrl.isNullOrBlank()
++                it.imageAlbumSize > 1 && !it.attachedImageUrl.isNullOrBlank() &&
++                !it.deletedForEveryone
+         }.groupBy { it.imageAlbumId.orEmpty() }
+     }
+     val videoAlbumGroups = remember(matchedMessages) {
+@@ -2047,14 +2059,17 @@
+         val clean = value.trim()
+         if (clean.isEmpty()) return
+         val edit = editingMessage
++        var restoredDraft = ""
+         if (edit != null) {
+             interactionActions.onEdit(conversation.partnerUsername, edit, clean)
+             editingMessage = null
++            restoredDraft = draftBeforeEdit.orEmpty()
++            draftBeforeEdit = null
+         } else {
+             onSend(clean, replyingTo?.id)
+             replyingTo = null
+         }
+-        if (value == text) text = ""
++        if (value == text) text = restoredDraft
+         showEmojiRail = false
+     }
+ 
+@@ -2164,7 +2179,7 @@
+                     ) {
+                         Icon(
+                             Icons.Default.PushPin,
+-                            contentDescription = "Image",
++                            contentDescription = "Pinned message",
+                             tint = palette.accent,
+                             modifier = Modifier.size(19.dp)
+                         )
+@@ -2178,7 +2193,7 @@
+                         )
+                         Icon(
+                             Icons.Default.ChevronRight,
+-                            contentDescription = "Image",
++                            contentDescription = null,
+                             tint = palette.textSecondary,
+                             modifier = Modifier.size(20.dp)
+                         )
+@@ -2284,7 +2299,7 @@
+                     onValueChange = { searchQuery = it },
+                     placeholder = { Text("Search this chat", color = palette.textMuted) },
+                     singleLine = true,
+-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Image", tint = palette.textSecondary) },
++                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = palette.textSecondary) },
+                     trailingIcon = {
+                         IconButton(onClick = { searchVisible = false; searchQuery = "" }) {
+                             Icon(Icons.Default.Close, contentDescription = "Close search", tint = palette.textSecondary)
+@@ -2520,7 +2535,7 @@
+                     ) {
+                         Icon(
+                             if (editingMessage != null) Icons.Default.Edit else Icons.Default.Reply,
+-                            contentDescription = "Image",
++                            contentDescription = if (editingMessage != null) "Editing" else "Replying",
+                             tint = palette.accent,
+                             modifier = Modifier.size(18.dp)
+                         )
+@@ -2540,7 +2555,12 @@
+                                 overflow = TextOverflow.Ellipsis
+                             )
+                         }
+-                        IconButton(onClick = { replyingTo = null; editingMessage = null; if (text == target?.text) text = "" }) {
++                        IconButton(onClick = {
++                            val wasEditing = editingMessage != null
++                            replyingTo = null
++                            editingMessage = null
++                            if (wasEditing) { text = draftBeforeEdit.orEmpty(); draftBeforeEdit = null }
++                        }) {
+                             Icon(Icons.Default.Close, contentDescription = "Cancel", tint = palette.textSecondary)
+                         }
+                     }
+@@ -2694,6 +2714,7 @@
+                 selectedMessage = null
+             },
+             onEdit = {
++                if (editingMessage == null) draftBeforeEdit = text.takeIf { it.isNotBlank() }
+                 editingMessage = message
+                 replyingTo = null
+                 text = message.text
+@@ -2704,7 +2725,7 @@
+                 selectedMessage = null
+             },
+             onDeleteForEveryone = {
+-                interactionActions.onDeleteForEveryone(conversation.partnerUsername, message)
++                confirmDeleteForEveryone = message
+                 selectedMessage = null
+             },
+             onToggleStar = {
+@@ -2733,6 +2754,9 @@
+             conversations = allConversations,
+             palette = palette,
+             onForward = { targets ->
++                if (targets.size > 10) {
++                    Toast.makeText(context, "Forwarded to the first 10 chats only.", Toast.LENGTH_SHORT).show()
++                }
+                 targets.take(10).forEach { target -> onForward(target.partnerUsername, message) }
+                 forwardingMessage = null
+             },
+@@ -2842,6 +2866,32 @@
+         )
+     }
+ 
++    confirmDeleteForEveryone?.let { target ->
++        androidx.compose.material3.AlertDialog(
++            onDismissRequest = { confirmDeleteForEveryone = null },
++            title = { Text("Delete for everyone?", color = palette.textPrimary) },
++            text = {
++                Text(
++                    "This removes the message for everyone in this chat. This can't be undone.",
++                    color = palette.textSecondary
++                )
++            },
++            confirmButton = {
++                androidx.compose.material3.TextButton(
++                    onClick = {
++                        confirmDeleteForEveryone = null
++                        interactionActions.onDeleteForEveryone(conversation.partnerUsername, target)
++                    }
++                ) { Text("Delete", color = palette.danger) }
++            },
++            dismissButton = {
++                androidx.compose.material3.TextButton(onClick = { confirmDeleteForEveryone = null }) {
++                    Text("Cancel", color = palette.textSecondary)
++                }
++            }
++        )
++    }
++
+     if (confirmClearChat) {
+         androidx.compose.material3.AlertDialog(
+             onDismissRequest = { confirmClearChat = false },
+@@ -3532,7 +3582,7 @@
+         if (conversation.partnerAvatar.isNotBlank()) {
+             AsyncImage(
+                 model = conversation.partnerAvatar,
+-                contentDescription = "Image",
++                contentDescription = "${conversation.partnerName} profile photo",
+                 contentScale = ContentScale.Crop,
+                 modifier = Modifier
+                     .fillMaxSize()
+@@ -3844,7 +3894,7 @@
+         if (displayOffset > 10f) {
+             Icon(
+                 Icons.Default.Reply,
+-                contentDescription = "Image",
++                contentDescription = "Reply",
+                 tint = palette.accent.copy(alpha = (displayOffset / threshold).coerceIn(.25f, 1f)),
+                 modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 6.dp).size(20.dp)
+             )
+@@ -4857,7 +4907,7 @@
+                         contentAlignment = Alignment.Center
+                     ) {
+                         Icon(Icons.Outlined.Mic,
+-                            contentDescription = "Image",
++                            contentDescription = "Voice message",
+                             tint = palette.textPrimary, modifier = Modifier.size(22.dp))
+                     }
+                 }
+@@ -5410,7 +5460,7 @@
+             Surface(shape = CircleShape, color = palette.accent.copy(alpha = .16f)) {
+                 Icon(
+                     icon,
+-                    contentDescription = "Image",
++                    contentDescription = null,
+                     tint = palette.accent,
+                     modifier = Modifier.padding(10.dp).size(22.dp)
+                 )
+@@ -5461,7 +5511,7 @@
+                 model = call.conversation.partnerAvatar,
+                 error = painterResource(R.drawable.ic_default_profile),
+                 fallback = painterResource(R.drawable.ic_default_profile),
+-                contentDescription = "Image",
++                contentDescription = "${call.conversation.partnerName} profile photo",
+                 contentScale = ContentScale.Crop,
+                 modifier = Modifier
+                     .fillMaxSize()
+@@ -5947,7 +5997,7 @@
+             Surface(shape = CircleShape, color = palette.accent.copy(alpha = .18f)) {
+                 Icon(
+                     Icons.Default.Palette,
+-                    contentDescription = "Image",
++                    contentDescription = null,
+                     tint = palette.accent,
+                     modifier = Modifier.padding(10.dp).size(22.dp)
+                 )
+@@ -5988,7 +6038,7 @@
+             Surface(shape = CircleShape, color = palette.glassElevated) {
+                 Icon(
+                     Icons.Default.Menu,
+-                    contentDescription = "Image",
++                    contentDescription = null,
+                     tint = palette.accent,
+                     modifier = Modifier.padding(10.dp).size(21.dp)
+                 )
+@@ -6013,7 +6063,7 @@
+             Surface(shape = CircleShape, color = palette.glassElevated) {
+                 Icon(
+                     Icons.Default.Notifications,
+-                    contentDescription = "Image",
++                    contentDescription = null,
+                     tint = palette.accent,
+                     modifier = Modifier.padding(10.dp).size(21.dp)
+                 )
+@@ -6087,7 +6137,7 @@
+                         shape = CircleShape,
+                         modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp)
+                     ) {
+-                        Icon(Icons.Default.Check, contentDescription = "Image", modifier = Modifier.padding(3.dp))
++                        Icon(Icons.Default.Check, contentDescription = "Selected", modifier = Modifier.padding(3.dp))
+                     }
+                 }
+             }
+--- a/app/src/main/java/com/example/viewmodel/BlinkViewModel.kt
++++ b/app/src/main/java/com/example/viewmodel/BlinkViewModel.kt
+@@ -83,6 +83,7 @@
+ import kotlinx.coroutines.flow.asSharedFlow
+ import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.flow.collectLatest
++import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.sync.Mutex
+ import kotlinx.coroutines.sync.withLock
+@@ -5559,6 +5560,7 @@
+         viewModelScope.launch(Dispatchers.IO) {
+             offlineContentStore.enqueueMessage(tempId, cleanPartner, cleanText, replyToMessageId)
+             scheduleTextOutboxWorker(uid, offlineContentStore.cachedOwnerUsername())
++            if (!_uiState.value.isOnline) return@launch // stays queued; outbox worker sends it
+             if (!activeOutboxIds.add(tempId)) return@launch
+             try {
+                 chatRepository.sendMessage(cleanPartner, cleanText, replyToMessageId,
+@@ -5595,16 +5597,16 @@
+      * They must never fall back to an ordinary signed-url attachment.
+      */
+     private fun updateAttachmentProgressInState(partnerUsername: String, messageId: String, percent: Int) {
+-        val state = _uiState.value
+-        val conversations = state.conversations.map { conversation ->
+-            if (!conversation.partnerUsername.equals(partnerUsername, true)) conversation
+-            else conversation.copy(messages = conversation.messages.map { message ->
+-                if (message.id == messageId && message.status == MessageStatus.SENDING)
+-                    message.copy(uploadProgress = percent.coerceIn(0, 100))
+-                else message
+-            }.toMutableList())
++        _uiState.update { state ->
++            state.copy(conversations = state.conversations.map { conversation ->
++                if (!conversation.partnerUsername.equals(partnerUsername, true)) conversation
++                else conversation.copy(messages = conversation.messages.map { message ->
++                    if (message.id == messageId && message.status == MessageStatus.SENDING)
++                        message.copy(uploadProgress = percent.coerceIn(0, 100))
++                    else message
++                }.toMutableList())
++            })
+         }
+-        _uiState.value = state.copy(conversations = conversations)
+     }
+ 
+ 
+@@ -7040,9 +7042,31 @@
+         )
+     }
+ 
++    /** Applies edits and delete-for-everyone from realtime UPDATE events (other user or another device). */
++    private fun applyRemoteMessageUpdate(msg: ChatMessage) {
++        if (msg.id.isBlank()) return
++        _uiState.update { state ->
++            var changed = false
++            val updated = state.conversations.map { conversation ->
++                if (conversation.messages.none { it.id == msg.id }) conversation
++                else conversation.copy(messages = conversation.messages.map { existing ->
++                    if (existing.id != msg.id) existing
++                    else {
++                        val deleted = existing.deletedForEveryone || msg.deletedForEveryone
++                        val newText = if (!deleted && msg.text.isNotBlank()) msg.text else existing.text
++                        if (deleted == existing.deletedForEveryone && newText == existing.text) existing
++                        else { changed = true; existing.copy(text = newText, deletedForEveryone = deleted) }
++                    }
++                }.toMutableList())
++            }
++            if (changed) state.copy(conversations = updated) else state
++        }
++    }
++
+     private fun handleIncomingRealtimeMessage(msg: ChatMessage, eventType: String) {
+         val myId = supabaseService.getCurrentUserId().orEmpty()
+         val isMine = msg.isFromMe || (myId.isNotBlank() && msg.senderId == myId)
++        if (!eventType.equals("INSERT", ignoreCase = true)) applyRemoteMessageUpdate(msg)
+         if (isMine) {
+             val state = _uiState.value
+             var changed = false
+@@ -7128,7 +7152,11 @@
+             val latest = _uiState.value
+             val active = chatUiForeground &&
+                 (latest.selectedTab == MainTab.MESSAGES || latest.isConversationFullScreen) &&
+-                latest.activeConversationPartner?.equals(partner, true) == true
++                latest.activeConversationPartner?.let { open ->
++                    open.equals(partner, true) || latest.conversations.any { c ->
++                        c.id == conversationId && c.partnerUsername.equals(open, true)
++                    }
++                } == true
+             val conversations = latest.conversations.toMutableList()
+             val index = conversations.indexOfFirst {
+                 it.id == conversationId || it.partnerUsername.equals(partner, true)
+@@ -7149,7 +7177,7 @@
+                     unreadCount = if (active) 0 else old.unreadCount + 1,
+                     lastOutgoingStatus = null,
+                     lastReceiptMessageId = enriched.id,
+-                    messages = messages.distinctBy { it.id }.sortedBy { it.rawTimestamp.ifBlank { it.timestamp } }.toMutableList()
++                    messages = messages.distinctBy { it.id }.sortedBy { it.rawTimestamp.ifBlank { "9999" } }.toMutableList()
+                 )
+             } else {
+                 conversations.add(
