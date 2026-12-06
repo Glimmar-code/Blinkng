@@ -240,3 +240,11 @@ GRANT EXECUTE ON FUNCTION public.claim_broadcast_dispatch_batch(integer),public.
   public.claim_broadcast_delivery(uuid,uuid,public.broadcast_channel),public.complete_broadcast_delivery(uuid,boolean,text),
   public.broadcast_user_frequency_ok(uuid,public.broadcast_channel,integer,integer),public.broadcast_dispatch_audience(uuid,public.broadcast_channel,uuid,integer),
   public.defer_broadcast_delivery(uuid,uuid,public.broadcast_channel,timestamptz),public.requeue_broadcast_dispatch(uuid,timestamptz) TO service_role;
+
+-- Keep dispatch worker state inaccessible to anonymous Data API callers.
+REVOKE ALL ON TABLE
+  public.broadcast_dispatch_queue,
+  public.broadcast_dispatch_config
+FROM anon;
+REVOKE ALL ON TABLE public.broadcast_dispatch_config FROM anon;
+REVOKE ALL ON TABLE public.broadcast_dispatch_queue FROM anon;

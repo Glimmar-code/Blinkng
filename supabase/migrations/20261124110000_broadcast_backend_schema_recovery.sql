@@ -704,3 +704,25 @@ ALTER TABLE public.notification_prefs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.promo_claims ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.promo_rules ENABLE ROW LEVEL SECURITY;
+
+-- Explicitly deny direct Data API access to backend-owned broadcast tables.
+REVOKE ALL ON TABLE
+  public.broadcast_app_config,
+  public.broadcast_audit_log,
+  public.broadcast_clicks,
+  public.broadcast_daily_rollups,
+  public.broadcast_deliveries,
+  public.broadcast_dismissals,
+  public.broadcast_impressions,
+  public.broadcast_rate_limits,
+  public.broadcast_reads,
+  public.broadcasts,
+  public.broadcasts_changed,
+  public.campaign_participants,
+  public.campaign_progress_events,
+  public.campaign_rules,
+  public.device_tokens,
+  public.notification_prefs,
+  public.promo_claims,
+  public.promo_rules
+FROM anon, authenticated, service_role;

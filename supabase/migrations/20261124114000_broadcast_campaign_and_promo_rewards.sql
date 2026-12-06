@@ -596,3 +596,13 @@ GRANT EXECUTE ON FUNCTION public.broadcast_apply_reward(uuid,uuid,uuid,public.br
   public.broadcast_coin_purchase_campaign_trigger(),public.redeem_broadcast_fee_voucher(uuid,numeric,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.broadcast_backfill_campaign_progress() TO authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.spin_connect_match(text,text,text,text,text,text,boolean) TO authenticated,service_role;
+
+-- Keep reward ledgers inaccessible to anonymous Data API callers.
+REVOKE ALL ON TABLE
+  public.broadcast_campaign_reward_claims,
+  public.broadcast_free_spin_credits,
+  public.broadcast_fee_vouchers
+FROM anon;
+REVOKE ALL ON TABLE public.broadcast_free_spin_credits FROM anon;
+REVOKE ALL ON TABLE public.broadcast_fee_vouchers FROM anon;
+REVOKE ALL ON TABLE public.broadcast_campaign_reward_claims FROM anon;

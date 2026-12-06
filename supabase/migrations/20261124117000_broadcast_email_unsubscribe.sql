@@ -33,3 +33,6 @@ END
 $$;
 REVOKE EXECUTE ON FUNCTION public.broadcast_email_unsubscribe(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.broadcast_email_unsubscribe(text) TO anon,authenticated,service_role;
+
+-- Keep unsubscribe tokens inaccessible to anonymous Data API callers.
+REVOKE ALL ON TABLE public.broadcast_email_unsubscribe_tokens FROM anon;
