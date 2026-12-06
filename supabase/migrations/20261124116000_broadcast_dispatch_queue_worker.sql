@@ -168,7 +168,7 @@ $$;
 
 -- Daily aggregate counters for dismissals, claims and campaign completions.
 CREATE OR REPLACE FUNCTION public.broadcast_daily_counter_trigger()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_kind text; v_bid uuid; v_day date;
 BEGIN
   v_bid:=NEW.broadcast_id;
@@ -180,7 +180,7 @@ BEGIN
     USING v_day,v_bid;
   RETURN NEW;
 END
-$;
+$$;
 DROP TRIGGER IF EXISTS broadcast_daily_dismissal_rollup ON public.broadcast_dismissals;
 CREATE TRIGGER broadcast_daily_dismissal_rollup AFTER INSERT ON public.broadcast_dismissals FOR EACH ROW EXECUTE FUNCTION public.broadcast_daily_counter_trigger();
 DROP TRIGGER IF EXISTS broadcast_daily_claim_rollup ON public.promo_claims;
@@ -189,7 +189,7 @@ DROP TRIGGER IF EXISTS broadcast_daily_conversion_rollup ON public.campaign_part
 CREATE TRIGGER broadcast_daily_conversion_rollup AFTER UPDATE OF completed_at ON public.campaign_participants FOR EACH ROW WHEN (OLD.completed_at IS NULL AND NEW.completed_at IS NOT NULL) EXECUTE FUNCTION public.broadcast_daily_counter_trigger();
 
 CREATE OR REPLACE FUNCTION public.defer_broadcast_delivery(p_broadcast_id uuid,p_user_id uuid,p_channel public.broadcast_channel,p_until timestamptz)
-RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_id uuid;
 BEGIN
   IF p_until<=now() OR p_until>now()+interval '24 hours' THEN p_until:=now()+interval '15 minutes'; END IF;
@@ -200,17 +200,17 @@ BEGIN
   RETURNING id INTO v_id;
   RETURN v_id;
 END
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.requeue_broadcast_dispatch(p_id uuid,p_until timestamptz DEFAULT NULL)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
   UPDATE public.broadcast_dispatch_queue SET status='pending',attempts=greatest(attempts-1,0),locked_at=null,
     next_attempt_at=coalesce(p_until,now()+interval '5 minutes'),updated_at=now()
     WHERE id=p_id AND status IN ('processing','pending');
   RETURN FOUND;
 END
-$;
+$$;
 
 CREATE EXTENSION IF NOT EXISTS pg_net;
 CREATE OR REPLACE FUNCTION public.broadcast_dispatch_cron_tick()

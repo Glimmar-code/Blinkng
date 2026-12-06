@@ -579,7 +579,7 @@ begin
     ], null))
   );
 end;
-$function$
+$function$;
 
 
 -- Idempotent backfill may be run after migration, under admin/service-role only.

@@ -47,12 +47,12 @@ END
 $$;
 
 CREATE OR REPLACE FUNCTION public.broadcast_writes_allowed()
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   SELECT public.broadcast_app_version_allowed(NULL)
     AND NOT coalesce((public.get_broadcast_blocking_state()->>'maintenance')::boolean,false)
-$;
+$$;
 CREATE OR REPLACE FUNCTION public.broadcast_require_current_app()
-RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $
+RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 BEGIN
   IF coalesce((public.get_broadcast_blocking_state()->>'maintenance')::boolean,false) THEN
     RAISE EXCEPTION 'MAINTENANCE_MODE' USING ERRCODE='55000';
@@ -61,7 +61,7 @@ BEGIN
     RAISE EXCEPTION 'FORCE_UPDATE_REQUIRED' USING ERRCODE='55000';
   END IF;
 END
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.broadcast_audience_match(p_user uuid,p_audience jsonb,p_app_version text DEFAULT NULL)
 RETURNS boolean
@@ -133,7 +133,7 @@ AS $$
 $$;
 
 CREATE OR REPLACE FUNCTION public.get_broadcast_blocking_state()
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   SELECT jsonb_build_object(
     'maintenance',coalesce(c.maintenance_enabled,false) OR m.id IS NOT NULL,
     'message',coalesce(m.body,c.maintenance_message),'maintenance_broadcast_id',m.id,
@@ -154,7 +154,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $
     ORDER BY b.priority DESC,b.starts_at DESC LIMIT 1
   ) f ON true
   WHERE c.id=true
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.broadcast_log(p_actor uuid,p_action text,p_broadcast uuid,p_before jsonb,p_after jsonb)
 RETURNS void
