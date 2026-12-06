@@ -72,6 +72,7 @@ import com.example.ui.theme.BlinkPink
 import com.example.util.startActivitySafely
 import java.text.NumberFormat
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -124,6 +125,7 @@ fun ProductDetailScreen(
     var offerMessage by remember(item.id) { mutableStateOf("") }
     var sellerCard by remember(item.sellerId) { mutableStateOf<org.json.JSONObject?>(null) }
     val sellerService = remember { com.example.data.supabase.SupabaseService() }
+    val contactIntentScope = rememberCoroutineScope()
     LaunchedEffect(item.sellerId) {
         sellerCard = if (item.sellerId.isNotBlank()) sellerService.getMarketSellerCard(item.sellerId) else null
     }
@@ -688,7 +690,15 @@ fun ProductDetailScreen(
                                 )
                             }
                         },
-                        onContact = { channel -> onContactIntent(item, channel) }
+                        onContact = { channel ->
+                            onContactIntent(item, channel)
+                            // Fire-and-forget: the backend de-duplicates per buyer/listing/
+                            // channel/day and no-ops until the staged migration is applied,
+                            // so this never blocks or affects the button's own animation.
+                            contactIntentScope.launch {
+                                runCatching { sellerService.recordMarketContact(item.id, channel) }
+                            }
+                        }
                     )
                   }
                   Button(
