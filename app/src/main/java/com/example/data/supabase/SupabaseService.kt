@@ -4134,6 +4134,37 @@ suspend fun uploadPostMedia(
         }.getOrNull()
     }
 
+    /**
+     * Records a buyer's contact-intent tap (Blink chat / WhatsApp / phone) against a
+     * listing, via the `record_market_contact` RPC. The server ignores self-contact and
+     * inactive listings and de-duplicates per buyer/listing/channel/day, so this is
+     * safe to call on every tap. Requires the staged
+     * 20261205090000_market_contact_intent.sql migration to be applied; until then this
+     * call fails silently (returns false) and the contact buttons still work normally.
+     */
+    suspend fun recordMarketContact(itemId: String, channel: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(itemId)) return@withContext false
+        if (channel !in setOf(
+                com.blinkng.shared.MarketContactChannel.BLINK_CHAT,
+                com.blinkng.shared.MarketContactChannel.WHATSAPP,
+                com.blinkng.shared.MarketContactChannel.PHONE
+            )
+        ) return@withContext false
+        runCatching {
+            val body = JSONObject()
+                .put("p_item_id", itemId)
+                .put("p_channel", channel)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/record_market_contact", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(parseSupabaseError(raw, "Could not record contact."))
+                raw.trim().trim('"').toBooleanStrictOrNull() ?: false
+            }
+        }.getOrDefault(false)
+    }
+
     suspend fun reportMarketItem(itemId: String, reason: String, details: String = ""): Boolean = withContext(Dispatchers.IO) {
         if (!isValidUuid(itemId) || reason.trim().length < 3) return@withContext false
         try {

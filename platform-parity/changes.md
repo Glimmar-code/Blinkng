@@ -1,3 +1,7 @@
+## 2026-12-06 — Android Market contact-intent wiring (PR #711)
+
+- **PARITY-EXCEPTION: android-market-contact-intent-wiring-20261206** — This PR wires Android product-detail contact taps to the existing `record_market_contact` RPC through the Android Supabase service. The server-side deduplication, authorization and channel contract remain unchanged, and the Android UI continues to launch the existing chat/WhatsApp/phone actions.
+- **Windows equivalent:** Windows retains its existing desktop Market contact affordances and shared channel policy; separate desktop event wiring can be validated in a follow-up Windows-native change. This PR does not claim new Windows analytics or contact UI.
 ## 2026-11-23 — Signup and onboarding reliability repair
 
 - **Shared:** Android and Windows validate required real/non-future birthdays, gender, optional normalized phone numbers and student/non-student campus details through `BlinkOnboardingPolicy.basicsValidationMessage`.
