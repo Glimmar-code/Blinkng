@@ -1,3 +1,8 @@
+## 2026-12-06 — Contest topic rail presentation (PR #713)
+
+- **PARITY-EXCEPTION: android-contest-topic-rail-20261206** — This PR changes only the Android Compose contest-topic browsing rail, search field and compact topic cards. It does not change contest data, RPCs, permissions, ranking, or shared business rules.
+- **Windows equivalent:** Windows retains its existing desktop contest-topic navigation and the same backend/topic contract; the Android rail’s touch layout and compact presentation require separate desktop UX work and are not claimed as Windows parity in this PR.
+
 ## 2026-11-23 — Signup and onboarding reliability repair
 
 - **Shared:** Android and Windows validate required real/non-future birthdays, gender, optional normalized phone numbers and student/non-student campus details through `BlinkOnboardingPolicy.basicsValidationMessage`.
