@@ -726,3 +726,21 @@ REVOKE ALL ON TABLE
   public.promo_claims,
   public.promo_rules
 FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.broadcast_audit_log FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.broadcast_clicks FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.broadcast_daily_rollups FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.broadcast_deliveries FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.broadcast_dismissals FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.broadcast_impressions FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.broadcast_rate_limits FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.broadcast_reads FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.broadcasts FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.broadcasts_changed FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.campaign_participants FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.campaign_progress_events FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.campaign_rules FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.device_tokens FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.notification_prefs FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.promo_claims FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.promo_rules FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.broadcast_app_config FROM anon, authenticated, service_role;
