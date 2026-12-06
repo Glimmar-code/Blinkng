@@ -2,6 +2,8 @@
 -- Exact deployed function bodies reconstructed from the read-only production snapshot.
 -- This migration is additive/replacement only: CREATE OR REPLACE FUNCTION.
 -- Apply to a disposable Testlab Supabase branch after schema migration 20261124110000.
+-- destructive-change-reviewed
+-- rollback-plan: use the paired supabase/rollback/20261124111000_broadcast_backend_rpc_recovery.down.sql to revoke recovered Broadcast RPC execution; do not drop shared tables or data.
 
 CREATE OR REPLACE FUNCTION public.admin_blink_live_campaign_analytics(p_days integer DEFAULT 30)
  RETURNS jsonb
