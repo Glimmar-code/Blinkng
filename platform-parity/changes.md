@@ -1,3 +1,7 @@
+## 2026-12-06 — Android broadcast repository binding (PR #710)
+
+- **PARITY-EXCEPTION: android-broadcast-supabase-repository-20261206** — This PR replaces Android broadcast read-path placeholders with the authenticated Android Supabase repository and binds the Android ViewModel to it. The implementation uses Android session/token and device-token plumbing; it does not add a new broadcast schema, entitlement, permission or cross-platform business rule.
+- **Windows equivalent:** Windows retains its existing `BlinkBroadcastRepositoryAdapter`/desktop-native integration and the same shared broadcast model and RPC contract. A Windows repository binding, if needed, requires separate desktop authentication and notification-device validation; this PR does not claim that work complete.
 ## 2026-11-23 — Signup and onboarding reliability repair
 
 - **Shared:** Android and Windows validate required real/non-future birthdays, gender, optional normalized phone numbers and student/non-student campus details through `BlinkOnboardingPolicy.basicsValidationMessage`.
