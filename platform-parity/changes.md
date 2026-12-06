@@ -1,3 +1,7 @@
+## 2026-12-06 — Android chat hydration and voice-recorder hardening (PR #705)
+
+- **PARITY-EXCEPTION: android-chat-hydration-and-voice-recorder-20261206** — This PR is limited to Android lifecycle/platform behavior: a bounded Compose empty-inbox hydration timeout and Android `MediaRecorder` construction, minimum-duration handling and cache-file cleanup. No shared message contract, server RPC, storage bucket or permission semantics change.
+- **Windows equivalent:** Windows retains its existing desktop inbox loading behavior and native audio-input/voice-message path; Android `MediaRecorder`, cache files and Compose hydration timing have no direct desktop implementation. This PR does not claim a Windows voice-recorder rewrite.
 ## 2026-11-23 — Signup and onboarding reliability repair
 
 - **Shared:** Android and Windows validate required real/non-future birthdays, gender, optional normalized phone numbers and student/non-student campus details through `BlinkOnboardingPolicy.basicsValidationMessage`.
