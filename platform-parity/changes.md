@@ -3,6 +3,11 @@
 - **PARITY-EXCEPTION: android-market-seller-registration-cleanup-20261206** — This PR changes Android Compose seller-registration presentation and local form validation: clearer missing-field feedback, university canonicalization and phone prefill. It adds no seller role, approval, payment, privacy, RPC or backend contract.
 - **Windows equivalent:** Windows retains its existing desktop seller-registration flow and the same seller/profile contract; the Android form layout, dropdowns and touch feedback require separate native desktop UX validation and are not claimed as Windows parity here.
 
+## 2026-12-06 — Market empty-state presentation cleanup (PR #712)
+
+- **PARITY-EXCEPTION: android-market-empty-state-cleanup-20261206** — This PR only changes Android Compose Market presentation: empty private-offer/order cards are omitted and helper copy is shortened. It adds no Market data, permission, RPC, payment or business-rule behavior. Windows keeps its existing desktop Market cards and empty-state presentation; a future desktop copy/layout change requires separate native Windows UX review.
+- **Windows equivalent:** The existing Windows Market surface continues to use the same listings, order and offer contracts and remains the desktop-native equivalent; this PR does not claim pixel or layout parity.
+
 ## 2026-11-23 — Signup and onboarding reliability repair
 
 - **Shared:** Android and Windows validate required real/non-future birthdays, gender, optional normalized phone numbers and student/non-student campus details through `BlinkOnboardingPolicy.basicsValidationMessage`.
