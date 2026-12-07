@@ -200,64 +200,48 @@ fun MarketScreen(
             }
         }
         item {
-            Column(
+            // One header: the title and a single supporting line (previously four repeated taglines).
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 10.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    Surface(
+                        shape = RoundedCornerShape(MarketTokens.ButtonRadius),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(MarketTokens.ButtonRadius),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        ) {
-                            Icon(
-                                Icons.Default.Storefront,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(9.dp).size(24.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                "Market / campus finds",
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = (-0.3).sp
-                            )
-                            Text(
-                                "Buy from people you already trust",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            Icons.Default.Storefront,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(9.dp).size(24.dp)
+                        )
                     }
-
-                    FilledTonalIconButton(onClick = onRefresh, enabled = !isLoading) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh Market")
+                    Column {
+                        Text(
+                            "Market",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-0.3).sp
+                        )
+                        Text(
+                            "Campus finds from people you trust",
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    "Campus finds from people you trust",
-                    fontSize = 26.sp,
-                    lineHeight = 30.sp,
-                    fontWeight = FontWeight.Black
-                )
-                Text(
-                    "Buy, sell, and connect with students around you.",
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+
+                FilledTonalIconButton(onClick = onRefresh, enabled = !isLoading) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh Market")
+                }
             }
         }
 
@@ -283,7 +267,7 @@ fun MarketScreen(
                         onValueChange = { searchQuery = it.take(80) },
                         placeholder = {
                             Text(
-                                "Search items, sellers, campus or category",
+                                "Search Market",
                                 fontSize = 13.sp
                             )
                         },
@@ -385,37 +369,6 @@ fun MarketScreen(
             }
         }
 
-        if (viewerId.isNotBlank()) {
-            item {
-                MarketOrdersPanel(
-                    userId = viewerId,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-            }
-        }
-
-        if (viewerId.isNotBlank()) {
-            item {
-                MarketOffersPanel(
-                    userId = viewerId,
-                    listings = items,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-            }
-        }
-
-        if (isSellerActive && viewerId.isNotBlank()) {
-            item {
-                MarketSellerInsightsPanel(
-                    sellerId = viewerId,
-                    loadedItems = items,
-                    isGold = sellerVerificationActive && verificationBadge == VerificationBadge.GOLD,
-                    onOpenListing = onItemClick,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
-        }
-
         if (viewerUniversity.isNotBlank()) {
             item {
                 Row(
@@ -452,13 +405,13 @@ fun MarketScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                if (isSellerActive) "Seller approval pending" else if (sellerVerificationActive) "Become a BLINK Seller — Free" else "Verify to Sell on BLINK",
+                                if (isSellerActive) "Seller approval pending" else if (sellerVerificationActive) "Sell on Market" else "Verify to sell",
                                 fontWeight = FontWeight.Black,
                                 color = MaterialTheme.colorScheme.inverseOnSurface
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                if (isSellerActive) "A separate Market review is needed before you can publish products." else if (sellerVerificationActive) "Complete seller registration to publish products." else "An active blue tick is required. Renew if your verification expired.",
+                                if (isSellerActive) "BLINK reviews new stores before you can publish." else if (sellerVerificationActive) "Free to register. Publish products after review." else "An active blue tick is required to sell.",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
                             )
@@ -469,7 +422,7 @@ fun MarketScreen(
                             shape = RoundedCornerShape(MarketTokens.PillRadius),
                             modifier = Modifier.testTag("market_become_seller_btn")
                         ) {
-                            Text(if (isSellerActive) "Refresh" else if (sellerVerificationActive) "Register" else "Verify / Renew", fontWeight = FontWeight.Bold)
+                            Text(if (isSellerActive) "Refresh" else if (sellerVerificationActive) "Register" else "Verify", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -506,6 +459,36 @@ fun MarketScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Orders and offers only render when there is something to show, so they no
+        // longer push the listings down with empty "No orders / No offers" cards.
+        if (viewerId.isNotBlank()) {
+            item {
+                MarketOrdersPanel(
+                    userId = viewerId,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+            item {
+                MarketOffersPanel(
+                    userId = viewerId,
+                    listings = items,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        if (isSellerActive && viewerId.isNotBlank()) {
+            item {
+                MarketSellerInsightsPanel(
+                    sellerId = viewerId,
+                    loadedItems = items,
+                    isGold = sellerVerificationActive && verificationBadge == VerificationBadge.GOLD,
+                    onOpenListing = onItemClick,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
             }
         }
 
