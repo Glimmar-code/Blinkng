@@ -642,8 +642,8 @@ private fun FeedTabLabel(label: String, selected: Boolean, modifier: Modifier, o
 }
 
 /**
- * Single-action Feed create button: tap always opens Create Post.
- * The parent controls the six-second idle expansion of the optional label.
+ * One stable create speed-dial: the Home feed owns this single action boundary.
+ * The Spin entry may appear above it, but CreatePostFab remains the create-post action.
  */
 @Composable
 fun CreatePostFab(
