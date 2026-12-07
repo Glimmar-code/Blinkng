@@ -3897,3 +3897,2449 @@ suspend fun uploadPostMedia(
         }.toSet()
         items.map { item -> item.copy(isSaved = item.id in wishlistIds) }
     }
+
+    suspend fun fetchMyMarketItems(limit: Int = 100): List<MarketItem> = withContext(Dispatchers.IO) {
+        val uid = getCurrentUserId() ?: return@withContext emptyList()
+        try {
+            val request = newRequestBuilder(
+                "/rest/v1/market_items?select=*&seller_id=eq.${encodeValue(uid)}&order=created_at.desc&limit=${limit.coerceIn(1,200)}",
+                authenticated = true
+            ).get().build()
+            executeRequest(request).use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(parseSupabaseError(body, "Your listings could not be loaded."))
+                val array = JSONArray(if (body.isBlank()) "[]" else body)
+                val parsed = buildList {
+                    for (i in 0 until array.length()) {
+                        parseMarketItem(array.getJSONObject(i))?.let(::add)
+                    }
+                }
+                val savedIds = fetchMyMarketWishlistIds(parsed.map { it.id })
+                parsed.map { item -> item.copy(isSaved = item.id in savedIds) }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "MARKET_MINE exception", e)
+            emptyList()
+        }
+    }
+
+    // Fetch the saved state only for visible listings. This avoids silently
+    // dropping items when a buyer has more than 1,000 saved listings.
+    private suspend fun fetchMyMarketWishlistIds(itemIds: List<String>): Set<String> = withContext(Dispatchers.IO) {
+        if (getCurrentUserId().isNullOrBlank()) return@withContext emptySet()
+        val ids = itemIds.filter(::isValidUuid).distinct().take(200)
+        if (ids.isEmpty()) return@withContext emptySet()
+        runCatching {
+            executeRequest(
+                newRequestBuilder(
+                    "/rest/v1/marketplace_wishlist?select=item_id&item_id=in.(${ids.joinToString(",")})&limit=200",
+                    authenticated = true
+                ).get().build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(raw, "Unable to retrieve saved listings."))
+                }
+                val arr = JSONArray(if (raw.isBlank()) "[]" else raw)
+                buildSet {
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.optString("item_id")?.takeIf(String::isNotBlank)?.let(::add)
+                    }
+                }
+            }
+        }.onFailure { Log.w(TAG, "MARKET_WISHLIST_LOOKUP exception", it) }.getOrDefault(emptySet())
+    }
+
+
+    suspend fun uploadMarketMedia(
+        userId: String,
+        bytes: ByteArray,
+        mimeType: String
+    ): String? = withContext(Dispatchers.IO) {
+        if (userId.isBlank() || bytes.isEmpty() || bytes.size > 10 * 1024 * 1024) return@withContext null
+        try {
+            val normalizedMime = mimeType.ifBlank { "image/jpeg" }
+            val extension = when {
+                normalizedMime.contains("png", true) -> "png"
+                normalizedMime.contains("webp", true) -> "webp"
+                normalizedMime.contains("heic", true) -> "heic"
+                normalizedMime.contains("heif", true) -> "heif"
+                else -> "jpg"
+            }
+            val objectPath = "users/$userId/listings/${UUID.randomUUID()}.$extension"
+            val request = newRequestBuilder(
+                "/storage/v1/object/market-media/$objectPath",
+                authenticated = true
+            )
+                .addHeader("Content-Type", normalizedMime)
+                .addHeader("x-upsert", "false")
+                .post(bytes.toRequestBody(normalizedMime.toMediaType()))
+                .build()
+
+            executeRequest(request).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(raw, "Listing photo upload failed."))
+                }
+            }
+            "$baseUrl/storage/v1/object/public/market-media/$objectPath"
+        } catch (e: Exception) {
+            Log.e(TAG, "MARKET_MEDIA_UPLOAD exception", e)
+            null
+        }
+    }
+
+    /** Bounded video upload; keep the main APK independent of optional media. */
+    suspend fun uploadMarketVideo(userId: String, bytes: ByteArray, mimeType: String): String? =
+        withContext(Dispatchers.IO) {
+            if (!isValidUuid(userId) || bytes.isEmpty() ||
+                bytes.size > 25 * 1024 * 1024 ||
+                mimeType !in setOf("video/mp4", "video/webm")
+            ) return@withContext null
+            runCatching {
+                val ext = if (mimeType == "video/webm") "webm" else "mp4"
+                val path = "users/$userId/listings/${UUID.randomUUID()}.$ext"
+                val response = executeRequest(
+                    newRequestBuilder("/storage/v1/object/market-video/$path",true)
+                        .addHeader("Content-Type",mimeType)
+                        .addHeader("x-upsert","false")
+                        .post(bytes.toRequestBody(mimeType.toMediaType()))
+                        .build()
+                )
+                response.use { reply ->
+                    if (!reply.isSuccessful) {
+                        throw IllegalStateException("Market video upload was rejected.")
+                    }
+                }
+                "$baseUrl/storage/v1/object/public/market-video/$path"
+            }.onFailure { Log.w(TAG,"MARKET_VIDEO_UPLOAD failed",it) }.getOrNull()
+        }
+
+    suspend fun deleteStagedMarketVideo(userId: String, url: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val prefix = "$baseUrl/storage/v1/object/public/market-video/users/$userId/listings/"
+            val name = url.removePrefix(prefix)
+            if (!isValidUuid(userId) || !url.startsWith(prefix) ||
+                !Regex("^[a-fA-F0-9-]{36}\\.(mp4|webm)$").matches(name)
+            ) return@withContext false
+            runCatching {
+                executeRequest(
+                    newRequestBuilder("/storage/v1/object/market-video/users/$userId/listings/$name",true)
+                        .delete().build()
+                ).use { it.isSuccessful }
+            }.getOrDefault(false)
+        }
+
+    // Best-effort cleanup for photos uploaded during a listing attempt that failed.
+    // Only delete objects in this authenticated user's own listings folder.
+    suspend fun deleteStagedMarketMedia(userId: String, publicUrl: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(userId)) return@withContext false
+        val prefix = "$baseUrl/storage/v1/object/public/market-media/users/$userId/listings/"
+        if (!publicUrl.startsWith(prefix)) return@withContext false
+        val filename = publicUrl.removePrefix(prefix)
+        if (!Regex("^[0-9a-fA-F-]{36}\\.(jpg|jpeg|png|webp|heic|heif)$").matches(filename)) return@withContext false
+        runCatching {
+            executeRequest(
+                newRequestBuilder(
+                    "/storage/v1/object/market-media/users/$userId/listings/$filename",
+                    authenticated = true
+                ).delete().build()
+            ).use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    suspend fun createMarketItem(item: MarketItem): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val userId = getCurrentUserId() ?: return@withContext false
+            val cleanImages = item.images.map(String::trim).filter(String::isNotBlank).distinct().take(8)
+            if (cleanImages.isEmpty()) return@withContext false
+
+            val json = JSONObject().apply {
+                put("seller_id", userId)
+                put("title", item.title.trim().take(120))
+                put("price", item.price)
+                put("category", item.category)
+                put("condition", item.condition)
+                put("description", item.description.trim().take(4000))
+                put("image_url", cleanImages.first())
+                put("image_urls", JSONArray(cleanImages))
+                put("seller_username", item.sellerUsername)
+                put("seller_name", item.sellerName)
+                put("seller_avatar", item.sellerAvatar)
+                put("seller_phone", item.sellerPhone)
+                put("seller_whatsapp", item.sellerWhatsapp)
+                put("university", item.university)
+                put("location", item.location)
+                put("quantity", item.quantity.coerceIn(1, 9999))
+                put("currency", "NGN")
+                put("status", "active")
+                put("negotiable", item.isNegotiable)
+                put("delivery_method", item.deliveryMethod)
+                put("pickup_location", item.pickupLocation)
+                item.videoUrl.takeIf(String::isNotBlank)?.let { put("video_url", it) }
+                item.mediaDigest.takeIf { it.matches(Regex("^[a-f0-9]{64}$")) }?.let { put("media_digest", it) }
+            }
+
+            executeRequest(
+                newRequestBuilder("/rest/v1/market_items", authenticated = true)
+                    .addHeader("Prefer", "return=representation")
+                    .post(json.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    Log.e(TAG, "MARKET_CREATE failed: ${response.code} $raw")
+                    return@use false
+                }
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "MARKET_CREATE exception", e)
+            false
+        }
+    }
+
+    suspend fun toggleMarketWishlist(itemId: String): Boolean? = withContext(Dispatchers.IO) {
+        if (!isValidUuid(itemId)) return@withContext null
+        try {
+            val body = JSONObject().put("p_item_id", itemId)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/toggle_marketplace_wishlist", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(parseSupabaseError(raw, "Could not update saved listing."))
+                raw.trim().trim('"').toBooleanStrictOrNull()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "MARKET_WISHLIST exception", e)
+            null
+        }
+    }
+
+    suspend fun recordMarketView(
+        itemId: String,
+        eventId: String = java.util.UUID.randomUUID().toString()
+    ): Long? = withContext(Dispatchers.IO) {
+        if (!isValidUuid(itemId) || !isValidUuid(eventId)) return@withContext null
+        runCatching {
+            val body = JSONObject()
+                .put("p_item_id", itemId)
+                .put("p_event_id", eventId)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/record_marketplace_view", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(parseSupabaseError(raw, "Could not record listing view."))
+                raw.trim().trim('"').toLongOrNull()
+            }
+        }.getOrNull()
+    }
+
+    suspend fun reportMarketItem(itemId: String, reason: String, details: String = ""): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(itemId) || reason.trim().length < 3) return@withContext false
+        try {
+            val body = JSONObject()
+                .put("p_item_id", itemId)
+                .put("p_reason", reason.trim())
+                .put("p_details", details.trim().take(1000))
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/report_marketplace_item", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(parseSupabaseError(raw, "Report could not be submitted."))
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "MARKET_REPORT exception", e)
+            false
+        }
+    }
+
+    suspend fun updateMarketListingStatus(itemId: String, status: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(itemId)) return@withContext false
+        try {
+            val body = JSONObject().put("p_item_id", itemId).put("p_status", status.trim().lowercase(Locale.US))
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/update_marketplace_listing_status", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(parseSupabaseError(raw, "Listing status could not be updated."))
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "MARKET_STATUS exception", e)
+            false
+        }
+    }
+
+    suspend fun deleteMarketListing(itemId: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(itemId)) return@withContext false
+        try {
+            val body = JSONObject().put("p_item_id", itemId)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/delete_marketplace_listing", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(parseSupabaseError(raw, "Listing could not be removed."))
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "MARKET_DELETE exception", e)
+            false
+        }
+    }
+
+    suspend fun createMarketplaceOrder(itemId: String, quantity: Int = 1): String? = withContext(Dispatchers.IO) {
+        if (!isValidUuid(itemId)) return@withContext null
+        try {
+            val body = JSONObject()
+                .put("p_item_id", itemId)
+                .put("p_quantity", quantity.coerceIn(1,20))
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/create_marketplace_order", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(parseSupabaseError(raw, "Purchase request could not be created."))
+                raw.trim().trim('"').takeIf { isValidUuid(it) }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "MARKET_ORDER_CREATE exception", e)
+            null
+        }
+    }
+
+    suspend fun updateMarketplaceOrderStatus(orderId: String, status: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(orderId)) return@withContext false
+        try {
+            val body = JSONObject()
+                .put("p_order_id", orderId)
+                .put("p_status", status.trim().lowercase(Locale.US))
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/update_marketplace_order_status", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(parseSupabaseError(raw, "Order status could not be updated."))
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "MARKET_ORDER_STATUS exception", e)
+            false
+        }
+    }
+
+    // ============================================================
+    // MESSAGES
+    // ============================================================
+    suspend fun fetchMessages(): List<ChatConversation> = withContext(Dispatchers.IO) {
+        val uid = getCurrentUserId() ?: return@withContext emptyList()
+        val raw = executeRequest(newRequestBuilder("/rest/v1/messages?select=*&order=created_at.asc&limit=300", true).get().build()).use { r ->
+            val b = r.body?.string().orEmpty()
+            if (!r.isSuccessful) return@withContext emptyList()
+            b
+        }
+        val arr = JSONArray(if (raw.isBlank()) "[]" else raw)
+        val groups = mutableMapOf<String, MutableList<ChatMessage>>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val cid = o.optString("conversation_id")
+            val sender = o.optString("sender_id")
+            if (cid.isBlank() || sender.isBlank()) continue
+            val isMine = sender == uid
+            val msg = ChatMessage(
+                id = o.optString("id"),
+                senderId = sender,
+                text = o.optString("content"),
+                timestamp = formatTimeAgo(o.optString("created_at")),
+                isFromMe = isMine,
+                conversationId = cid,
+                rawTimestamp = o.optString("created_at"),
+                isRead = o.optBoolean("is_read", false),
+                status = MessageStatus.SENT
+            )
+            groups.getOrPut(cid) { mutableListOf() }.add(msg)
+        }
+        groups.map { (cid, msgs) ->
+            val sorted = msgs.sortedBy { it.rawTimestamp }
+            val other = executeRequest(newRequestBuilder("/rest/v1/conversation_participants?conversation_id=eq.${encodeValue(cid)}&user_id=neq.${encodeValue(uid)}&select=user_id&limit=1", true).get().build()).use { r ->
+                val b = r.body?.string().orEmpty()
+                if (!r.isSuccessful || b == "[]" || b.isBlank()) "" else JSONArray(b).optJSONObject(0)?.optString("user_id").orEmpty()
+            }
+            val prof = other.takeIf { isValidUuid(it) }?.let { fetchProfileById(it) }
+            ChatConversation(
+                id = cid,
+                partnerUsername = prof?.username ?: other,
+                partnerId = other,
+                partnerName = prof?.fullName ?: other,
+                partnerAvatar = prof?.avatarUrl.orEmpty(),
+                isOnline = prof?.onlineNow ?: false,
+                lastMessage = sorted.lastOrNull()?.text.orEmpty(),
+                lastMessageTime = sorted.lastOrNull()?.timestamp ?: ("Recent"),
+                lastMessageRawTime = sorted.lastOrNull()?.rawTimestamp.orEmpty(),
+                unreadCount = sorted.count { !it.isFromMe && !it.isRead },
+                isVerified = prof?.verificationBadge != VerificationBadge.NONE,
+                verificationBadge = prof?.verificationBadge ?: VerificationBadge.NONE,
+                messages = sorted.toMutableList()
+            )
+        }
+    }
+    suspend fun sendMessage(receiverUsername: String, text: String): Result<ChatMessage> = withContext(Dispatchers.IO) {
+        try {
+            val uid=getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+            val target=fetchProfileByUsername(receiverUsername) ?: return@withContext Result.failure(Exception("Recipient not found."))
+            if(target.id==uid) return@withContext Result.failure(Exception("Cannot message yourself."))
+            val existingRaw=executeRequest(newRequestBuilder("/rest/v1/conversation_participants?user_id=eq.${encodeValue(uid)}&select=conversation_id",true).get().build()).use{r->val b=r.body?.string().orEmpty();if(!r.isSuccessful)throw IllegalStateException(parseSupabaseError(b,"Conversation lookup failed."));JSONArray(if(b.isBlank())"[]" else b)}
+            var conversationId=""
+            for(i in 0 until existingRaw.length()){ val cid=existingRaw.getJSONObject(i).optString("conversation_id"); val other=executeRequest(newRequestBuilder("/rest/v1/conversation_participants?conversation_id=eq.${encodeValue(cid)}&user_id=eq.${encodeValue(target.id)}&select=user_id&limit=1",true).get().build()).use{r->r.isSuccessful && r.body?.string().orEmpty()!="[]"}; if(other){conversationId=cid;break} }
+            if(conversationId.isBlank()){ val cBody=JSONObject().apply{put("created_by",uid);put("is_group",false)}; val cRaw=executeRequest(newRequestBuilder("/rest/v1/conversations",true).addHeader("Prefer","return=representation").post(cBody.toString().toRequestBody(jsonMediaType)).build()).use{r->val b=r.body?.string().orEmpty();if(!r.isSuccessful||b=="[]")throw IllegalStateException(parseSupabaseError(b,"Conversation creation failed."));b}; conversationId=JSONArray(cRaw).getJSONObject(0).optString("id"); for(member in listOf(uid,target.id)){val mb=JSONObject().apply{put("conversation_id",conversationId);put("user_id",member)};executeRequest(newRequestBuilder("/rest/v1/conversation_participants",true).post(mb.toString().toRequestBody(jsonMediaType)).build()).use{r->if(!r.isSuccessful)throw IllegalStateException(parseSupabaseError(r.body?.string().orEmpty(),"Conversation membership failed."))}} }
+            val mb=JSONObject().apply{put("conversation_id",conversationId);put("sender_id",uid);put("content",text.trim());put("is_read",false);put("created_at",nowIso());put("message_type","text")}; val raw=executeRequest(newRequestBuilder("/rest/v1/messages",true).addHeader("Prefer","return=representation").post(mb.toString().toRequestBody(jsonMediaType)).build()).use{r->val b=r.body?.string().orEmpty();if(!r.isSuccessful||b=="[]")throw IllegalStateException(parseSupabaseError(b,"Message send failed."));b}; val o=JSONArray(raw).getJSONObject(0); Result.success(ChatMessage(id=o.optString("id"),senderId=uid,text=o.optString("content"),timestamp=formatTimeAgo(o.optString("created_at")),isFromMe=true,conversationId=conversationId,rawTimestamp=o.optString("created_at"),isRead=false,status=MessageStatus.SENT))
+        }catch(e:Exception){Log.e(TAG,"MESSAGE_SEND exception",e);Result.failure(e)}
+    }
+
+    private suspend fun updateConversationInSupabase(
+        senderUsername: String,
+        receiverUsername: String,
+        lastMessageText: String,
+        timestamp: String
+    ) {
+        try {
+            val convoJson = JSONObject().apply {
+                put("user1_username", senderUsername)
+                put("user2_username", receiverUsername)
+                put("last_message", lastMessageText)
+                put("last_message_at", timestamp)
+                put("updated_at", timestamp)
+            }
+            val request = newRequestBuilder("/rest/v1/conversations", authenticated = true)
+                .addHeader("Prefer", "resolution=merge-duplicates")
+                .post(convoJson.toString().toRequestBody(jsonMediaType))
+                .build()
+            executeRequest(request).use { }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to update conversation record", e)
+        }
+    }
+    suspend fun markMessagesRead(partnerUsername: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val uid=getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+            val partner=fetchProfileByUsername(partnerUsername) ?: return@withContext false
+            val cids=executeRequest(newRequestBuilder("/rest/v1/conversation_participants?user_id=eq.${encodeValue(uid)}&select=conversation_id",true).get().build()).use{r->val b=r.body?.string().orEmpty();if(!r.isSuccessful)throw IllegalStateException(parseSupabaseError(b,"Conversation lookup failed."));JSONArray(if(b.isBlank())"[]" else b)}
+            for(i in 0 until cids.length()){ val cid=cids.getJSONObject(i).optString("conversation_id"); val partnerIn=executeRequest(newRequestBuilder("/rest/v1/conversation_participants?conversation_id=eq.${encodeValue(cid)}&user_id=eq.${encodeValue(partner.id)}&select=user_id&limit=1",true).get().build()).use{r->r.isSuccessful&&r.body?.string().orEmpty()!="[]"}; if(!partnerIn)continue; val body=JSONObject().put("is_read",true); executeRequest(newRequestBuilder("/rest/v1/messages?conversation_id=eq.${encodeValue(cid)}&sender_id=eq.${encodeValue(partner.id)}&is_read=eq.false",true).patch(body.toString().toRequestBody(jsonMediaType)).build()).use{r->if(!r.isSuccessful)return@withContext false} }
+            true
+        }catch(e:Exception){Log.e(TAG,"markMessagesRead failed",e);false}
+    }
+
+    // ============================================================
+    // PARSERS
+    // ============================================================
+
+
+    private fun JSONObject.cleanString(key: String, fallback: String = ""): String {
+        if (!has(key) || isNull(key)) return fallback
+        val value = optString(key, fallback).trim()
+        return if (value.equals("null", ignoreCase = true)) fallback else value
+    }
+
+    private fun parseFeedPost(obj: JSONObject): FeedPost {
+        val authorUsername = obj.cleanString("username")
+            .ifBlank { obj.cleanString("author_username") }
+            .ifBlank { obj.cleanString("author_handle") }
+            .removePrefix("@")
+            .trim()
+        val author = obj.cleanString("author_name")
+            .ifBlank { obj.cleanString("full_name") }
+            .ifBlank { obj.cleanString("author") }
+            .ifBlank { authorUsername }
+
+        val imagesList = mutableListOf<String>()
+        obj.optJSONArray("images")?.let { array ->
+            for (i in 0 until array.length()) {
+                val url = array.optString(i, "").trim()
+                if (url.isNotBlank() &&
+                    !url.equals("null", ignoreCase = true) &&
+                    !imagesList.contains(url)
+                ) {
+                    imagesList.add(url)
+                }
+            }
+        }
+        obj.cleanString("image_url")
+            .ifBlank { obj.cleanString("media_url") }
+            .takeIf { it.isNotBlank() }
+            ?.let { if (!imagesList.contains(it)) imagesList.add(it) }
+
+        val tagsList = mutableListOf<String>()
+        obj.optJSONArray("tags")?.let { array ->
+            for (i in 0 until array.length()) {
+                val value = array.optString(i, "").trim()
+                if (value.isNotBlank() && !value.equals("null", true)) tagsList.add(value)
+            }
+        }
+
+        val mentionsList = mutableListOf<String>()
+        obj.optJSONArray("mentions")?.let { array ->
+            for (i in 0 until array.length()) {
+                val value = array.optString(i, "").trim()
+                if (value.isNotBlank() && !value.equals("null", true)) mentionsList.add(value)
+            }
+        }
+
+        var poll: PostPoll? = null
+        obj.optJSONObject("poll_data")?.let { pollObj ->
+            val options = mutableListOf<PollOption>()
+            pollObj.optJSONArray("options")?.let { optionsArray ->
+                for (i in 0 until optionsArray.length()) {
+                    val option = optionsArray.optJSONObject(i) ?: continue
+                    val optionId = option.cleanString("id")
+                    val optionText = option.cleanString("text")
+                    if (optionId.isNotBlank() && optionText.isNotBlank()) {
+                        options.add(
+                            PollOption(
+                                id = optionId,
+                                text = optionText,
+                                votes = option.optInt("votes", 0),
+                                isVotedByMe = option.optBoolean("is_voted_by_me", false)
+                            )
+                        )
+                    }
+                }
+            }
+            val question = pollObj.cleanString("question")
+            if (question.isNotBlank() && options.isNotEmpty()) {
+                poll = PostPoll(
+                    question = question,
+                    options = options,
+                    totalVotes = pollObj.optInt("total_votes", options.sumOf { it.votes }),
+                    hasVoted = pollObj.optBoolean("has_voted", options.any { it.isVotedByMe }),
+                    allowsMultiple = pollObj.optBoolean("allows_multiple", false),
+                    expiresAtMillis = pollObj.cleanString("expires_at")
+                        .takeIf { it.isNotBlank() }?.let(::parseTimestampMillis)
+                )
+            }
+        }
+
+        val parsedVideoUrl = obj.cleanString("video_url").takeIf { it.isNotBlank() }
+        // Product rule: ANY video content belongs to Reels. Feed is text/photo/poll only.
+        val parsedIsReel = !parsedVideoUrl.isNullOrBlank()
+
+        val badgeStr = obj.cleanString("verification_badge").uppercase(Locale.US)
+        val isVerified = obj.optBoolean("is_verified", false) ||
+            badgeStr == "BLUE" || badgeStr == "GOLD"
+        val badge = when (badgeStr) {
+            "GOLD" -> VerificationBadge.GOLD
+            "BLUE" -> VerificationBadge.BLUE
+            else -> if (isVerified) VerificationBadge.BLUE else VerificationBadge.NONE
+        }
+
+        return FeedPost(
+            id = obj.cleanString("id"),
+            author = author,
+            authorUsername = authorUsername.ifBlank { obj.cleanString("author").removePrefix("@").trim() },
+            authorProfileId = obj.cleanString("user_id").ifBlank { obj.cleanString("author_id") }
+                .ifBlank { obj.cleanString("creator_id") },
+            authorAvatar = obj.cleanString("author_avatar").ifBlank { obj.cleanString("avatar_url") },
+            facultyTag = obj.cleanString("faculty_tag").ifBlank { obj.cleanString("faculty") },
+            isVerified = isVerified,
+            verificationBadge = badge,
+            timeAgo = obj.cleanString("created_at").takeIf { it.isNotBlank() }?.let(TimeFormatters::relativeOrDate)
+                ?: obj.cleanString("time_ago", "Recently"),
+            text = obj.cleanString("text").ifBlank { obj.cleanString("caption") },
+            createdAt = obj.cleanString("created_at"),
+            images = imagesList,
+            tags = tagsList,
+            mentions = mentionsList,
+            poll = poll,
+            likes = obj.optInt("likes_count", obj.optInt("like_count", obj.optInt("likes", 0))),
+            isLiked = obj.optBoolean("is_liked", false),
+            commentsCount = obj.optInt("comments_count", obj.optInt("comment_count", 0)),
+            sharesCount = obj.optInt("shares_count", obj.optInt("share_count", 0)),
+            repostsCount = obj.optInt("repost_count", obj.optInt("reposts_count", 0)),
+            isRepostedByMe = obj.optBoolean("is_reposted_by_me", false),
+            repostId = obj.cleanString("repost_id").takeIf { it.isNotBlank() },
+            repostedById = obj.cleanString("reposted_by_id").takeIf { it.isNotBlank() },
+            repostedByUsername = obj.cleanString("reposted_by_username").takeIf { it.isNotBlank() },
+            viewsCount = obj.optInt("views_count", obj.optInt("view_count", 0)),
+            savesCount = if (obj.has("saves_count") && !obj.isNull("saves_count"))
+                obj.optInt("saves_count", 0).coerceAtLeast(0) else null,
+            isBookmarked = obj.optBoolean("is_bookmarked", false),
+            isReel = parsedIsReel,
+            videoDuration = obj.cleanString("video_duration", "0:00"),
+            videoUrl = parsedVideoUrl,
+            audience = obj.cleanString("audience", "Everyone"),
+            category = obj.cleanString("category", "Campus Life"),
+            location = obj.cleanString("location").takeIf { it.isNotBlank() },
+            linkUrl = obj.cleanString("link_url").takeIf { it.isNotBlank() },
+            allowComments = obj.optBoolean("allow_comments", true),
+            hideLikes = obj.optBoolean("hide_likes", false),
+            isPinned = obj.optBoolean("is_pinned", false),
+            isDisappearing = obj.optBoolean("is_disappearing", false),
+            audioTitle = obj.cleanString("audio_title").takeIf { it.isNotBlank() },
+            altText = obj.cleanString("alt_text").takeIf { it.isNotBlank() },
+            textStyle = obj.optJSONObject("gradient")
+                ?.cleanString("key")
+                ?.takeIf { it.isNotBlank() },
+            hasMore = if (obj.has("has_more") && !obj.isNull("has_more"))
+                obj.optBoolean("has_more") else null
+        )
+    }
+
+    private fun parseLeaderboardUser(obj: JSONObject, rank: Int = obj.optInt("rank", 0)): LeaderboardUser {
+        val badgeStr = obj.cleanString("verification_badge").uppercase(Locale.US)
+        val badge = when (badgeStr) {
+            "GOLD" -> VerificationBadge.GOLD
+            "BLUE" -> VerificationBadge.BLUE
+            else -> VerificationBadge.NONE
+        }
+        return LeaderboardUser(
+            rank = obj.optInt("world_rank", rank).takeIf { it > 0 } ?: rank,
+            username = obj.cleanString("username"),
+            fullName = obj.cleanString("name").ifBlank { obj.cleanString("full_name") },
+            avatar = obj.cleanString("avatar_url"),
+            points = obj.optInt("score", obj.optInt("points", 0)),
+            faculty = obj.cleanString("faculty"),
+            university = obj.cleanString("university"),
+            level = obj.cleanString("academic_level"),
+            streakDays = obj.optInt("streak", 0),
+            coins = obj.optInt("coins", 0),
+            bestStreak = obj.optInt("best_streak", 0),
+            verificationBadge = badge
+        )
+    }
+
+    private fun parseMarketItem(obj: JSONObject): MarketItem {
+        val imagesList = mutableListOf<String>()
+
+        fun appendImages(array: JSONArray?) {
+            if (array == null) return
+            for (i in 0 until array.length()) {
+                val url = array.optString(i, "").trim()
+                if (url.isNotBlank() && url !in imagesList) imagesList.add(url)
+            }
+        }
+
+        appendImages(obj.optJSONArray("image_urls"))
+        if (imagesList.isEmpty()) appendImages(obj.optJSONArray("images"))
+        if (imagesList.isEmpty()) {
+            val image = obj.cleanString("image_url")
+            if (image.isNotBlank()) imagesList.add(image)
+        }
+
+        val sellerIsVerified = obj.optBoolean("seller_is_verified", false) || obj.optString("verification_badge", "").equals("BLUE", ignoreCase = true) || obj.optString("verification_badge", "").equals("GOLD", ignoreCase = true)
+        val badgeStr = obj.optString("verification_badge", "").uppercase(Locale.US)
+        val badge = when (badgeStr) {
+            "GOLD" -> VerificationBadge.GOLD
+            "BLUE" -> VerificationBadge.BLUE
+            else -> if (sellerIsVerified) VerificationBadge.BLUE else VerificationBadge.NONE
+        }
+
+        return MarketItem(
+            id = obj.optString("id", ""),
+            title = obj.optString("title", ""),
+            price = obj.optLong("price", 0L),
+            images = imagesList,
+            sellerUsername = obj.optString("seller_username", ""),
+            sellerAvatar = obj.optString("seller_avatar", ""),
+            sellerName = obj.optString("seller_name", ""),
+            sellerId = obj.optString("seller_id", ""),
+            videoUrl = obj.cleanString("video_url"),
+            mediaDigest = obj.cleanString("media_digest"),
+            moderationState = obj.cleanString("moderation_state","approved"),
+            sellerPhone = obj.optString("seller_phone", ""),
+            sellerWhatsapp = obj.optString("seller_whatsapp", ""),
+            sellerIsVerified = sellerIsVerified,
+            verificationBadge = badge,
+            sellerRating = obj.optDouble("seller_rating", 0.0),
+            sellerReviewCount = obj.optInt("seller_review_count", 0),
+            university = obj.optString("university", ""),
+            location = obj.optString("location", ""),
+            category = obj.optString("category", ""),
+            condition = obj.optString("condition", ""),
+            description = obj.optString("description", ""),
+            postedTime = obj.cleanString("posted_time")
+                .ifBlank { obj.cleanString("time_ago") }
+                .ifBlank { formatTimeAgo(obj.cleanString("created_at")) },
+            isFeatured = obj.optBoolean("is_featured", false),
+            isSold = obj.optBoolean("is_sold", false),
+            quantity = obj.optInt("quantity", 1).coerceAtLeast(0),
+            currency = obj.cleanString("currency", "NGN"),
+            status = obj.cleanString("status", if (obj.optBoolean("is_sold", false)) "sold" else "active"),
+            isNegotiable = obj.optBoolean("negotiable", false),
+            deliveryMethod = obj.cleanString("delivery_method", "meetup"),
+            pickupLocation = obj.cleanString("pickup_location"),
+            viewsCount = obj.optLong("views_count", 0L).coerceAtLeast(0L),
+            savesCount = obj.optLong("saves_count", 0L).coerceAtLeast(0L),
+            createdAt = obj.cleanString("created_at")
+        )
+    }
+
+    private fun parseUserProfile(obj: JSONObject): UserProfile {
+        val badge = when (obj.optString("verification_badge", "").uppercase(Locale.US)) {
+            "GOLD" -> VerificationBadge.GOLD
+            "BLUE" -> VerificationBadge.BLUE
+            else -> VerificationBadge.NONE
+        }
+
+        val links = SocialLinks(
+            website = obj.optString("website", ""),
+            linkedin = obj.optString("linkedin", ""),
+            twitter = obj.optString("twitter", ""),
+            instagram = obj.optString("instagram", ""),
+            featuredLink = obj.optString("featured_link", ""),
+            featuredLinkLabel = obj.optString("featured_link_label", "")
+        )
+
+        val skills = mutableListOf<String>()
+        obj.optJSONArray("core_skills")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i, "")
+                if (s.isNotBlank()) skills.add(s)
+            }
+        }
+        
+        val hobbiesList = mutableListOf<String>()
+        obj.optJSONArray("hobbies")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val h = arr.optString(i, "")
+                if (h.isNotBlank()) hobbiesList.add(h)
+            }
+        }
+        
+        val languagesList = mutableListOf<String>()
+        obj.optJSONArray("languages")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val l = arr.optString(i, "")
+                if (l.isNotBlank()) languagesList.add(l)
+            }
+        }
+
+        val interestsList = mutableListOf<String>()
+        obj.optJSONArray("interests")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val interest = arr.optString(i, "")
+                if (interest.isNotBlank()) interestsList.add(interest)
+            }
+        }
+        
+        val endorsementsList = mutableListOf<SkillEndorsement>()
+        obj.optJSONArray("skill_endorsements")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val seObj = arr.optJSONObject(i)
+                if (seObj != null) {
+                    endorsementsList.add(
+                        SkillEndorsement(
+                            skill = seObj.optString("skill", ""),
+                            endorsements = seObj.optInt("endorsements", 0),
+                            endorsedByMe = seObj.optBoolean("endorsed_by_me", false)
+                        )
+                    )
+                }
+            }
+        }
+        
+        val badgesList = mutableListOf<AchievementBadge>()
+        obj.optJSONArray("badges")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val bObj = arr.optJSONObject(i)
+                if (bObj != null) {
+                    badgesList.add(
+                        AchievementBadge(
+                            id = bObj.optString("id", ""),
+                            title = bObj.optString("title", ""),
+                            description = bObj.optString("description", ""),
+                            iconName = bObj.optString("iconName", "trophy")
+                        )
+                    )
+                }
+            }
+        }
+        
+        val availabilityStr = obj.cleanString("availability").ifBlank { obj.cleanString("custom_status") }
+        val availabilityStatus = AvailabilityStatus.entries.firstOrNull {
+            it.label.equals(availabilityStr, ignoreCase = true) ||
+                it.name.equals(availabilityStr, ignoreCase = true)
+        } ?: AvailabilityStatus.NONE
+
+        val blinkVipUntil = obj.cleanString("blink_vip_until")
+        val verifiedAtMillis = parseTimestampMillis(obj.cleanString("verified_at"))
+            .takeIf { it > 0L }
+            ?: obj.optLong("verified_at_millis", 0L)
+
+        return UserProfile(
+            id = obj.optString("id", ""),
+            fullName = obj.cleanString("full_name").ifBlank { obj.cleanString("name") },
+            username = obj.cleanString("username"),
+            avatarUrl = obj.cleanString("avatar_url"),
+            coverPhotoUrl = obj.cleanString("cover_photo").ifBlank { obj.cleanString("cover_photo_url").ifBlank { obj.cleanString("cover_url") } },
+            profileTheme = com.blinkng.shared.BlinkProfileThemes.normalize(obj.cleanString("profile_theme")),
+            verificationBadge = badge,
+            isBlinkVip = obj.optBoolean(
+                "is_blink_vip",
+                obj.optBoolean("is_vip", false)
+            ) || isFutureTimestamp(blinkVipUntil),
+            blinkVipUntil = blinkVipUntil,
+            professionalHeadline = obj.cleanString("professional_headline"),
+            currentJobTitle = obj.cleanString("current_job_title"),
+            university = obj.cleanString("university"),
+            accountType = obj.cleanString("account_type"),
+            faculty = obj.cleanString("faculty"),
+            department = obj.cleanString("department"),
+            courseOfStudy = obj.cleanString("course_of_study"),
+            academicLevel = obj.cleanString("academic_level"),
+            graduationYear = obj.cleanString("graduation_year"),
+            gender = obj.cleanString("gender"),
+            interests = interestsList,
+            onboardingCompleted = obj.optBoolean("onboarding_completed", true),
+            onboardingStep = obj.optInt(
+                "onboarding_step",
+                if (obj.optBoolean("onboarding_completed", true)) 4 else 0
+            ).coerceIn(0, 4),
+            bio = obj.cleanString("bio"),
+            availability = availabilityStatus,
+            countryOfOrigin = obj.cleanString("country_of_origin"),
+            currentCityState = obj.cleanString("current_city_state"),
+            email = ContactField(
+                obj.cleanString("email"),
+                ProfileVisibilityScope.fromWire(obj.cleanString("email_visibility")) == ProfileVisibilityScope.PUBLIC
+            ),
+            phone = ContactField(
+                obj.cleanString("phone"),
+                ProfileVisibilityScope.fromWire(obj.cleanString("phone_visibility")) == ProfileVisibilityScope.PUBLIC
+            ),
+            whatsapp = ContactField(
+                obj.cleanString("whatsapp"),
+                ProfileVisibilityScope.fromWire(obj.cleanString("whatsapp_visibility")) == ProfileVisibilityScope.PUBLIC
+            ),
+            emailVisibility = ProfileVisibilityScope.fromWire(obj.cleanString("email_visibility")),
+            phoneVisibility = ProfileVisibilityScope.fromWire(obj.cleanString("phone_visibility")),
+            whatsappVisibility = ProfileVisibilityScope.fromWire(obj.cleanString("whatsapp_visibility")),
+            presenceVisibility = ProfileVisibilityScope.fromWire(obj.cleanString("presence_visibility").ifBlank { "PUBLIC" }),
+            links = links,
+            coreSkills = skills,
+            skillEndorsements = endorsementsList,
+            hobbies = hobbiesList,
+            languages = languagesList,
+            favoriteQuote = obj.cleanString("favorite_quote"),
+            followerCount = obj.optInt("follower_count", 0),
+            followingCount = obj.optInt("following_count", 0),
+            profileViewsThisWeek = obj.optInt("profile_views_this_week", obj.optInt("profile_views", 0)),
+            dailyStreak = obj.optInt("daily_streak", 0),
+            worldRank = obj.optInt("world_rank", 0),
+            campusRank = obj.optInt("campus_rank", 0),
+            onlineNow = obj.optBoolean("online_now", obj.optBoolean("is_online", false)),
+            relationshipStatus = obj.cleanString("relationship_status").ifBlank { "Single" },
+            lastSeenAt = obj.cleanString("last_seen_at").ifBlank { obj.cleanString("last_seen") },
+            verifiedAtMillis = verifiedAtMillis,
+            verificationExpiresAtMillis = parseTimestampMillis(obj.cleanString("verification_expires_at")),
+            createdAt = obj.cleanString("created_at"),
+            joinedLabel = obj.cleanString("joined_label"),
+            isSellerActive = obj.optBoolean("is_seller_active", false),
+            sellerStoreName = obj.cleanString("seller_store_name"),
+            points = obj.optInt("points", 0),
+            totalXp = obj.optLong("total_xp", 0L).coerceAtLeast(0L),
+            xpLevel = obj.optInt("xp_level", 1).coerceIn(1, 100),
+            badges = badgesList
+        )
+    }
+
+        // ============================================================
+    // PARSING / HELPERS
+    // ============================================================
+
+    private fun readStringArray(
+        array: JSONArray?
+    ): List<String> {
+
+        if (
+            array == null
+        ) {
+            return emptyList()
+        }
+
+        return buildList {
+
+            for (
+                i in 0 until array.length()
+            ) {
+
+                val value =
+                    array.optString(
+                        i,
+                        ""
+                    )
+
+                if (
+                    value.isNotBlank()
+                ) {
+                    add(
+                        value
+                    )
+                }
+            }
+        }
+    }
+
+    private fun parseSupabaseError(
+        body: String,
+        fallback: String
+    ): String {
+
+        if (
+            body.isBlank()
+        ) {
+            return fallback
+        }
+
+        return try {
+
+            val json =
+                JSONObject(
+                    body
+                )
+
+            json.optString(
+                "message",
+                json.optString(
+                    "msg",
+                    json.optString(
+                        "error_description",
+                        json.optString(
+                            "error",
+                            fallback
+                        )
+                    )
+                )
+            ).ifBlank {
+                fallback
+            }
+
+        } catch (
+            _: Exception
+        ) {
+
+            fallback
+        }
+    }
+
+    private fun decodeJwtSubject(
+        token: String
+    ): String? {
+
+        return try {
+
+            val parts =
+                token.split(".")
+
+            if (
+                parts.size < 2
+            ) {
+                return null
+            }
+
+            val decoded =
+                Base64.decode(
+                    parts[1],
+                    Base64.URL_SAFE or
+                            Base64.NO_WRAP or
+                            Base64.NO_PADDING
+                )
+
+            val payload =
+                JSONObject(
+                    String(
+                        decoded,
+                        StandardCharsets.UTF_8
+                    )
+                )
+
+            payload
+                .optString(
+                    "sub",
+                    ""
+                )
+                .ifBlank {
+                    null
+                }
+
+        } catch (
+            _: Exception
+        ) {
+
+            null
+        }
+    }
+
+    private fun jwtExpirationMillis(
+        token: String
+    ): Long? {
+
+        return try {
+
+            val parts =
+                token.split(".")
+
+            if (
+                parts.size < 2
+            ) {
+                return null
+            }
+
+            val decoded =
+                Base64.decode(
+                    parts[1],
+                    Base64.URL_SAFE or
+                            Base64.NO_WRAP or
+                            Base64.NO_PADDING
+                )
+
+            val payload =
+                JSONObject(
+                    String(
+                        decoded,
+                        StandardCharsets.UTF_8
+                    )
+                )
+
+            val exp =
+                payload.optLong(
+                    "exp",
+                    0L
+                )
+
+            if (
+                exp <= 0L
+            ) {
+                null
+            } else {
+                exp * 1000L
+            }
+
+        } catch (
+            _: Exception
+        ) {
+
+            null
+        }
+    }
+
+    private fun encodeValue(
+        value: String
+    ): String {
+
+        return URLEncoder.encode(
+            value,
+            "UTF-8"
+        )
+    }
+
+    private fun nowIso(): String {
+
+        return SimpleDateFormat(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            Locale.US
+        )
+            .apply {
+                timeZone =
+                    TimeZone.getTimeZone(
+                        "UTC"
+                    )
+            }
+            .format(
+                Date()
+            )
+    }
+
+    private fun parseTimestampMillis(rawTimestamp: String): Long {
+        val raw = rawTimestamp.trim()
+        if (raw.isBlank() || raw.equals("null", ignoreCase = true)) return 0L
+
+        return runCatching {
+            java.time.Instant.parse(raw).toEpochMilli()
+        }.getOrNull()
+            ?: runCatching {
+                java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
+            }.getOrDefault(0L)
+    }
+
+    private fun isFutureTimestamp(rawTimestamp: String): Boolean =
+        parseTimestampMillis(rawTimestamp) > System.currentTimeMillis()
+
+    private fun formatTimeAgo(dateString: String): String =
+        TimeFormatters.relativeOrDate(dateString)
+
+    private fun commentVerificationBadge(row: JSONObject): VerificationBadge {
+        return when (row.optString("verification_badge", "").uppercase(Locale.US)) {
+            "GOLD" -> VerificationBadge.GOLD
+            "BLUE" -> VerificationBadge.BLUE
+            else -> VerificationBadge.NONE
+        }
+    }
+
+    // COMMENTS
+    // ============================================================
+    suspend fun fetchComments(postId: String): List<Comment> = withContext(Dispatchers.IO) {
+        if (!isValidUuid(postId)) return@withContext emptyList()
+        getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+
+        val body = JSONObject().put("p_post_id", postId)
+        val raw = executeRequest(
+            newRequestBuilder("/rest/v1/rpc/get_post_comments", authenticated = true)
+                .post(body.toString().toRequestBody(jsonMediaType))
+                .build()
+        ).use { response ->
+            val responseBody = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException(
+                    parseSupabaseError(responseBody, "Comments fetch failed.")
+                )
+            }
+            responseBody
+        }
+
+        data class CommentRow(
+            val id: String,
+            val postId: String,
+            val parentId: String?,
+            val authorId: String,
+            val username: String,
+            val displayName: String,
+            val avatar: String,
+            val content: String,
+            val time: String,
+            val likes: Int,
+            val isLiked: Boolean,
+            val badge: VerificationBadge,
+            val premiumStyleId: String?,
+            val premiumStyleSource: String?,
+        )
+
+        val array = JSONArray(if (raw.isBlank()) "[]" else raw)
+        val rows = buildList {
+            for (index in 0 until array.length()) {
+                val row = array.getJSONObject(index)
+                val username = row.optString("username", "")
+                    .removePrefix("@")
+                    .trim()
+                val displayName = row.optString("display_name", "")
+                    .trim()
+                    .ifBlank { username.ifBlank { "Blink user" } }
+                add(
+                    CommentRow(
+                        id = row.optString("id", ""),
+                        postId = row.optString("post_id", postId),
+                        parentId = if (row.isNull("parent_comment_id")) {
+                            null
+                        } else {
+                            row.optString("parent_comment_id", "").takeIf { it.isNotBlank() }
+                        },
+                        authorId = row.optString("author_id", ""),
+                        username = username,
+                        displayName = displayName,
+                        avatar = row.optString("avatar_url", ""),
+                        content = row.optString("content", ""),
+                        time = formatTimeAgo(row.optString("created_at", "")),
+                        likes = row.optInt("likes_count", 0),
+                        isLiked = row.optBoolean("is_liked", false),
+                        badge = commentVerificationBadge(row),
+                        premiumStyleId = row.optString("premium_style_id", "")
+                            .takeIf { it.isNotBlank() && it != "null" },
+                        premiumStyleSource = row.optString("premium_style_source", "")
+                            .takeIf { it.isNotBlank() && it != "null" },
+                    )
+                )
+            }
+        }
+
+        val repliesByParent = rows
+            .filter { it.parentId != null }
+            .groupBy { it.parentId.orEmpty() }
+
+        rows.filter { it.parentId == null }.map { row ->
+            Comment(
+                id = row.id,
+                postId = row.postId,
+                authorId = row.authorId,
+                user = row.username,
+                displayName = row.displayName,
+                avatar = row.avatar,
+                text = row.content,
+                time = row.time,
+                likes = row.likes,
+                isLiked = row.isLiked,
+                verificationBadge = row.badge,
+                premiumStyleId = row.premiumStyleId,
+                premiumStyleSource = row.premiumStyleSource,
+                replies = repliesByParent[row.id].orEmpty().map { reply ->
+                    CommentReply(
+                        id = reply.id,
+                        postId = reply.postId,
+                        parentCommentId = row.id,
+                        authorId = reply.authorId,
+                        user = reply.username,
+                        displayName = reply.displayName,
+                        avatar = reply.avatar,
+                        text = reply.content,
+                        time = reply.time,
+                        likes = reply.likes,
+                        isLiked = reply.isLiked,
+                        verificationBadge = reply.badge,
+                        premiumStyleId = reply.premiumStyleId,
+                        premiumStyleSource = reply.premiumStyleSource,
+                    )
+                }
+            )
+        }
+    }
+
+    suspend fun addComment(
+        postId: String,
+        text: String,
+        parentCommentId: String?
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (!isValidUuid(postId)) return@withContext false
+            if (parentCommentId != null && !isValidUuid(parentCommentId)) {
+                return@withContext false
+            }
+            getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+            val cleanText = text.trim()
+            if (cleanText.isEmpty() || cleanText.length > 2_000) return@withContext false
+
+            val body = JSONObject().apply {
+                put("p_post_id", postId)
+                put("p_content", cleanText)
+                put("p_parent_comment_id", parentCommentId ?: JSONObject.NULL)
+            }
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/create_comment", authenticated = true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(
+                        parseSupabaseError(raw, "Comment creation failed.")
+                    )
+                }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "addComment failed", e)
+            false
+        }
+    }
+
+    suspend fun toggleCommentLike(commentId: String, liked: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val uid=getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+        val request=if(liked)newRequestBuilder("/rest/v1/comment_likes",true).addHeader("Prefer","resolution=merge-duplicates").post(JSONObject().apply{put("comment_id",commentId);put("user_id",uid)}.toString().toRequestBody(jsonMediaType)).build()
+        else newRequestBuilder("/rest/v1/comment_likes?comment_id=eq.${encodeValue(commentId)}&user_id=eq.${encodeValue(uid)}",true).delete().build()
+        executeRequest(request).use{resp->val raw=resp.body?.string().orEmpty();if(!resp.isSuccessful)throw IllegalStateException(parseSupabaseError(raw,"Comment like update failed."))};true
+    }
+
+    suspend fun reportComment(commentId: String, reason: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (!isValidUuid(commentId)) return@withContext false
+            val cleanReason = reason.trim()
+            if (cleanReason.length !in 3..500) return@withContext false
+            getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+            val body = JSONObject().apply {
+                put("p_comment_id", commentId)
+                put("p_reason", cleanReason)
+            }
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/report_comment", authenticated = true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(
+                        parseSupabaseError(raw, "Comment report failed.")
+                    )
+                }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "reportComment failed", e)
+            false
+        }
+    }
+    data class NotificationHistoryPage(
+        val items: List<ActivityItem>,
+        val activityCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor?,
+        val notificationCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor?,
+        val warning: String? = null
+    ) {
+        val hasMore: Boolean get() = activityCursor != null || notificationCursor != null
+    }
+
+    suspend fun fetchActivities(): Result<List<ActivityItem>> =
+        fetchActivitiesPage().map { it.items }
+
+    suspend fun fetchActivitiesPage(
+        activityBefore: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor? = null,
+        notificationBefore: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor? = null,
+        includeActivities: Boolean = true,
+        includeNotifications: Boolean = true
+    ): Result<NotificationHistoryPage> = withContext(Dispatchers.IO) {
+        try {
+            val uid = getCurrentUserId() ?: return@withContext Result.success(
+                NotificationHistoryPage(emptyList(), null, null)
+            )
+
+            fun semanticKey(item: ActivityItem): String = listOf(
+                item.user.trim().lowercase(Locale.US),
+                item.action.trim().lowercase(Locale.US),
+                item.targetPostId.orEmpty(),
+                item.targetMarketId.orEmpty(),
+                item.targetType.orEmpty().uppercase(Locale.US),
+                item.rawTimestamp.trim().take(19)
+            ).joinToString("|")
+
+            var optionalSourceUnavailable = false
+            suspend fun fetchArray(path: String, label: String, required: Boolean): JSONArray {
+                return try {
+                    val request = newRequestBuilder(path, authenticated = true).get().build()
+                    executeRequest(request).use { response ->
+                        val raw = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) {
+                            throw IllegalStateException(parseSupabaseError(raw, "$label fetch failed."))
+                        }
+                        JSONArray(if (raw.isBlank()) "[]" else raw)
+                    }
+                } catch (error: Exception) {
+                    if (required) throw error
+                    optionalSourceUnavailable = true
+                    Log.w(TAG, "$label fetch unavailable; continuing with remaining notification sources.", error)
+                    JSONArray()
+                }
+            }
+
+            val activityFilter = activityBefore?.let {
+                com.blinkng.shared.notification.BlinkNotificationTimelinePolicy
+                    .olderThanCursorFilter(it, ::encodeValue)
+            }.orEmpty()
+            val notificationFilter = notificationBefore?.let {
+                com.blinkng.shared.notification.BlinkNotificationTimelinePolicy
+                    .olderThanCursorFilter(it, ::encodeValue)
+            }.orEmpty()
+            val activityArray = if (includeActivities) fetchArray(
+                "/rest/v1/activities?recipient_id=eq.${encodeValue(uid)}${activityFilter}&order=created_at.desc,id.desc&limit=100",
+                "Activity",
+                required = true
+            ) else JSONArray()
+            val notificationArray = if (includeNotifications) fetchArray(
+                "/rest/v1/notifications?user_id=eq.${encodeValue(uid)}${notificationFilter}&order=created_at.desc,id.desc&limit=100",
+                "Notification",
+                required = false
+            ) else JSONArray()
+
+            val activityItems = buildList {
+                for (i in 0 until activityArray.length()) {
+                    val o = activityArray.getJSONObject(i)
+                    val type = o.optString("activity_type")
+                    add(
+                        ActivityItem(
+                            id = o.optString("id"),
+                            user = o.optString("actor_id"),
+                            avatar = "",
+                            action = o.optString("message").ifBlank { type.replace('_', ' ') },
+                            time = formatTimeAgo(o.optString("created_at")),
+                            rawTimestamp = o.optString("created_at"),
+                            isUnread = !o.optBoolean("is_read", false),
+                            category = when (type.uppercase(Locale.US)) {
+                                "LIKE", "LIKES", "BOOKMARK", "SAVE" -> NotificationFilter.LIKES
+                                "COMMENT", "COMMENTS", "REPLY", "MENTION" -> NotificationFilter.COMMENTS
+                                "MARKET", "ORDER", "MARKET_ORDER" -> NotificationFilter.MARKET
+                                else -> NotificationFilter.ALL
+                            },
+                            targetPostId = o.optString("entity_id")
+                                .takeIf { o.optString("entity_type").equals("post", true) },
+                            targetMarketId = o.optString("entity_id")
+                                .takeIf { o.optString("entity_type").equals("market", true) },
+                            targetType = o.optString("entity_type").takeIf { it.isNotBlank() },
+                            targetEntityId = o.optString("entity_id").takeIf { it.isNotBlank() },
+                            targetResourceId = o.optString("entity_id").takeIf { it.isNotBlank() },
+                            eventType = type
+                        )
+                    )
+                }
+            }
+
+            val notificationItems = buildList {
+                for (i in 0 until notificationArray.length()) {
+                    val o = notificationArray.getJSONObject(i)
+                    val id = o.optString("id")
+                    if (id.isBlank()) continue
+
+                    val type = o.optString("type").trim()
+                    val text = o.optString("text")
+                        .ifBlank { o.optString("title") }
+                        .ifBlank { type.replace('_', ' ') }
+                    val isMessage = type.equals("system", true) &&
+                        text.contains("sent you a message", ignoreCase = true)
+                    val postId = o.optString("post_id").takeIf { it.isNotBlank() }
+                    val optionalTargetType = o.optString("target_type").takeIf { it.isNotBlank() }
+                    val optionalTargetId = o.optString("target_id").takeIf { it.isNotBlank() }
+
+                    add(
+                        ActivityItem(
+                            id = "notification:$id",
+                            user = o.optString("actor_id"),
+                            avatar = "",
+                            action = text,
+                            time = formatTimeAgo(o.optString("created_at")),
+                            rawTimestamp = o.optString("created_at"),
+                            isUnread = !o.optBoolean("is_read", false),
+                            category = when (type.uppercase(Locale.US)) {
+                                "LIKE", "REPOST", "SAVE" -> NotificationFilter.LIKES
+                                "COMMENT", "REPLY", "MENTION" -> NotificationFilter.COMMENTS
+                                "MARKET", "MARKET_ORDER", "ORDER" -> NotificationFilter.MARKET
+                                else -> NotificationFilter.ALL
+                            },
+                            targetPostId = postId ?: optionalTargetId.takeIf {
+                                optionalTargetType.equals("post", ignoreCase = true) ||
+                                    optionalTargetType.equals("reel", ignoreCase = true)
+                            },
+                            targetMarketId = optionalTargetId.takeIf {
+                                optionalTargetType.equals("market", ignoreCase = true)
+                            },
+                            targetType = when {
+                                isMessage -> "CHAT"
+                                !optionalTargetType.isNullOrBlank() -> optionalTargetType
+                                postId != null -> "POST"
+                                type.equals("follow", true) -> "PROFILE"
+                                !type.equals("system", true) -> "PROFILE"
+                                else -> "NOTIFICATION"
+                            },
+                            targetEntityId = id,
+                            targetResourceId = optionalTargetId,
+                            eventType = type,
+                            previewText = o.optString("sub_text").takeIf { it.isNotBlank() },
+                            actorIsVip = o.optBoolean("actor_is_vip", false),
+                            vipPriority = o.optBoolean("vip_priority", false)
+                        )
+                    )
+                }
+            }
+
+            // De-duplicate only matching canonical/legacy events. Previously, merely
+            // having *any* canonical notification hid all legacy likes and comments.
+            // Official announcements carry the exact shared notification id.
+            val canonicalIds = notificationItems.mapNotNull { it.targetEntityId }.toHashSet()
+            val legacyFallback = activityItems.filterNot { legacy ->
+                val officialMirror = com.blinkng.shared.notification.BlinkNotificationTimelinePolicy
+                    .isOfficialMirror(legacy.targetType, legacy.targetEntityId, canonicalIds)
+                // Never infer an event type from its display text or hide unrelated history.
+                val socialMirror = notificationItems.any { canonical ->
+                    com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.isSameSocialEvent(
+                        legacy.user, canonical.user, legacy.eventType, canonical.eventType,
+                        legacy.rawTimestamp, canonical.rawTimestamp,
+                        legacy.targetPostId, canonical.targetPostId, canonical.targetType
+                    )
+                }
+                officialMirror || socialMirror
+            }
+            val merged = (notificationItems + legacyFallback)
+                .sortedByDescending { it.rawTimestamp }
+                .distinctBy { it.id }
+                // Each source fetches 100 rows. Retaining fewer than 200 would
+                // discard fetched rows that pagination can never recover.
+                .take(200)
+
+            fun nextCursor(array: JSONArray): com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor? {
+                if (array.length() < 100) return null
+                val last = array.optJSONObject(array.length() - 1) ?: return null
+                val createdAt = last.optString("created_at")
+                val id = last.optString("id")
+                return if (createdAt.isBlank() || id.isBlank()) null
+                else com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor(createdAt, id)
+            }
+            Result.success(
+                NotificationHistoryPage(
+                    items = merged,
+                    activityCursor = nextCursor(activityArray),
+                    notificationCursor = nextCursor(notificationArray),
+                    warning = if (optionalSourceUnavailable) {
+                        "Some notifications couldn't be loaded. Tap Refresh to retry."
+                    } else null
+                )
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "fetchActivitiesPage exception", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordActivity(
+        recipientUsername: String,
+        action: String,
+        category: NotificationFilter = NotificationFilter.ALL,
+        targetPostId: String? = null,
+        targetMarketId: String? = null,
+        targetUsername: String? = null,
+        targetType: String? = null,
+        previewText: String? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (getCurrentUserId() == null) throw IllegalStateException("Not authenticated.")
+            val rawEntity = targetPostId ?: targetMarketId
+            val entityId = rawEntity?.takeIf { isValidUuid(it) }
+            val entityType = targetType ?: when {
+                targetPostId != null -> "POST"
+                targetMarketId != null -> "MARKET"
+                targetUsername != null -> "CHAT"
+                else -> null
+            }
+            val body = JSONObject().apply {
+                put("p_recipient_username", recipientUsername.removePrefix("@").trim())
+                put("p_action", action.trim())
+                put("p_category", category.name)
+                if (!entityType.isNullOrBlank()) put("p_entity_type", entityType)
+                if (entityId != null) put("p_entity_id", entityId)
+            }
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/create_activity", true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(raw, "Activity creation failed."))
+                }
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "recordActivity failed", e)
+            false
+        }
+    }
+
+    suspend fun markActivityRead(activityId: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val uid = getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+            val isNotification = activityId.startsWith("notification:")
+            val rowId = activityId.removePrefix("notification:")
+            if (rowId.isBlank()) return@withContext false
+
+            val table = if (isNotification) "notifications" else "activities"
+            val ownerField = if (isNotification) "user_id" else "recipient_id"
+            val body = JSONObject().put("is_read", true)
+            executeRequest(
+                newRequestBuilder(
+                    "/rest/v1/$table?id=eq.${encodeValue(rowId)}&$ownerField=eq.${encodeValue(uid)}",
+                    true
+                ).patch(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(raw, "Could not mark notification read."))
+                }
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "markActivityRead failed", e)
+            false
+        }
+    }
+
+    suspend fun markActivityUnread(activityId: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val uid = getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+            val isNotification = activityId.startsWith("notification:")
+            val rowId = activityId.removePrefix("notification:")
+            if (rowId.isBlank()) return@withContext false
+
+            val table = if (isNotification) "notifications" else "activities"
+            val ownerField = if (isNotification) "user_id" else "recipient_id"
+            val body = JSONObject().put("is_read", false)
+            executeRequest(
+                newRequestBuilder(
+                    "/rest/v1/$table?id=eq.${encodeValue(rowId)}&$ownerField=eq.${encodeValue(uid)}",
+                    true
+                ).patch(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(raw, "Could not mark notification unread."))
+                }
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "markActivityUnread failed", e)
+            false
+        }
+    }
+
+    suspend fun markAllActivitiesRead(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val uid = getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+            // New backend applies both tables atomically, with auth.uid() ownership and RLS.
+            // Keep an older-server fallback until the versioned migration is deployed.
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/mark_all_my_notifications_read_atomic", true)
+                    .post("{}".toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                if (response.isSuccessful) return@withContext true
+                val raw = response.body?.string().orEmpty()
+                if (!(response.code == 404 && raw.contains("PGRST202"))) {
+                    throw IllegalStateException(parseSupabaseError(raw, "Could not mark all notifications read."))
+                }
+            }
+            val body = JSONObject().put("is_read", true)
+            val targets = listOf(
+                "activities" to "recipient_id",
+                "notifications" to "user_id"
+            )
+
+            for ((table, ownerField) in targets) {
+                executeRequest(
+                    newRequestBuilder(
+                        "/rest/v1/$table?$ownerField=eq.${encodeValue(uid)}&is_read=eq.false",
+                        true
+                    ).patch(body.toString().toRequestBody(jsonMediaType)).build()
+                ).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException(
+                            parseSupabaseError(raw, "Could not mark all notifications read.")
+                        )
+                    }
+                }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "markAllActivitiesRead failed", e)
+            false
+        }
+    }
+    suspend fun recordSkillEndorsement(targetUsername:String,skillName:String,endorserUsername:String):Boolean=withContext(Dispatchers.IO){try{val actor=getCurrentUserId()?:throw IllegalStateException("Not authenticated.");val profile=fetchProfileByUsername(targetUsername.removePrefix("@"))?:return@withContext false;val skillsRaw=executeRequest(newRequestBuilder("/rest/v1/skills?normalized_name=eq.${encodeValue(skillName.trim().lowercase(Locale.US))}&select=id&limit=1",true).get().build()).use{r->val b=r.body?.string().orEmpty();if(!r.isSuccessful)throw IllegalStateException(parseSupabaseError(b,"Skill lookup failed."));b};val skillId=JSONArray(if(skillsRaw.isBlank())"[]" else skillsRaw).optJSONObject(0)?.optString("id")?:return@withContext false;val body=JSONObject().apply{put("skill_id",skillId);put("profile_user_id",profile.id);put("endorser_user_id",actor)};executeRequest(newRequestBuilder("/rest/v1/skill_endorsements",true).addHeader("Prefer","resolution=merge-duplicates").post(body.toString().toRequestBody(jsonMediaType)).build()).use{r->val b=r.body?.string().orEmpty();if(!r.isSuccessful)throw IllegalStateException(parseSupabaseError(b,"Skill endorsement failed."));true}}catch(e:Exception){Log.e(TAG,"recordSkillEndorsement failed",e);false}}
+
+    suspend fun submitVerificationRequest(
+        tier: String,
+        paymentReference: String,
+        amount: Int
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (getCurrentUserId() == null) throw IllegalStateException("Not authenticated.")
+            val submitted = JSONObject().apply {
+                put("payment_reference", paymentReference.trim())
+                put("amount", amount)
+                put("currency", "NGN")
+                put("provider", "paystack")
+                put("client_status", "unverified")
+            }
+            val body = JSONObject().apply {
+                put("p_verification_type", tier.uppercase(Locale.US))
+                put("p_submitted_data", submitted)
+            }
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/submit_verification_request", true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(raw, "Verification request failed."))
+                }
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "submitVerificationRequest failed", e)
+            false
+        }
+    }
+
+    suspend fun recordTriviaResult(questionId: String, correct: Boolean): GameActionResult? =
+        withContext(Dispatchers.IO) {
+            try {
+                val body = JSONObject().apply {
+                    put("p_question_id", questionId.trim())
+                    put("p_correct", correct)
+                }
+                executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/record_trivia_result", true)
+                        .post(body.toString().toRequestBody(jsonMediaType))
+                        .build()
+                ).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException(parseSupabaseError(raw, "Could not record trivia result."))
+                    }
+                    val obj = if (raw.trim().startsWith("[")) {
+                        JSONArray(raw).optJSONObject(0) ?: JSONObject()
+                    } else JSONObject(if (raw.isBlank()) "{}" else raw)
+                    GameActionResult(
+                        awardedScore = obj.optInt("awardedScore", 0),
+                        awardedCoins = obj.optInt("awardedCoins", 0),
+                        streak = obj.optInt("streak", 0),
+                        bestStreak = obj.optInt("bestStreak", 0)
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "recordTriviaResult failed", e)
+                null
+            }
+        }
+
+    suspend fun registerVerifiedMarketSeller(
+        storeName: String,
+        phone: String,
+        whatsapp: String,
+        state: String,
+        city: String,
+        university: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("p_store_name", storeName.trim())
+            .put("p_phone", phone.trim())
+            .put("p_whatsapp", whatsapp.trim())
+            .put("p_state", state.trim())
+            .put("p_city", city.trim())
+            .put("p_university", university.trim())
+        executeRequest(
+            newRequestBuilder("/rest/v1/rpc/register_verified_market_seller", true)
+                .post(body.toString().toRequestBody(jsonMediaType))
+                .build()
+        ).use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException(
+                    parseSupabaseError(raw, "Seller registration failed (HTTP ${response.code}).")
+                )
+            }
+            if (!raw.trim().trim('"').equals("true", ignoreCase = true)) {
+                throw IllegalStateException("The server did not confirm seller registration. Please try again.")
+            }
+            true
+        }
+    }
+
+    /** All seller actions use Supabase authentication; the server enforces authorization. */
+    suspend fun completeMarketSellerProfile(
+        kind: String,
+        description: String,
+        category: String,
+        delivery: Boolean,
+        pickup: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("p_kind", kind)
+            .put("p_description", description)
+            .put("p_categories", JSONArray().put(category))
+            .put("p_delivery", delivery)
+            .put("p_pickup", pickup)
+            .put("p_logo_url", JSONObject.NULL)
+        executeRequest(
+            newRequestBuilder("/rest/v1/rpc/complete_market_seller_profile", true)
+                .post(payload.toString().toRequestBody(jsonMediaType)).build()
+        ).use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException(
+                    parseSupabaseError(raw, "Seller profile setup failed (HTTP ${response.code}).")
+                )
+            }
+            if (raw.trim().trim('"') != "true") {
+                throw IllegalStateException("The server did not confirm your seller profile. Please try again.")
+            }
+            true
+        }
+    }
+
+    suspend fun requestMarketModerationReview(itemId: String, reason: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isValidUuid(itemId) || reason.trim().length !in 15..1000) {
+                return@withContext false
+            }
+            runCatching {
+                val payload = JSONObject()
+                    .put("p_item", itemId)
+                    .put("p_post", JSONObject.NULL)
+                    .put("p_reason", reason.trim())
+                executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/request_market_content_review",true)
+                        .post(payload.toString().toRequestBody(jsonMediaType)).build()
+                ).use { it.isSuccessful }
+            }.getOrDefault(false)
+        }
+
+    suspend fun getMarketSellerDashboard(): JSONObject? = withContext(Dispatchers.IO) {
+        runCatching {
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/get_my_market_dashboard", true)
+                    .post("{}".toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                if (!response.isSuccessful) return@use null
+                JSONObject(response.body?.string().orEmpty().ifBlank { "{}" })
+            }
+        }.getOrNull()
+    }
+
+    suspend fun getMarketSellerCard(sellerId: String): JSONObject? = withContext(Dispatchers.IO) {
+        if (!isValidUuid(sellerId)) return@withContext null
+        runCatching {
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/get_market_public_seller_card", true)
+                    .post(JSONObject().put("p_user", sellerId).toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                if (!response.isSuccessful) return@use null
+                JSONObject(response.body?.string().orEmpty().ifBlank { "{}" })
+            }
+        }.getOrNull()
+    }
+
+    /** Fetch offers in bounded pages; the UI must not lose older actionable offers. */
+    suspend fun fetchMyMarketOffers(offset: Int = 0, limit: Int = 25): JSONArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            val userId = getCurrentUserId() ?: return@runCatching JSONArray()
+            val safeOffset = offset.coerceAtLeast(0)
+            val safeLimit = limit.coerceIn(1, 100)
+            executeRequest(
+                newRequestBuilder(
+                    "/rest/v1/market_offers?select=id,item_id,buyer_id,seller_id,asking_price,proposed_price,status,message,created_at&or=(buyer_id.eq.$userId,seller_id.eq.$userId)&order=created_at.desc,id.desc&limit=$safeLimit&offset=$safeOffset",
+                    true
+                ).get().build()
+            ).use { response ->
+                if (!response.isSuccessful) return@use null
+                JSONArray(response.body?.string().orEmpty().ifBlank { "[]" })
+            }
+        }.getOrNull()
+    }
+
+    suspend fun respondMarketOffer(
+        offerId: String, action: String, counterAmount: Long? = null,
+        message: String = ""
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(offerId)) return@withContext false
+        runCatching {
+            val request = JSONObject()
+                .put("p_offer",offerId)
+                .put("p_action",action)
+                .put("p_counter_amount",counterAmount ?: JSONObject.NULL)
+                .put("p_note",message.take(500))
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/respond_market_offer",true)
+                    .post(request.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response -> response.isSuccessful && response.body?.string().orEmpty().trim().trim('"')=="true" }
+        }.getOrDefault(false)
+    }
+
+    suspend fun makeMarketOffer(itemId: String, amount: Long, message: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isValidUuid(itemId) || amount <= 0L) return@withContext false
+            runCatching {
+                val body = JSONObject().put("p_item", itemId)
+                    .put("p_amount", amount).put("p_note", message.take(500))
+                executeRequest(newRequestBuilder("/rest/v1/rpc/make_market_offer", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()).use { it.isSuccessful }
+            }.getOrDefault(false)
+        }
+
+    suspend fun fetchMyMarketOrders(): JSONArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            val uid = getCurrentUserId() ?: return@runCatching JSONArray()
+            executeRequest(
+                newRequestBuilder(
+                    "/rest/v1/marketplace_orders?select=id,item_id,buyer_id,seller_id,status,quantity,total_price,created_at&or=(buyer_id.eq.$uid,seller_id.eq.$uid)&order=created_at.desc&limit=60",
+                    true
+                ).get().build()
+            ).use { response ->
+                if (!response.isSuccessful) return@use null
+                JSONArray(response.body?.string().orEmpty().ifBlank { "[]" })
+            }
+        }.getOrNull()
+    }
+
+    suspend fun openMarketDispute(orderId: String, reason: String, details: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isValidUuid(orderId) || reason.trim().length < 8) return@withContext false
+            runCatching {
+                val body = JSONObject().put("p_order", orderId)
+                    .put("p_reason", reason.trim()).put("p_details", details.take(2000))
+                executeRequest(newRequestBuilder("/rest/v1/rpc/open_market_dispute", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()).use { it.isSuccessful }
+            }.getOrDefault(false)
+        }
+
+    suspend fun confirmMarketAvailability(itemId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isValidUuid(itemId)) return@withContext false
+            runCatching {
+                val body = JSONObject().put("p_item", itemId)
+                executeRequest(newRequestBuilder("/rest/v1/rpc/confirm_market_listing_availability", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()).use { it.isSuccessful }
+            }.getOrDefault(false)
+        }
+
+    suspend fun fetchProfileFollowerHistory(
+        profileId: String,
+        days: Int = 30
+    ): List<ProfileFollowerPoint> = withContext(Dispatchers.IO) {
+        if (!isValidUuid(profileId)) return@withContext emptyList()
+        try {
+            val body = JSONObject()
+                .put("p_profile_id", profileId)
+                .put("p_days", days.coerceIn(1, 90))
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/get_profile_follower_history", true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) return@withContext emptyList()
+                val array = JSONArray(if (raw.isBlank()) "[]" else raw)
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        add(
+                            ProfileFollowerPoint(
+                                date = item.optString("snapshot_date"),
+                                followerCount = item.optInt("follower_count", 0).coerceAtLeast(0)
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "fetchProfileFollowerHistory failed", e)
+            emptyList()
+        }
+    }
+
+    suspend fun fetchProfileConnections(
+        profileId: String,
+        kind: ProfileConnectionKind,
+        limit: Int = 100,
+        throwOnError: Boolean = false
+    ): List<UserProfile> = withContext(Dispatchers.IO) {
+        if (!isValidUuid(profileId)) return@withContext emptyList()
+        try {
+            val body = JSONObject()
+                .put("p_profile_id", profileId)
+                .put("p_kind", kind.name)
+                .put("p_limit", limit.coerceIn(1, 200))
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/get_profile_connections", true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    if (throwOnError) throw IllegalStateException("Cannot load followers right now.")
+                    return@withContext emptyList()
+                }
+                val array = JSONArray(if (raw.isBlank()) "[]" else raw)
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        parseUserProfile(item).takeIf { it.id.isNotBlank() }?.let(::add)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "fetchProfileConnections failed", e)
+            if (throwOnError) throw e
+            emptyList()
+        }
+    }
+
+    suspend fun getProfileNotificationPreference(profileId: String): ProfileNotificationMode =
+        withContext(Dispatchers.IO) {
+            if (!isValidUuid(profileId)) return@withContext ProfileNotificationMode.OFF
+            try {
+                val body = JSONObject().put("p_profile_id", profileId)
+                executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/get_profile_notification_preference", true)
+                        .post(body.toString().toRequestBody(jsonMediaType))
+                        .build()
+                ).use { response ->
+                    if (!response.isSuccessful) return@withContext ProfileNotificationMode.OFF
+                    val raw = response.body?.string().orEmpty().trim().trim('"')
+                    ProfileNotificationMode.fromWire(raw)
+                }
+            } catch (_: Exception) {
+                ProfileNotificationMode.OFF
+            }
+        }
+
+    suspend fun setProfileNotificationPreference(
+        profileId: String,
+        mode: ProfileNotificationMode
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(profileId)) return@withContext false
+        try {
+            val body = JSONObject()
+                .put("p_profile_id", profileId)
+                .put("p_mode", mode.name)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/set_profile_notification_preference", true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                response.body?.close()
+                response.isSuccessful
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "setProfileNotificationPreference failed", e)
+            false
+        }
+    }
+
+    suspend fun isProfileMuted(profileId: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(profileId)) return@withContext false
+        val uid = getCurrentUserId() ?: return@withContext false
+        try {
+            val body = JSONObject().put("p_profile_id", profileId)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/is_profile_muted", true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty().trim()
+                if (response.isSuccessful) return@withContext raw.equals("true", true)
+            }
+        } catch (_: Exception) {
+            // Fall through to the existing muted_users table for compatibility.
+        }
+
+        try {
+            executeRequest(
+                newRequestBuilder(
+                    "/rest/v1/muted_users?user_id=eq.${encodeValue(uid)}&muted_id=eq.${encodeValue(profileId)}&select=id&limit=1",
+                    true
+                ).get().build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                response.isSuccessful && raw.isNotBlank() && raw != "[]"
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun setProfileMuted(profileId: String, muted: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isValidUuid(profileId)) return@withContext false
+            val uid = getCurrentUserId() ?: return@withContext false
+            try {
+                val body = JSONObject()
+                    .put("p_profile_id", profileId)
+                    .put("p_muted", muted)
+                executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/set_profile_muted", true)
+                        .post(body.toString().toRequestBody(jsonMediaType))
+                        .build()
+                ).use { response ->
+                    response.body?.close()
+                    if (response.isSuccessful) return@withContext true
+                }
+            } catch (_: Exception) {
+                // Compatibility fallback below.
+            }
+
+            try {
+                val request = if (muted) {
+                    val body = JSONObject().put("user_id", uid).put("muted_id", profileId)
+                    newRequestBuilder("/rest/v1/muted_users", true)
+                        .addHeader("Prefer", "resolution=merge-duplicates")
+                        .post(body.toString().toRequestBody(jsonMediaType))
+                        .build()
+                } else {
+                    newRequestBuilder(
+                        "/rest/v1/muted_users?user_id=eq.${encodeValue(uid)}&muted_id=eq.${encodeValue(profileId)}",
+                        true
+                    ).delete().build()
+                }
+                executeRequest(request).use { response ->
+                    response.body?.close()
+                    response.isSuccessful
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "setProfileMuted fallback failed", e)
+                false
+            }
+        }
+
+    suspend fun reportUser(profileId: String, reason: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(profileId) || reason.trim().length < 3) return@withContext false
+        try {
+            val body = JSONObject().put("p_user_id", profileId).put("p_reason", reason.trim())
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/report_user", true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                response.body?.close()
+                response.isSuccessful
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "reportUser failed", e)
+            false
+        }
+    }
+
+    suspend fun blockUser(profileId: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(profileId)) return@withContext false
+        try {
+            val body = JSONObject().put("p_target_id", profileId)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/block_user", true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                response.body?.close()
+                response.isSuccessful
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "blockUser failed", e)
+            false
+        }
+    }
+
+    suspend fun unblockUser(profileId: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidUuid(profileId)) return@withContext false
+        try {
+            val body = JSONObject().put("p_target_id", profileId)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/unblock_user", true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                response.body?.close()
+                response.isSuccessful
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "unblockUser failed", e)
+            false
+        }
+    }
+
+    suspend fun setProfilePin(contentId: String, pinned: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isValidUuid(contentId)) return@withContext false
+            try {
+                val body = JSONObject()
+                    .put("p_content_id", contentId)
+                    .put("p_pinned", pinned)
+                executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/set_profile_pin", true)
+                        .post(body.toString().toRequestBody(jsonMediaType))
+                        .build()
+                ).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        Log.w(TAG, "setProfilePin failed body=$raw")
+                        return@withContext false
+                    }
+                    true
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "setProfilePin failed", e)
+                false
+            }
+        }
+
+    suspend fun reportPost(postId: String, reason: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (!isValidUuid(postId)) return@withContext false
+            val body = JSONObject().apply {
+                put("p_post_id", postId)
+                put("p_reason", reason.trim())
+            }
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/report_post", true)
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(raw, "Report submission failed."))
+                }
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "reportPost failed", e)
+            false
+        }
+    }
+
+    suspend fun muteUser(username: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val uid = getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+            val target = fetchProfileByUsername(username.removePrefix("@")) ?: return@withContext false
+            if (target.id == uid) return@withContext false
+            val body = JSONObject().apply {
+                put("user_id", uid)
+                put("muted_id", target.id)
+            }
+            executeRequest(
+                newRequestBuilder("/rest/v1/muted_users", true)
+                    .addHeader("Prefer", "resolution=merge-duplicates")
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(raw, "Mute failed."))
+                }
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "muteUser failed", e)
+            false
+        }
+    }
+
+    suspend fun fetchMutedUsernames(): Set<String> = withContext(Dispatchers.IO) {
+        try {
+            val uid = getCurrentUserId() ?: return@withContext emptySet()
+            val raw = executeRequest(
+                newRequestBuilder("/rest/v1/muted_users?user_id=eq.${encodeValue(uid)}&select=muted_id", true)
+                    .get().build()
+            ).use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) return@withContext emptySet()
+                body
+            }
+            val arr = JSONArray(if (raw.isBlank()) "[]" else raw)
+            buildSet {
+                for (i in 0 until arr.length()) {
+                    val id = arr.optJSONObject(i)?.optString("muted_id").orEmpty()
+                    if (isValidUuid(id)) {
+                        fetchProfileById(id)?.username
+                            ?.takeIf { it.isNotBlank() && !it.equals("null", true) }
+                            ?.let { add(it.lowercase(Locale.US)) }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "fetchMutedUsernames failed", e)
+            emptySet()
+        }
+    }
+
+    suspend fun sharePost(postId: String, shareType: String = "share"): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                if (!isValidUuid(postId)) return@withContext false
+                val body = JSONObject().apply {
+                    put("p_post_id", postId)
+                    put("p_share_type", shareType)
+                }
+                executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/share_post", true)
+                        .post(body.toString().toRequestBody(jsonMediaType))
+                        .build()
+                ).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException(parseSupabaseError(raw, "Share failed."))
+                    }
+                    true
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "sharePost failed", e)
+                false
+            }
+        }
+
+
+    /** Updates the authenticated recovery session password. */
+    suspend fun updatePassword(newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val strongPassword = newPassword.length >= 8 &&
+            newPassword.any(Char::isLowerCase) &&
+            newPassword.any(Char::isUpperCase) &&
+            newPassword.any(Char::isDigit) &&
+            newPassword.any { !it.isLetterOrDigit() && !it.isWhitespace() }
+        if (!strongPassword) {
+            return@withContext Result.failure(
+                Exception("Use at least 8 characters with uppercase, lowercase, a number, and a symbol.")
+            )
+        }
+        try {
+            val body = JSONObject().put("password", newPassword)
+            val request = newRequestBuilder("/auth/v1/user", authenticated = true)
+                .put(body.toString().toRequestBody(jsonMediaType))
+                .build()
+            executeRequest(request).use { response ->
+                val responseBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        Exception(parseSupabaseError(responseBody, "Unable to update password."))
+                    )
+                }
+                Result.success(Unit)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "AUTH_UPDATE_PASSWORD exception", e)
+            Result.failure(Exception(e.message ?: "Unable to update password."))
+        }
+    }
+
+
+    /**
+     * Visitor history is entirely opt-in and owner-scoped in the backend.
+     * Do not fall back to activity notifications if this migration is unavailable.
+     * Server RPCs authoritatively enforce mutual consent, blocking and deletion.
+     */
+    private suspend fun profileVisitRpc(name: String, args: JSONObject = JSONObject()): JSONObject {
+        check(isAuthenticated()) { "Sign in to manage profile visitor history." }
+        return executeRequest(
+            newRequestBuilder("/rest/v1/rpc/$name", authenticated = true)
+                .post(args.toString().toRequestBody(jsonMediaType))
+                .build()
+        ).use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Private profile visitor history is not available right now.")
+            }
+            JSONObject(raw)
+        }
+    }
+
+    suspend fun getMyProfileVisitSettings(): Result<ProfileVisitSettings> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val data = profileVisitRpc("get_my_profile_visit_settings")
+                ProfileVisitSettings(
+                    participate = data.optBoolean("participate", false),
+                    notifyVisits = data.optBoolean("notify_visits", false)
+                )
+            }
+        }
+
+    suspend fun setMyProfileVisitSettings(
+        participate: Boolean,
+        notifyVisits: Boolean
+    ): Result<ProfileVisitSettings> = withContext(Dispatchers.IO) {
+        runCatching {
+            val data = profileVisitRpc(
+                "set_my_profile_visit_settings",
+                JSONObject().put("p_participate", participate)
+                    .put("p_notify_visits", participate && notifyVisits)
+            )
+            ProfileVisitSettings(
+                participate = data.optBoolean("participate", false),
+                notifyVisits = data.optBoolean("notify_visits", false)
+            )
+        }
+    }
+
+    suspend fun listMyProfileVisitors(): Result<ProfileVisitHistory> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val data = profileVisitRpc("list_my_profile_visitors")
+                val visitors = data.optJSONArray("visitors") ?: JSONArray()
+                val items = buildList {
+                    for (index in 0 until visitors.length()) {
+                        val item = visitors.optJSONObject(index) ?: continue
+                        val id = item.optString("id")
+                        val username = item.optString("username")
+                        if (id.isBlank() || username.isBlank()) continue
+                        add(ProfileVisitor(
+                            id = id, username = username,
+                            fullName = item.optString("full_name").ifBlank { username },
+                            avatarUrl = item.optString("avatar_url"),
+                            visitedAt = item.optString("last_visited_at")
+                        ))
+                    }
+                }
+                ProfileVisitHistory(
+                    enabled = data.optBoolean("enabled", false),
+                    seenThrough = data.optString("seen_through"),
+                    visitors = items
+                )
+            }
+        }
+
+    suspend fun countMyNewProfileVisitors(): Int = withContext(Dispatchers.IO) {
+        if (!isAuthenticated()) return@withContext 0
+        runCatching {
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/count_my_new_profile_visitors", true)
+                    .post("{}".toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                if (!response.isSuccessful) return@use 0
+                response.body?.string().orEmpty().trim().toIntOrNull()?.coerceAtLeast(0) ?: 0
+            }
+        }.getOrDefault(0)
+    }
+
+    suspend fun acknowledgeMyProfileVisitorsSeen(watermark: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isAuthenticated() || watermark.isBlank()) return@withContext false
+            runCatching {
+                executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/ack_my_profile_visitors_seen", true)
+                        .post(JSONObject().put("p_seen_through", watermark).toString()
+                            .toRequestBody(jsonMediaType)).build()
+                ).use { response ->
+                    response.isSuccessful &&
+                        response.body?.string().orEmpty().trim() == "true"
+                }
+            }.getOrDefault(false)
+        }
+
+    /** Retrieves totals across all active content, not just the client's current page. */
+    suspend fun getProfileContentMetrics(profileId: String): ProfileContentMetrics? =
+        withContext(Dispatchers.IO) {
+            if (!isAuthenticated() || !isValidUuid(profileId)) return@withContext null
+            runCatching {
+                executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/get_profile_content_metrics", true)
+                        .post(JSONObject().put("p_profile_id", profileId).toString()
+                            .toRequestBody(jsonMediaType)).build()
+                ).use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val data = JSONObject(response.body?.string().orEmpty())
+                    ProfileContentMetrics(
+                        posts = data.optLong("posts").coerceAtLeast(0L),
+                        reels = data.optLong("reels").coerceAtLeast(0L),
+                        views = data.optLong("views").coerceAtLeast(0L),
+                        likes = data.optLong("likes").coerceAtLeast(0L),
+                        comments = data.optLong("comments").coerceAtLeast(0L),
+                        shares = data.optLong("shares").coerceAtLeast(0L)
+                    )
+                }
+            }.getOrNull()
+        }
+
+    /** Records only if BOTH accounts previously consented, never for self visits. */
+    suspend fun recordOptInProfileVisit(profileId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isValidUuid(profileId) || !isAuthenticated() ||
+                profileId == getCurrentUserId()) return@withContext false
+            runCatching {
+                executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/record_opt_in_profile_visit", true)
+                        .post(JSONObject().put("p_profile_id", profileId)
+                            .toString().toRequestBody(jsonMediaType))
+                        .build()
+                ).use { response ->
+                    response.isSuccessful &&
+                        response.body?.string().orEmpty().trim().equals("true", ignoreCase = true)
+                }
+            }.getOrDefault(false)
+        }
+
+
+}
+
+enum class ProfileMediaType {
+    AVATAR,
+    COVER
+}
+
+private fun String.capitalizeWords(): String {
+    return split(" ")
+        .filter { it.isNotBlank() }
+        .joinToString(" ") { word ->
+            word.replaceFirstChar { char -> char.uppercase() }
+        }
+}
