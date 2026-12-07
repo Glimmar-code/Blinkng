@@ -642,8 +642,8 @@ private fun FeedTabLabel(label: String, selected: Boolean, modifier: Modifier, o
 }
 
 /**
- * Home create action. The Spin entry (small wheel circle, daily banner and Spin page) sits directly
- * above the Create button; the Create button itself is unchanged and keeps its test tag.
+ * Single-action Feed create button: tap always opens Create Post.
+ * The parent controls the six-second idle expansion of the optional label.
  */
 @Composable
 fun CreatePostFab(
