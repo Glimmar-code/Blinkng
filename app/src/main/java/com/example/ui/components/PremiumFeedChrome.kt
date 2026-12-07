@@ -377,6 +377,14 @@ fun FeedReferenceStatsRow(
     rankImprovement: Int? = null,
     modifier: Modifier = Modifier
 ) {
+    // Lets the Spin page show the live balance and open the Coins page (see BlinkSpinBridge).
+    androidx.compose.runtime.SideEffect {
+        BlinkSpinBridge.coinBalance = coins
+        BlinkSpinBridge.onGetCoins = onCoinsClick
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { BlinkSpinBridge.onGetCoins = null }
+    }
     val rankLabel = if (worldRank > 0) "#${NumberFormat.getIntegerInstance().format(worldRank)}" else "—"
     val coinLabel = NumberFormat.getIntegerInstance().format(coins.coerceAtLeast(0L))
     Row(
@@ -634,16 +642,31 @@ private fun FeedTabLabel(label: String, selected: Boolean, modifier: Modifier, o
 }
 
 /**
- * One stable create speed-dial for the dedicated action rail. The collapsed state is one
- * button; expanding reveals Blink AI and New post horizontally so the control never grows
- * upward over post engagement content.
+ * Home create action. The Spin entry (small wheel circle, daily banner and Spin page) sits directly
+ * above the Create button; the Create button itself is unchanged and keeps its test tag.
  */
+@Composable
+fun CreatePostFab(
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        BlinkSpinEntry()
+        CreatePostFabPill(expanded = expanded, onClick = onClick)
+    }
+}
+
 /**
  * Single-action Feed create button: tap always opens Create Post.
  * The parent controls the six-second idle expansion of the optional label.
  */
 @Composable
-fun CreatePostFab(
+private fun CreatePostFabPill(
     expanded: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -738,4 +761,3 @@ private fun FeedCreateAction(
         )
     }
 }
-
