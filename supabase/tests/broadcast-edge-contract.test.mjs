@@ -6,4 +6,4 @@ test("worker pagination, quiet-hours pause and 429 retry",()=>{assert.match(work
 test("manual dispatch uses queue claim",()=>{assert.match(worker,/claim_broadcast_dispatch_by_id/);assert.match(send,/dispatch_id/);assert.match(send,/broadcast_dispatch_queue/);});
 test("maintenance and version gates",()=>{assert.match(hard,/broadcast_writes_allowed/);assert.match(hard,/MAINTENANCE_MODE/);assert.match(hard,/FORCE_UPDATE_REQUIRED/);});
 test("FCM invalid tokens handled",()=>{assert.match(worker,/status==="UNREGISTERED"/);assert.match(worker,/disabled_at/);});
-test("Brevo transient retry bounded",()=>{assert.match(worker,/sendBrevoRetry/);assert.match(worker,/res\.status===429\|\|res\.status>=500/);});
+test("Brevo transient retry bounded",()=>{assert.match(worker,/sendBrevoRetry/);assert.match(worker,/last\.status===429\|\|last\.status>=500/);});
