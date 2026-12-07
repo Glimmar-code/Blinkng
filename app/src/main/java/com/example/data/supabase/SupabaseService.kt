@@ -2598,3 +2598,1302 @@ fun getCurrentUserId(): String? {
             val uid = getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
             val cleanClientRequestId = clientRequestId
                 ?.trim()
+                ?.takeIf { isValidUuid(it) }
+
+            suspend fun existingRowByRequestId(requestId: String): JSONObject? {
+                val path = "/rest/v1/feed_posts" +
+                    "?select=*&id=eq.$requestId&user_id=eq.$uid&limit=1"
+                return executeRequest(newRequestBuilder(path, true).get().build()).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful || raw.isBlank() || raw == "[]") {
+                        null
+                    } else {
+                        runCatching { JSONArray(raw).getJSONObject(0) }.getOrNull()
+                    }
+                }
+            }
+
+            suspend fun existingPollId(postId: String): String? {
+                val path = "/rest/v1/polls?select=id&post_id=eq.$postId&limit=1"
+                return executeRequest(newRequestBuilder(path, true).get().build()).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful || raw.isBlank() || raw == "[]") {
+                        null
+                    } else {
+                        runCatching { JSONArray(raw).getJSONObject(0).optString("id") }
+                            .getOrNull()
+                            ?.takeIf { isValidUuid(it) }
+                    }
+                }
+            }
+
+            suspend fun existingPollOptions(pollId: String): Set<String> {
+                val path = "/rest/v1/poll_options?select=option_text&poll_id=eq.$pollId"
+                return executeRequest(newRequestBuilder(path, true).get().build()).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful || raw.isBlank() || raw == "[]") {
+                        emptySet()
+                    } else {
+                        runCatching {
+                            val array = JSONArray(raw)
+                            buildSet {
+                                for (index in 0 until array.length()) {
+                                    array.optJSONObject(index)
+                                        ?.optString("option_text")
+                                        ?.trim()
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?.lowercase(Locale.US)
+                                        ?.let(::add)
+                                }
+                            }
+                        }.getOrDefault(emptySet())
+                    }
+                }
+            }
+
+            val existingCreatedRow = if (cleanClientRequestId != null) {
+                existingRowByRequestId(cleanClientRequestId)
+            } else {
+                null
+            }
+
+            val mentionIds = JSONArray()
+            for (mention in mentions) {
+                val mid = if (isValidUuid(mention)) mention else fetchProfileByUsername(mention.removePrefix("@"))?.id
+                if (!mid.isNullOrBlank() && isValidUuid(mid)) mentionIds.put(mid)
+            }
+            val imageUrls = buildList {
+                val raw = imageUrl?.trim().orEmpty()
+                if (raw.isNotBlank()) {
+                    if (raw.startsWith("[")) {
+                        runCatching {
+                            val array = JSONArray(raw)
+                            for (index in 0 until array.length()) {
+                                array.optString(index)
+                                    .trim()
+                                    .takeIf { it.isNotBlank() }
+                                    ?.let { add(it) }
+                            }
+                        }.onFailure {
+                            add(raw)
+                        }
+                    } else {
+                        add(raw)
+                    }
+                }
+            }
+
+            val cleanVideoUrl = videoUrl?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            val effectiveIsReel = !cleanVideoUrl.isNullOrBlank()
+
+            val body = JSONObject().apply {
+                put("user_id", uid)
+                cleanClientRequestId?.let { put("id", it) }
+                put(
+                    "type",
+                    when {
+                        effectiveIsReel -> "reel"
+                        imageUrls.isNotEmpty() -> "photo"
+                        poll != null -> "poll"
+                        else -> "text"
+                    }
+                )
+                put("faculty", facultyTag.trim())
+                put("text", text.trim())
+                if (imageUrls.isNotEmpty()) {
+                    put("image_url", imageUrls.first())
+                    put("images", JSONArray(imageUrls))
+                }
+                cleanVideoUrl?.let { put("video_url", it) }
+                put("tags", JSONArray(tags.filter { it.isNotBlank() }))
+                put("mentions", mentionIds)
+                put("is_reel", effectiveIsReel)
+                put("audience", audience)
+                put("category", category)
+                location?.takeIf { it.isNotBlank() }?.let { put("location", it) }
+                linkUrl?.takeIf { it.isNotBlank() }?.let { put("link_url", it) }
+                put("allow_comments", allowComments)
+                put("hide_likes", hideLikes)
+                put("is_pinned", isPinned)
+                put("is_disappearing", isDisappearing)
+                audioTitle?.takeIf { it.isNotBlank() }?.let { put("audio_title", it) }
+                altText?.takeIf { it.isNotBlank() }?.let { put("alt_text", it) }
+                textStyle?.takeIf { it.isNotBlank() }?.let { style ->
+                    put("gradient", JSONObject().put("key", style.trim().lowercase(Locale.US)))
+                }
+            }
+            val created = existingCreatedRow ?: executeRequest(
+                newRequestBuilder("/rest/v1/feed_posts", true)
+                    .addHeader("Prefer", "return=representation")
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful || raw.isBlank() || raw == "[]") {
+                    if (resp.code == 409 && cleanClientRequestId != null) {
+                        existingRowByRequestId(cleanClientRequestId)?.let { existing ->
+                            return@use existing
+                        }
+                    }
+                    throw IllegalStateException(parseSupabaseError(raw, "Could not create post."))
+                }
+                JSONArray(raw).getJSONObject(0)
+            }
+            val postId = created.optString("id").takeIf { isValidUuid(it) } ?: throw IllegalStateException("Invalid post ID returned by Supabase.")
+            if (poll != null) {
+                val alreadyAttachedPollId = created.optString("poll_id")
+                    .takeIf { isValidUuid(it) }
+
+                val pollId = alreadyAttachedPollId
+                    ?: existingPollId(postId)
+                    ?: run {
+                        val p = JSONObject().apply {
+                            put("post_id", postId)
+                            put("question", poll.question)
+                            put("allows_multiple", false)
+                            poll.expiresAtMillis?.let { expiry ->
+                                require(expiry > System.currentTimeMillis()) { "Poll must expire in the future." }
+                                put("expires_at", java.time.Instant.ofEpochMilli(expiry).toString())
+                            }
+                        }
+                        executeRequest(
+                            newRequestBuilder("/rest/v1/polls", true)
+                                .addHeader("Prefer", "return=representation")
+                                .post(p.toString().toRequestBody(jsonMediaType))
+                                .build()
+                        ).use { resp ->
+                            val raw = resp.body?.string().orEmpty()
+                            if (!resp.isSuccessful || raw.isBlank() || raw == "[]") {
+                                throw IllegalStateException(
+                                    parseSupabaseError(raw, "Could not create poll.")
+                                )
+                            }
+                            JSONArray(raw).getJSONObject(0).optString("id")
+                        }
+                    }
+
+                if (!isValidUuid(pollId)) {
+                    throw IllegalStateException("Invalid poll ID returned by Supabase.")
+                }
+
+                val existingOptions = existingPollOptions(pollId).toMutableSet()
+                for ((index, option) in poll.options.withIndex()) {
+                    val cleanOption = option.text.trim()
+                    val optionKey = cleanOption.lowercase(Locale.US)
+                    if (cleanOption.isBlank() || optionKey in existingOptions) continue
+
+                    val o = JSONObject().apply {
+                        put("poll_id", pollId)
+                        put("option_text", cleanOption)
+                        put("position", index)
+                    }
+                    executeRequest(
+                        newRequestBuilder("/rest/v1/poll_options", true)
+                            .post(o.toString().toRequestBody(jsonMediaType))
+                            .build()
+                    ).use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException(
+                                parseSupabaseError(
+                                    resp.body?.string().orEmpty(),
+                                    "Could not create poll option."
+                                )
+                            )
+                        }
+                    }
+                    existingOptions += optionKey
+                }
+
+                if (alreadyAttachedPollId == null) {
+                    executeRequest(
+                        newRequestBuilder("/rest/v1/feed_posts?id=eq.$postId", true)
+                            .patch(
+                                JSONObject()
+                                    .put("poll_id", pollId)
+                                    .toString()
+                                    .toRequestBody(jsonMediaType)
+                            )
+                            .build()
+                    ).use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException(
+                                parseSupabaseError(
+                                    resp.body?.string().orEmpty(),
+                                    "Could not attach poll."
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            // A 201 + returned post row is a successful publish. Never re-fetch
+            // the entire feed here: an unrelated feed/RPC timeout was incorrectly
+            // reported as "The server did not save the post" after a real insert.
+            val publishedRow = JSONObject(created.toString()).apply {
+                put("author", author)
+                put("author_name", author)
+                put("full_name", author)
+                put("username", author)
+                put("author_username", author)
+                put("author_avatar", authorAvatar)
+            }
+            parseFeedPost(publishedRow)
+        } catch (e: Exception) { Log.e(TAG, "POST_CREATE exception", e); null }
+    }
+suspend fun uploadPostMedia(
+        userId: String,
+        bytes: ByteArray,
+        mimeType: String,
+        isVideo: Boolean
+    ): String? =
+        withContext(Dispatchers.IO) {
+
+            try {
+
+                if (
+                    userId.isBlank() ||
+                    bytes.isEmpty()
+                ) {
+                    return@withContext null
+                }
+
+                val extension =
+                    when {
+
+                        mimeType.contains(
+                            "mp4",
+                            true
+                        ) ->
+                            "mp4"
+
+                        mimeType.contains(
+                            "webm",
+                            true
+                        ) ->
+                            "webm"
+
+                        mimeType.contains(
+                            "png",
+                            true
+                        ) ->
+                            "png"
+
+                        mimeType.contains(
+                            "webp",
+                            true
+                        ) ->
+                            "webp"
+
+                        else ->
+                            if (isVideo)
+                                "mp4"
+                            else
+                                "jpg"
+                    }
+
+                val folder =
+                    if (isVideo) {
+                        "users/$userId/posts/videos"
+                    } else {
+                        "users/$userId/posts/images"
+                    }
+
+                val path =
+                    "$folder/${UUID.randomUUID()}.$extension"
+
+                val request =
+                    newRequestBuilder(
+                        "/storage/v1/object/post-media/$path",
+                        authenticated = true
+                    )
+                        .addHeader(
+                            "Content-Type",
+                            mimeType
+                        )
+                        .addHeader(
+                            "x-upsert",
+                            "true"
+                        )
+                        .post(
+                            bytes.toRequestBody(
+                                mimeType.toMediaType()
+                            )
+                        )
+                        .build()
+
+                executeRequest(request).use { response ->
+
+                    val body =
+                        response.body
+                            ?.string()
+                            .orEmpty()
+
+                    if (!response.isSuccessful) {
+
+                        Log.e(
+                            TAG,
+                            "POST_MEDIA_UPLOAD failed " +
+                                    "status=${response.code} " +
+                                    "body=$body"
+                        )
+
+                        return@withContext null
+                    }
+
+                    "$baseUrl/storage/v1/object/public/post-media/$path"
+                }
+
+            } catch (e: Exception) {
+
+                Log.e(
+                    TAG,
+                    "POST_MEDIA_UPLOAD exception",
+                    e
+                )
+
+                null
+            }
+        }
+
+
+    suspend fun uploadPostMediaUri(
+        userId: String,
+        uriString: String,
+        mimeType: String,
+        isVideo: Boolean,
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): String? = withContext(Dispatchers.IO) {
+        val context = appContext ?: return@withContext null
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return@withContext null
+        val length = contentLength(context, uri)
+        if (userId.isBlank() || length == 0L) return@withContext null
+
+        if (length > 6L * 1024L * 1024L) {
+            uploadPostMediaResumable(
+                context = context,
+                userId = userId,
+                uri = uri,
+                mimeType = mimeType,
+                isVideo = isVideo,
+                contentLength = length,
+                onProgress = onProgress
+            )
+        } else {
+            uploadPostMediaStreaming(
+                context = context,
+                userId = userId,
+                uri = uri,
+                mimeType = mimeType,
+                isVideo = isVideo,
+                contentLength = length,
+                onProgress = onProgress
+            )
+        }
+    }
+
+    private fun contentLength(context: Context, uri: Uri): Long {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
+            if (descriptor.length >= 0L) return descriptor.length
+        }
+        return runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0) else -1L
+            } ?: -1L
+        }.getOrDefault(-1L)
+    }
+
+    private fun postMediaTarget(userId: String, mimeType: String, isVideo: Boolean): Pair<String, String> {
+        val extension = when {
+            mimeType.contains("mp4", true) -> "mp4"
+            mimeType.contains("webm", true) -> "webm"
+            mimeType.contains("png", true) -> "png"
+            mimeType.contains("webp", true) -> "webp"
+            mimeType.contains("gif", true) -> "gif"
+            else -> if (isVideo) "mp4" else "jpg"
+        }
+        val folder = if (isVideo) "users/$userId/posts/videos" else "users/$userId/posts/images"
+        val path = "$folder/" + UUID.randomUUID() + "." + extension
+        return path to "$baseUrl/storage/v1/object/public/post-media/$path"
+    }
+
+    private suspend fun uploadPostMediaStreaming(
+        context: Context,
+        userId: String,
+        uri: Uri,
+        mimeType: String,
+        isVideo: Boolean,
+        contentLength: Long,
+        onProgress: (Long, Long) -> Unit
+    ): String? {
+        val (path, publicUrl) = postMediaTarget(userId, mimeType, isVideo)
+        val body = object : RequestBody() {
+            override fun contentType() = mimeType.toMediaType()
+            override fun contentLength(): Long = contentLength
+            override fun writeTo(sink: BufferedSink) {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("Could not open selected media.")
+                input.use {
+                    val buffer = ByteArray(64 * 1024)
+                    var uploaded = 0L
+                    while (true) {
+                        val read = it.read(buffer)
+                        if (read < 0) break
+                        if (read > 0) {
+                            sink.write(buffer, 0, read)
+                            uploaded += read
+                            if (contentLength > 0L) {
+                                onProgress(uploaded.coerceAtMost(contentLength), contentLength)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val request = newRequestBuilder(
+            "/storage/v1/object/post-media/$path",
+            authenticated = true
+        )
+            .addHeader("Content-Type", mimeType)
+            .post(body)
+            .build()
+
+        return executeRequest(request).use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                Log.e(TAG, "POST_MEDIA_STREAM_UPLOAD failed status=" + response.code + " body=" + raw)
+                null
+            } else {
+                publicUrl
+            }
+        }
+    }
+
+    private suspend fun uploadPostMediaResumable(
+        context: Context,
+        userId: String,
+        uri: Uri,
+        mimeType: String,
+        isVideo: Boolean,
+        contentLength: Long,
+        onProgress: (Long, Long) -> Unit
+    ): String? {
+        if (contentLength <= 0L) {
+            return uploadPostMediaStreaming(
+                context,
+                userId,
+                uri,
+                mimeType,
+                isVideo,
+                contentLength,
+                onProgress
+            )
+        }
+
+        val token = accessToken() ?: return null
+        val (path, publicUrl) = postMediaTarget(userId, mimeType, isVideo)
+        val storageBase = baseUrl
+            .replace(".supabase.co", ".storage.supabase.co")
+            .trimEnd('/')
+        val endpoint = "$storageBase/storage/v1/upload/resumable"
+
+        fun metadata(value: String): String =
+            Base64.encodeToString(value.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+
+        val createRequest = Request.Builder()
+            .url(endpoint)
+            .addHeader("apikey", anonKey)
+            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Tus-Resumable", "1.0.0")
+            .addHeader("Upload-Length", contentLength.toString())
+            .addHeader(
+                "Upload-Metadata",
+                "bucketName " + metadata("post-media") + "," +
+                    "objectName " + metadata(path) + "," +
+                    "contentType " + metadata(mimeType) + "," +
+                    "cacheControl " + metadata("3600")
+            )
+            .post(ByteArray(0).toRequestBody(null))
+            .build()
+
+        val location = executeRequest(createRequest).use { response ->
+            if (!response.isSuccessful) {
+                Log.e(
+                    TAG,
+                    "POST_MEDIA_TUS_CREATE failed status=" + response.code +
+                        " body=" + response.body?.string().orEmpty()
+                )
+                return null
+            }
+            response.header("Location")?.takeIf { it.isNotBlank() } ?: return null
+        }
+        val uploadUrl = if (location.startsWith("http://") || location.startsWith("https://")) {
+            location
+        } else {
+            storageBase + "/" + location.trimStart('/')
+        }
+
+        val chunkSize = 6 * 1024 * 1024
+        val input = context.contentResolver.openInputStream(uri) ?: return null
+        input.use { stream ->
+            var offset = 0L
+            val buffer = ByteArray(chunkSize)
+            while (offset < contentLength) {
+                val wanted = minOf(chunkSize.toLong(), contentLength - offset).toInt()
+                var count = 0
+                while (count < wanted) {
+                    val read = stream.read(buffer, count, wanted - count)
+                    if (read < 0) break
+                    count += read
+                }
+                if (count <= 0) return null
+
+                val patch = Request.Builder()
+                    .url(uploadUrl)
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer $token")
+                    .addHeader("Tus-Resumable", "1.0.0")
+                    .addHeader("Upload-Offset", offset.toString())
+                    .addHeader("Content-Type", "application/offset+octet-stream")
+                    .patch(
+                        buffer.copyOf(count)
+                            .toRequestBody("application/offset+octet-stream".toMediaType())
+                    )
+                    .build()
+
+                // A lost PATCH acknowledgement must not duplicate bytes or skip
+                // part of a Reel. Ask TUS for the server's authoritative offset.
+                val expected = offset + count
+                var acknowledged = false
+                for (attempt in 0 until 3) {
+                    val resultOffset = try {
+                        executeRequest(patch).use { response ->
+                            if (response.isSuccessful) {
+                                response.header("Upload-Offset")?.toLongOrNull()
+                            } else null
+                        }
+                    } catch (_: java.io.IOException) { null }
+                    if (resultOffset == expected) {
+                        acknowledged = true
+                        break
+                    }
+
+                    val serverOffset = try {
+                        val head = Request.Builder()
+                            .url(uploadUrl)
+                            .addHeader("apikey", anonKey)
+                            .addHeader("Authorization", "Bearer $token")
+                            .addHeader("Tus-Resumable", "1.0.0")
+                            .head()
+                            .build()
+                        executeRequest(head).use { response ->
+                            if (response.isSuccessful) {
+                                response.header("Upload-Offset")?.toLongOrNull()
+                            } else null
+                        }
+                    } catch (_: java.io.IOException) { null }
+                    if (serverOffset == expected) {
+                        acknowledged = true
+                        break
+                    }
+                    // Only resend when the entire chunk is still unacknowledged.
+                    if (serverOffset != offset && serverOffset != null) return null
+                    if (attempt < 2) kotlinx.coroutines.delay(250L * (attempt + 1))
+                }
+                if (!acknowledged) return null
+                offset = expected
+                onProgress(offset, contentLength)
+            }
+        }
+        return publicUrl
+    }
+
+    // ============================================================
+    // POST VIEW
+    // ============================================================
+
+    suspend fun recordPostView(
+        postId: String,
+        viewerUsername: String
+    ): Int =
+        withContext(Dispatchers.IO) {
+
+            try {
+
+                val json =
+                    JSONObject().apply {
+
+                        put(
+                            "p_post_id",
+                            postId
+                        )
+
+                        put(
+                            "p_viewer_username",
+                            viewerUsername
+                        )
+                    }
+
+                val request =
+                    newRequestBuilder(
+                        "/rest/v1/rpc/record_post_view",
+                        authenticated = true
+                    )
+                        .post(
+                            json.toString()
+                                .toRequestBody(
+                                    jsonMediaType
+                                )
+                        )
+                        .build()
+
+                executeRequest(request).use { response ->
+
+                    val body =
+                        response.body
+                            ?.string()
+                            .orEmpty()
+
+                    if (!response.isSuccessful) {
+
+                        Log.e(
+                            TAG,
+                            "POST_VIEW failed " +
+                                    "status=${response.code} " +
+                                    "body=$body"
+                        )
+
+                        return@withContext 0
+                    }
+
+                    body.toIntOrNull()
+                        ?: 1
+                }
+
+            } catch (e: Exception) {
+
+                Log.e(
+                    TAG,
+                    "POST_VIEW exception",
+                    e
+                )
+
+                0
+            }
+        }
+
+    // ============================================================
+    // POST LIKES & DELETION
+    // ============================================================
+
+    /**
+     * Persists a post like/unlike action to both post_likes table (for user-specific state)
+     * and updates like_count in feed_posts table using authenticated JWT headers.
+     */
+    
+    suspend fun togglePostRepost(postId: String): Pair<Boolean, Int>? = withContext(Dispatchers.IO) {
+        try {
+            if (!isValidUuid(postId)) return@withContext null
+            val body = JSONObject().apply { put("p_post_id", postId) }
+            val raw = executeRequest(
+                newRequestBuilder("/rest/v1/rpc/toggle_post_repost", true)
+                    .addHeader("Content-Type", "application/json")
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { resp ->
+                val responseBody = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(responseBody, "Repost update failed."))
+                }
+                responseBody
+            }
+            val obj = JSONObject(raw.ifBlank { "{}" })
+            obj.optBoolean("reposted", false) to obj.optInt("repostCount", 0)
+        } catch (e: Exception) {
+            Log.e(TAG, "togglePostRepost failed", e)
+            null
+        }
+    }
+
+    suspend fun togglePostBookmark(postId: String, bookmarked: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val uid=getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+        val request=if(bookmarked) newRequestBuilder("/rest/v1/post_bookmarks",true).addHeader("Prefer","resolution=merge-duplicates").post(JSONObject().apply{put("post_id",postId);put("user_id",uid)}.toString().toRequestBody(jsonMediaType)).build()
+        else newRequestBuilder("/rest/v1/post_bookmarks?post_id=eq.${encodeValue(postId)}&user_id=eq.${encodeValue(uid)}",true).delete().build()
+        executeRequest(request).use{resp->val raw=resp.body?.string().orEmpty();if(!resp.isSuccessful)throw IllegalStateException(parseSupabaseError(raw,"Bookmark update failed."));true}
+    }
+    suspend fun togglePostLike(postId: String, liked: Boolean, newLikeCount: Int): Boolean = withContext(Dispatchers.IO) {
+        val uid=getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+        val request=if(liked) newRequestBuilder("/rest/v1/post_likes",true).addHeader("Prefer","resolution=merge-duplicates").post(JSONObject().apply{put("post_id",postId);put("user_id",uid)}.toString().toRequestBody(jsonMediaType)).build()
+        else newRequestBuilder("/rest/v1/post_likes?post_id=eq.${encodeValue(postId)}&user_id=eq.${encodeValue(uid)}",true).delete().build()
+        executeRequest(request).use{resp->val raw=resp.body?.string().orEmpty();if(!resp.isSuccessful)throw IllegalStateException(parseSupabaseError(raw,"Like update failed."))}
+        executeRequest(newRequestBuilder("/rest/v1/feed_posts?id=eq.${encodeValue(postId)}&select=like_count",true).get().build()).use{resp->val raw=resp.body?.string().orEmpty();if(!resp.isSuccessful)throw IllegalStateException(parseSupabaseError(raw,"Like count refresh failed."))}
+        true
+    }
+
+    suspend fun deleteFeedPost(postId: String): Boolean = withContext(Dispatchers.IO) {
+        val uid = getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+        executeRequest(
+            newRequestBuilder(
+                "/rest/v1/feed_posts?id=eq.${encodeValue(postId)}&user_id=eq.${encodeValue(uid)}&select=id",
+                true
+            )
+                .addHeader("Prefer", "return=representation")
+                .delete()
+                .build()
+        ).use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException(parseSupabaseError(raw, "Post deletion failed."))
+            }
+            val deleted = runCatching { JSONArray(if (raw.isBlank()) "[]" else raw) }
+                .getOrElse { JSONArray() }
+            deleted.length() > 0
+        }
+    }
+
+
+    // ============================================================
+
+    // ============================================================
+    // POLL & STORY HELPERS
+    // ============================================================
+
+    private suspend fun fetchUserStoryViews(username: String): Set<String> = withContext(Dispatchers.IO) {
+        try {
+            val req = newRequestBuilder(
+                "/rest/v1/story_views?user_id=eq.${encodeValue(getCurrentUserId().orEmpty())}&select=story_id",
+                authenticated = true
+            ).get().build()
+            executeRequest(req).use { resp ->
+                if (!resp.isSuccessful) return@withContext emptySet()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank() || body == "[]") return@withContext emptySet()
+                val arr = JSONArray(body)
+                val set = mutableSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    val sid = arr.optJSONObject(i)?.optString("story_id", "")
+                    if (!sid.isNullOrBlank()) set.add(sid)
+                }
+                set
+            }
+        } catch (e: Exception) {
+            emptySet()
+        }
+    }
+
+    private suspend fun fetchUserStoryLikes(username: String): Set<String> = withContext(Dispatchers.IO) {
+        try {
+            val req = newRequestBuilder(
+                "/rest/v1/story_likes?user_id=eq.${getCurrentUserId()}&select=story_id",
+                authenticated = true
+            ).get().build()
+            executeRequest(req).use { resp ->
+                if (!resp.isSuccessful) return@withContext emptySet()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank() || body == "[]") return@withContext emptySet()
+                val arr = JSONArray(body)
+                val set = mutableSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    val sid = arr.optJSONObject(i)?.optString("story_id", "")
+                    if (!sid.isNullOrBlank()) set.add(sid)
+                }
+                set
+            }
+        } catch (e: Exception) {
+            emptySet()
+        }
+    }
+
+    private suspend fun fetchUserPollVotes(username: String): Map<String, String> = withContext(Dispatchers.IO) {
+        try {
+            val req = newRequestBuilder(
+                "/rest/v1/poll_votes?username=eq.${URLEncoder.encode(username, "UTF-8")}&select=post_id,option_id",
+                authenticated = true
+            ).get().build()
+            executeRequest(req).use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyMap()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank() || body == "[]") return@withContext emptyMap()
+                val arr = JSONArray(body)
+                val map = mutableMapOf<String, String>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val pid = obj.optString("post_id", "")
+                    val optId = obj.optString("option_id", "")
+                    if (pid.isNotBlank() && optId.isNotBlank()) {
+                        map[pid] = optId
+                    }
+                }
+                map
+            }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+
+    // ============================================================
+    // STORIES & POLLS
+    // ============================================================
+    suspend fun fetchStories(): List<Story> = withContext(Dispatchers.IO) {
+        val uid = getCurrentUserId()
+        val viewed = if (uid != null) {
+            executeRequest(newRequestBuilder("/rest/v1/story_views?user_id=eq.${encodeValue(uid)}&select=story_id", true).get().build()).use { r ->
+                val b = r.body?.string().orEmpty()
+                if (r.isSuccessful && b.isNotBlank() && b != "[]") {
+                    val a = JSONArray(b)
+                    buildSet { for (i in 0 until a.length()) add(a.getJSONObject(i).optString("story_id")) }
+                } else emptySet()
+            }
+        } else emptySet()
+        val liked = if (uid != null) {
+            executeRequest(newRequestBuilder("/rest/v1/story_likes?user_id=eq.${encodeValue(uid)}&select=story_id", true).get().build()).use { r ->
+                val b = r.body?.string().orEmpty()
+                if (r.isSuccessful && b.isNotBlank() && b != "[]") {
+                    val a = JSONArray(b)
+                    buildSet { for (i in 0 until a.length()) add(a.getJSONObject(i).optString("story_id")) }
+                } else emptySet()
+            }
+        } else emptySet()
+        val raw = executeRequest(newRequestBuilder("/rest/v1/stories?active=eq.true&order=created_at.desc&limit=50", uid != null).get().build()).use { r ->
+            val b = r.body?.string().orEmpty()
+            if (!r.isSuccessful) return@withContext emptyList()
+            b
+        }
+        val arr = JSONArray(if (raw.isBlank()) "[]" else raw)
+        val cache = mutableMapOf<String, UserProfile>()
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val sid = o.optString("id")
+                val u = o.optString("user_id")
+                val prof = if (u.isNotBlank()) fetchProfileById(u)?.also { cache[u] = it } else null
+                add(
+                    Story(
+                        id = sid,
+                        username = prof?.username ?: u,
+                        avatar = prof?.avatarUrl.orEmpty(),
+                        displayName = prof?.fullName.orEmpty(),
+                        hasUnseen = !viewed.contains(sid),
+                        isUser = (uid != null && u == uid),
+                        storyImage = o.optString("image_url", o.optString("media_url", o.optString("video_url", ""))),
+                        caption = o.optString("caption", o.optString("text", "")),
+                        timeAgo = formatTimeAgo(o.optString("created_at")),
+                        faculty = prof?.faculty.orEmpty(),
+                        university = prof?.university.orEmpty(),
+                        likesCount = o.optInt("likes_count", 0),
+                        isLiked = liked.contains(sid),
+                        verificationBadge = prof?.verificationBadge ?: VerificationBadge.NONE
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun uploadStoryMedia(userId: String, bytes: ByteArray, mimeType: String, isVideo: Boolean): String? = withContext(Dispatchers.IO) {
+        if (userId.isBlank() || bytes.isEmpty()) return@withContext null
+        try {
+            val ext = when { isVideo && mimeType.contains("webm", true) -> "webm"; isVideo -> "mp4"; mimeType.contains("png", true) -> "png"; mimeType.contains("webp", true) -> "webp"; else -> "jpg" }
+            val path = "$userId/${UUID.randomUUID()}.$ext"
+            executeRequest(newRequestBuilder("/storage/v1/object/story-media/$path", true).addHeader("Content-Type", mimeType).post(bytes.toRequestBody(mimeType.toMediaType())).build()).use { response ->
+                val raw=response.body?.string().orEmpty()
+                if(!response.isSuccessful) throw IllegalStateException(parseSupabaseError(raw,"Story upload failed."))
+            }
+            "$baseUrl/storage/v1/object/public/story-media/$path"
+        } catch (e: Exception) { Log.e(TAG,"uploadStoryMedia failed",e); null }
+    }
+
+    suspend fun createStory(story: Story, isVideo: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val uid=getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+            val body=JSONObject().apply {
+                put("id",story.id); put("user_id",uid); put("active",true); put("media_url",story.storyImage)
+                put("media_type",if(isVideo)"video" else "image"); put("caption",story.caption)
+                if(isVideo) put("video_url",story.storyImage) else put("image_url",story.storyImage)
+                put("likes_count",0)
+            }
+            executeRequest(newRequestBuilder("/rest/v1/stories",true).addHeader("Prefer","return=minimal").post(body.toString().toRequestBody(jsonMediaType)).build()).use { response ->
+                val raw=response.body?.string().orEmpty()
+                if(!response.isSuccessful) throw IllegalStateException(parseSupabaseError(raw,"Story creation failed."))
+                true
+            }
+        } catch(e:Exception){Log.e(TAG,"createStory exception",e);false}
+    }
+
+    suspend fun markStoryViewed(storyId: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val uid=getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+            val body=JSONObject().apply{put("story_id",storyId);put("user_id",uid)}
+            executeRequest(newRequestBuilder("/rest/v1/story_views",true).addHeader("Prefer","resolution=merge-duplicates").post(body.toString().toRequestBody(jsonMediaType)).build()).use{r->val b=r.body?.string().orEmpty();if(!r.isSuccessful)throw IllegalStateException(parseSupabaseError(b,"Story view failed."));true}
+        }catch(e:Exception){Log.e(TAG,"markStoryViewed exception",e);false}
+    }
+
+    suspend fun toggleStoryLike(storyId: String, nextLiked: Boolean, newCount: Int): Boolean = withContext(Dispatchers.IO) {
+        val uid=getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+        val req=if(nextLiked)newRequestBuilder("/rest/v1/story_likes",true).addHeader("Prefer","resolution=merge-duplicates").post(JSONObject().apply{put("story_id",storyId);put("user_id",uid)}.toString().toRequestBody(jsonMediaType)).build()
+        else newRequestBuilder("/rest/v1/story_likes?story_id=eq.${encodeValue(storyId)}&user_id=eq.${encodeValue(uid)}",true).delete().build()
+        executeRequest(req).use{resp->val raw=resp.body?.string().orEmpty();if(!resp.isSuccessful)throw IllegalStateException(parseSupabaseError(raw,"Story like update failed."));true}
+    }
+
+    suspend fun reactToStory(storyId: String, emoji: String): Boolean = withContext(Dispatchers.IO) {
+        val uid=getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+        val body=JSONObject().apply{put("story_id",storyId);put("user_id",uid);put("reaction_type",emoji)}
+        executeRequest(newRequestBuilder("/rest/v1/story_reactions",true).addHeader("Prefer","resolution=merge-duplicates").post(body.toString().toRequestBody(jsonMediaType)).build()).use{resp->val raw=resp.body?.string().orEmpty();if(!resp.isSuccessful)throw IllegalStateException(parseSupabaseError(raw,"Story reaction failed."));true}
+    }
+
+    suspend fun replyToStory(storyId: String, recipientUsername: String, replyText: String): Boolean = withContext(Dispatchers.IO) {
+        val uid=getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+        val body=JSONObject().apply{put("story_id",storyId);put("user_id",uid);put("content",replyText)}
+        executeRequest(newRequestBuilder("/rest/v1/story_replies",true).post(body.toString().toRequestBody(jsonMediaType)).build()).use{resp->val raw=resp.body?.string().orEmpty();if(!resp.isSuccessful)throw IllegalStateException(parseSupabaseError(raw,"Story reply failed."));true}
+    }
+
+    suspend fun votePoll(postId: String, optionId: String, updatedPoll: PostPoll): Boolean = withContext(Dispatchers.IO) {
+        val uid=getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")
+        val pollRaw=executeRequest(newRequestBuilder("/rest/v1/polls?post_id=eq.${encodeValue(postId)}&select=id,expires_at&limit=1",true).get().build()).use{resp->val raw=resp.body?.string().orEmpty();if(!resp.isSuccessful)throw IllegalStateException(parseSupabaseError(raw,"Poll lookup failed."));raw}
+        val pollRow = JSONArray(pollRaw).optJSONObject(0)
+            ?: throw IllegalStateException("Post has no poll.")
+        val pollId = pollRow.optString("id")
+        val expiry = pollRow.cleanString("expires_at")
+            .takeIf { it.isNotBlank() }?.let(::parseTimestampMillis)
+        if (expiry != null && System.currentTimeMillis() >= expiry) {
+            throw IllegalStateException("This poll has closed.")
+        }
+        val exists=executeRequest(newRequestBuilder("/rest/v1/poll_votes?poll_id=eq.${encodeValue(pollId)}&user_id=eq.${encodeValue(uid)}&select=id",true).get().build()).use{resp->val raw=resp.body?.string().orEmpty();if(!resp.isSuccessful)throw IllegalStateException(parseSupabaseError(raw,"Vote lookup failed."));raw!="[]"}
+        if(exists) throw IllegalStateException("You have already voted in this poll.")
+        val body=JSONObject().apply{put("poll_id",pollId);put("option_id",optionId);put("user_id",uid)}
+        executeRequest(newRequestBuilder("/rest/v1/poll_votes",true).addHeader("Prefer","return=minimal").post(body.toString().toRequestBody(jsonMediaType)).build()).use{resp->val raw=resp.body?.string().orEmpty();if(!resp.isSuccessful)throw IllegalStateException(parseSupabaseError(raw,"Poll vote failed."));true}
+    }
+
+
+    // ============================================================
+    // PROFILES LIST
+    // ============================================================
+
+    suspend fun fetchProfiles(): List<UserProfile> =
+        withContext(Dispatchers.IO) {
+            try {
+                val body = JSONObject().put("p_limit", 100)
+                val request = newRequestBuilder(
+                    "/rest/v1/rpc/get_profile_directory",
+                    authenticated = true
+                )
+                    .addHeader("Content-Type", "application/json")
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+
+                executeRequest(request).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful || raw.isBlank() || raw == "[]") {
+                        return@withContext emptyList()
+                    }
+
+                    val array = JSONArray(raw)
+                    buildList {
+                        for (i in 0 until array.length()) {
+                            parseUserProfile(array.getJSONObject(i)).let { profile ->
+                                if (profile.username.isNotBlank() &&
+                                    !profile.username.equals("null", ignoreCase = true)
+                                ) add(profile)
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "PROFILE_DIRECTORY failed", e)
+                emptyList()
+            }
+        }
+
+    // ============================================================
+    // LEADERBOARD
+    // ============================================================
+
+    suspend fun fetchGameLeaderboard(): List<LeaderboardUser> = withContext(Dispatchers.IO) {
+        try {
+            val raw = executeRequest(
+                newRequestBuilder("/rest/v1/game_rankings?select=*&order=score.desc,world_rank.asc&limit=50", true)
+                    .get()
+                    .build()
+            ).use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) return@withContext emptyList()
+                body
+            }
+            val arr = JSONArray(if (raw.isBlank()) "[]" else raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    add(parseLeaderboardUser(arr.getJSONObject(i), i + 1))
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Game ranking fetch failed", e)
+            emptyList()
+        }
+    }
+
+
+    suspend fun fetchActivityPulsePolicy(): BlinkActivityPulsePolicy = withContext(Dispatchers.IO) {
+        val fallback = BlinkActivityPulseDefaults.policy
+        try {
+            executeRequest(
+                newRequestBuilder(
+                    "/rest/v1/blink_activity_pulse_config?select=*&id=eq.true&limit=1",
+                    authenticated = true
+                ).get().build()
+            ).use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful || body.isBlank()) return@withContext fallback
+                val row = JSONArray(body).optJSONObject(0) ?: return@withContext fallback
+                BlinkActivityPulsePolicy(
+                    enabled = row.optBoolean("enabled", fallback.enabled),
+                    communityMinPerActive = row.optInt("community_min_per_active", fallback.communityMinPerActive),
+                    communityMaxPerActive = row.optInt("community_max_per_active", fallback.communityMaxPerActive),
+                    rankMinPerEvent = row.optInt("rank_min_per_event", fallback.rankMinPerEvent),
+                    rankMaxPerEvent = row.optInt("rank_max_per_event", fallback.rankMaxPerEvent),
+                    connectTickMillis = row.optLong("connect_tick_ms", fallback.connectTickMillis),
+                    rankTickMillis = row.optLong("rank_tick_ms", fallback.rankTickMillis),
+                    minHoldMillis = row.optLong("min_hold_ms", fallback.minHoldMillis),
+                    rankWindowMillis = row.optLong("rank_window_ms", fallback.rankWindowMillis),
+                    maxStep = row.optInt("max_step", fallback.maxStep),
+                    transitionStepMultiplier = row.optInt("transition_step_multiplier", fallback.transitionStepMultiplier),
+                    onlinePreviewLimit = row.optInt("online_preview_limit", fallback.onlinePreviewLimit),
+                    campusActiveThreshold = row.optInt("campus_active_threshold", fallback.campusActiveThreshold),
+                    campusHotThreshold = row.optInt("campus_hot_threshold", fallback.campusHotThreshold),
+                    hotRankUpsThreshold = row.optInt("hot_rank_ups_threshold", fallback.hotRankUpsThreshold),
+                    maxUnits = row.optInt("max_units", fallback.maxUnits),
+                    maxDisplayValue = row.optInt("max_display_value", fallback.maxDisplayValue),
+                ).normalized()
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "ACTIVITY_PULSE_POLICY fallback", error)
+            fallback
+        }
+    }
+
+    suspend fun recordActivityPulseEvent(
+        surface: String,
+        eventType: String,
+        realCount: Int,
+        displayedValue: Int?,
+        metadata: Map<String, String> = emptyMap(),
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!isAuthenticated()) return@withContext false
+        try {
+            val body = JSONObject()
+                .put("p_surface", surface)
+                .put("p_event_type", eventType)
+                .put("p_real_count", realCount.coerceAtLeast(0))
+                .put("p_displayed_value", displayedValue ?: JSONObject.NULL)
+                .put(
+                    "p_metadata",
+                    JSONObject().apply {
+                        metadata.forEach { (key, value) ->
+                            if (key.isNotBlank()) put(key.take(80), value.take(240))
+                        }
+                    }
+                )
+            executeRequest(
+                newRequestBuilder(
+                    "/rest/v1/rpc/record_blink_activity_pulse_event",
+                    authenticated = true
+                )
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).use { response ->
+                response.isSuccessful
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "ACTIVITY_PULSE_ANALYTICS skipped", error)
+            false
+        }
+    }
+
+    suspend fun fetchLeaderboard(): List<LeaderboardUser> = withContext(Dispatchers.IO) {
+        try {
+            val raw = executeRequest(newRequestBuilder("/rest/v1/game_leaderboard?select=*&order=world_rank.asc&limit=50", true).get().build()).use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "Leaderboard HTTP status: " + resp.code)
+                    return@withContext emptyList()
+                }
+                body
+            }
+            val arr = JSONArray(if (raw.isBlank()) "[]" else raw)
+            buildList { for (i in 0 until arr.length()) parseLeaderboardUser(arr.getJSONObject(i), i + 1)?.let { add(it) } }
+        } catch (e: Exception) {
+            Log.e(TAG, "Leaderboard fetch failed", e)
+            emptyList()
+        }
+    }
+
+    // ============================================================
+    // MARKET
+    // ============================================================
+
+    suspend fun fetchMarketItems(
+        limit: Int = 40,
+        offset: Int = 0,
+        query: String = "",
+        category: String? = null,
+        university: String? = null,
+        minPrice: Long? = null,
+        maxPrice: Long? = null,
+        sort: String = "newest",
+        savedOnly: Boolean = false,
+        verifiedOnly: Boolean = false
+    ): List<MarketItem> = withContext(Dispatchers.IO) {
+        try {
+            val safeLimit = limit.coerceIn(1, 60)
+            val safeOffset = offset.coerceAtLeast(0)
+            val order = com.blinkng.shared.MarketQueryPolicy.order(sort)
+            val userId = if (savedOnly) getCurrentUserId() ?: return@withContext emptyList() else null
+
+            // Recommended rankings are calculated on Supabase so pagination and
+            // seller diversity remain consistent between Android and Windows.
+            if (sort == "recommended" && !savedOnly && !verifiedOnly) {
+                val payload = JSONObject()
+                    .put("p_query", query.trim().take(80))
+                    .put("p_university", university?.takeIf(String::isNotBlank) ?: JSONObject.NULL)
+                    .put("p_category", category?.takeUnless { it.equals("All Categories", true) } ?: JSONObject.NULL)
+                    .put("p_limit", safeLimit)
+                    .put("p_offset", safeOffset)
+                    .put("p_min_price", minPrice ?: JSONObject.NULL)
+                    .put("p_max_price", maxPrice ?: JSONObject.NULL)
+                val records = executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/discover_market_items_v2",true)
+                        .post(payload.toString().toRequestBody(jsonMediaType)).build()
+                ).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw IllegalStateException(
+                        parseSupabaseError(raw,"Recommended Market items could not be loaded.")
+                    )
+                    JSONArray(raw.ifBlank { "[]" })
+                }
+                val ranked = buildList {
+                    for (i in 0 until records.length()) {
+                        parseMarketItem(records.getJSONObject(i)).let(::add)
+                    }
+                }
+                val saved = fetchMyMarketWishlistIds(ranked.map { it.id })
+                return@withContext ranked.map { it.copy(isSaved=it.id in saved) }
+            }
+
+            val url = buildString {
+                append("/rest/v1/market_items?select=")
+                append(if (savedOnly) "*,marketplace_wishlist!inner(user_id)" else "*")
+                append("&status=eq.active")
+                append("&is_sold=eq.false")
+                append("&seller_id=not.is.null")
+                if (verifiedOnly) append("&seller_is_verified=eq.true")
+                if (savedOnly) append("&marketplace_wishlist.user_id=eq.").append(encodeValue(userId.orEmpty()))
+                category?.trim()?.takeIf { it.isNotBlank() && !it.equals("All Categories", true) }?.let {
+                    append("&category=eq.").append(encodeValue(it))
+                }
+                university?.trim()?.takeIf(String::isNotBlank)?.let {
+                    append("&university=eq.").append(encodeValue(it))
+                }
+                minPrice?.takeIf { it > 0L }?.let { append("&price=gte.").append(it) }
+                maxPrice?.takeIf { it >= 0L }?.let { append("&price=lte.").append(it) }
+                query.trim().takeIf(String::isNotBlank)?.let { q ->
+                    val pattern = "*${q.take(80)}*"
+                    val expression = "(title.ilike.$pattern,description.ilike.$pattern,category.ilike.$pattern,seller_name.ilike.$pattern,seller_username.ilike.$pattern,location.ilike.$pattern,university.ilike.$pattern)"
+                    append("&or=").append(encodeValue(expression))
+                }
+                append("&order=").append(encodeValue(order))
+                append("&offset=").append(safeOffset)
+                append("&limit=").append(safeLimit)
+            }
+
+            val raw = executeRequest(
+                newRequestBuilder(url, authenticated = true).get().build()
+            ).use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(body, "Market listings could not be loaded."))
+                }
+                body
+            }
+
+            val array = JSONArray(if (raw.isBlank()) "[]" else raw)
+            val parsed = buildList {
+                for (i in 0 until array.length()) {
+                    parseMarketItem(array.getJSONObject(i))?.let(::add)
+                }
+            }
+            // The authenticated inner join already proves wishlist membership.
+            // Do not clear saved badges if an unnecessary second request fails.
+            val savedIds = if (savedOnly) parsed.mapTo(mutableSetOf()) { it.id }
+                else fetchMyMarketWishlistIds(parsed.map { it.id })
+            parsed.map { item -> item.copy(isSaved = item.id in savedIds) }
+        } catch (e: Exception) {
+            Log.e(TAG, "MARKET_FETCH exception", e)
+            throw e
+        }
+    }
+
+    suspend fun fetchMarketItemById(itemId: String): MarketItem? = withContext(Dispatchers.IO) {
+        if (!isValidUuid(itemId)) return@withContext null
+        try {
+            executeRequest(
+                newRequestBuilder(
+                    "/rest/v1/market_items?select=*&id=eq.${encodeValue(itemId)}&limit=1",
+                    authenticated = true
+                ).get().build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(raw, "This Market listing could not be loaded."))
+                }
+                val array = JSONArray(if (raw.isBlank()) "[]" else raw)
+                if (array.length() == 0) return@use null
+                val item = parseMarketItem(array.getJSONObject(0))
+                val saved = fetchMyMarketWishlistIds(listOf(item.id))
+                item.copy(isSaved = item.id in saved)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "MARKET_FETCH_BY_ID exception", e)
+            null
+        }
+    }
+
+    /**
+     * Profile listings are not sourced from the discovery Market feed window.
+     * Query the seller's own active listings in stable, paginated batches instead.
+     */
+    suspend fun fetchProfileMarketItems(sellerId: String): List<MarketItem> = withContext(Dispatchers.IO) {
+        require(isValidUuid(sellerId)) { "Seller profile is required." }
+        if (getCurrentUserId() == null) throw IllegalStateException("Not authenticated.")
+        val items = mutableListOf<MarketItem>()
+        var offset = 0
+        while (true) {
+            val path = "/rest/v1/market_items?select=*" +
+                "&seller_id=eq.${encodeValue(sellerId)}&status=eq.active" +
+                "&order=created_at.desc,id.desc&limit=100&offset=$offset"
+            val rows = executeRequest(newRequestBuilder(path, true).get().build()).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(
+                    parseSupabaseError(raw, "Profile listings could not be loaded.")
+                )
+                JSONArray(raw.ifBlank { "[]" })
+            }
+            for (i in 0 until rows.length()) {
+                parseMarketItem(rows.getJSONObject(i))?.let { item ->
+                    items += item
+                }
+            }
+            if (rows.length() < 100) break
+            offset += rows.length()
+        }
+        // Profile listings can span more than 200 items; fetch saved IDs only
+        // for the loaded results in bounded batches, without losing later saves.
+        val wishlistIds = items.chunked(200).flatMap { chunk ->
+            fetchMyMarketWishlistIds(chunk.map { it.id })
+        }.toSet()
+        items.map { item -> item.copy(isSaved = item.id in wishlistIds) }
+    }
