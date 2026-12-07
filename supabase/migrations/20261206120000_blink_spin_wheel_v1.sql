@@ -59,8 +59,14 @@ alter table public.blink_spin_prizes enable row level security;
 alter table public.blink_spin_state enable row level security;
 alter table public.blink_spin_tickets enable row level security;
 alter table public.blink_spin_history enable row level security;
-revoke all on public.blink_spin_prizes, public.blink_spin_state, public.blink_spin_tickets, public.blink_spin_history from public, anon, authenticated;
-grant select, insert, update, delete on public.blink_spin_prizes, public.blink_spin_state, public.blink_spin_tickets, public.blink_spin_history to service_role;
+revoke all on public.blink_spin_prizes from public, anon, authenticated;
+revoke all on public.blink_spin_state from public, anon, authenticated;
+revoke all on public.blink_spin_tickets from public, anon, authenticated;
+revoke all on public.blink_spin_history from public, anon, authenticated;
+grant select, insert, update, delete on public.blink_spin_prizes to service_role;
+grant select, insert, update, delete on public.blink_spin_state to service_role;
+grant select, insert, update, delete on public.blink_spin_tickets to service_role;
+grant select, insert, update, delete on public.blink_spin_history to service_role;
 
 insert into public.blink_spin_prizes (tier, sort_order, label, kind, coins, items_spec, ticket_tier, ticket_qty, value_coins, weight, lucky_weight) values
 ('free',1,'2 coins','coins',2,'',null,null,2,26.623,null),
