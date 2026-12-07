@@ -2,6 +2,12 @@
 
 - **PARITY-EXCEPTION: android-broadcast-supabase-repository-20261206** — This PR replaces Android broadcast read-path placeholders with the authenticated Android Supabase repository and binds the Android ViewModel to it. The implementation uses Android session/token and device-token plumbing; it does not add a new broadcast schema, entitlement, permission or cross-platform business rule.
 - **Windows equivalent:** Windows retains its existing `BlinkBroadcastRepositoryAdapter`/desktop-native integration and the same shared broadcast model and RPC contract. A Windows repository binding, if needed, requires separate desktop authentication and notification-device validation; this PR does not claim that work complete.
+
+## 2026-12-06 — Market empty-state presentation cleanup (PR #712)
+
+- **PARITY-EXCEPTION: android-market-empty-state-cleanup-20261206** — This PR only changes Android Compose Market presentation: empty private-offer/order cards are omitted and helper copy is shortened. It adds no Market data, permission, RPC, payment or business-rule behavior. Windows keeps its existing desktop Market cards and empty-state presentation; a future desktop copy/layout change requires separate native Windows UX review.
+- **Windows equivalent:** The existing Windows Market surface continues to use the same listings, order and offer contracts and remains the desktop-native equivalent; this PR does not claim pixel or layout parity.
+
 ## 2026-11-23 — Signup and onboarding reliability repair
 
 - **Shared:** Android and Windows validate required real/non-future birthdays, gender, optional normalized phone numbers and student/non-student campus details through `BlinkOnboardingPolicy.basicsValidationMessage`.

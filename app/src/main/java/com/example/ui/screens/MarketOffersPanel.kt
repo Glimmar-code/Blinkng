@@ -13,7 +13,11 @@ import com.example.data.supabase.SupabaseService
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** Shows only offers where Supabase RLS recognizes the signed-in user as participant. */
+/**
+ * Shows only offers where Supabase RLS recognizes the signed-in user as participant.
+ * The card only appears once there is an offer or an error to show, so an empty
+ * account does not get a "No offers yet" block above the listings.
+ */
 @Composable
 internal fun MarketOffersPanel(
     userId: String,
@@ -79,13 +83,16 @@ internal fun MarketOffersPanel(
 
     LaunchedEffect(userId) { loadPage(reset = true) }
 
+    // Nothing to show: still loading the first page, or no offers and no error.
+    if (offers.isEmpty() && error.isBlank()) return
+
     MarketSurface(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(15.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             MarketSectionHeader("Private offers", "Negotiate safely inside BLINK")
-            MarketInfoBanner("Accepting an offer does not charge either party. Agree on payment and pickup in chat.")
+            MarketInfoBanner("Accepting an offer doesn't charge anyone. Agree on payment and pickup in chat.")
             if (error.isNotBlank()) {
                 Text(error, color = MaterialTheme.colorScheme.error)
                 if (loadFailure) {
@@ -93,9 +100,6 @@ internal fun MarketOffersPanel(
                         Text("Retry loading offers")
                     }
                 }
-            }
-            if (loaded && offers.isEmpty() && error.isBlank()) {
-                Text("No offers yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             offers.forEach { offer ->
                 val id = offer.optString("id")
