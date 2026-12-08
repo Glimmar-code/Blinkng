@@ -1,3 +1,9 @@
+## 2026-12-06 — Android Market contact-intent wiring (PR #711)
+
+- **PARITY-EXCEPTION: android-market-contact-intent-wiring-20261206** — This PR wires Android product-detail contact taps to the existing `record_market_contact` RPC through the Android Supabase service. The server-side deduplication, authorization and channel contract remain unchanged, and the Android UI continues to launch the existing chat/WhatsApp/phone actions.
+- **Windows equivalent:** Windows retains its existing desktop Market contact affordances and shared channel policy; separate desktop event wiring can be validated in a follow-up Windows-native change. This PR does not claim new Windows analytics or contact UI.
+
+
 ## 2026-12-07 — Spin wheel Android surface (PR #716)
 
 - **PARITY-EXCEPTION: android-spin-wheel-native-surface-20261207** — The PR adds the spin-wheel entry/page and its Compose presentation only to Android. The reward contract is server-authoritative through the shared Supabase RPC and the migration is client-neutral; no Windows reward behavior is claimed by this exception.
