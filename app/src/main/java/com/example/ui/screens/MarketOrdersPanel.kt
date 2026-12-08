@@ -15,8 +15,10 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * Buyer orders stay visible even when empty or temporarily offline.
- * Keep all transient state scoped to the signed-in account.
+ * Buyer orders. The card only appears when the buyer has orders (or a load
+ * error / dispute confirmation to show), so an empty account does not get a
+ * large "No orders yet" block above the listings. Keep all transient state
+ * scoped to the signed-in account.
  */
 @Composable
 internal fun MarketOrdersPanel(userId: String, modifier: Modifier = Modifier) {
@@ -54,6 +56,8 @@ internal fun MarketOrdersPanel(userId: String, modifier: Modifier = Modifier) {
         if (userId.isNotBlank()) reload() else loading = false
     }
     if (userId.isBlank()) return
+    // Nothing to show: no orders, no error and no pending confirmation.
+    if (rows.isEmpty() && loadError == null && feedback == null) return
 
     MarketSurface(modifier = modifier.fillMaxWidth().blinkSmoothSize()) {
         Column(
@@ -61,10 +65,9 @@ internal fun MarketOrdersPanel(userId: String, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MarketSectionHeader("My Orders", "Buyer protection and transaction history")
-            MarketInfoBanner("Keep payment and pickup details in your BLINK chat. Report problems here when needed.")
+            MarketInfoBanner("Agree on payment and pickup in your BLINK chat. Report problems here.")
             if (loading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Loading your orders…", style = MaterialTheme.typography.bodySmall)
             }
             loadError?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -74,14 +77,6 @@ internal fun MarketOrdersPanel(userId: String, modifier: Modifier = Modifier) {
             }
             feedback?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
 
-            if (!loading && loadError == null && rows.isEmpty()) {
-                Text("No Market orders yet.", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Orders you place on BLINK Market will appear here.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
             val visibleOrders = if (showAll) rows else rows.take(10)
             visibleOrders.forEach { order ->
                 val id = order.optString("id")
