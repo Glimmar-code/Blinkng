@@ -13,8 +13,8 @@ object MarketContactChannel {
 }
 
 /**
- * Shared Android/Windows Market contact rules: Nigerian WhatsApp number normalization,
- * the prefilled WhatsApp message, and which contact channels are shown for a listing.
+ * Shared Android/Windows Market contact rules: Nigerian WhatsApp and generic phone
+ * normalization, the prefilled WhatsApp message, and reachable contact channels.
  * Backend RLS and `record_market_contact` remain authoritative for contact-intent counting;
  * this policy only decides what the client shows and what link it opens.
  */
@@ -28,6 +28,14 @@ object MarketContactPolicy {
             digits.length == 10 -> "234" + digits
             else -> ""
         }
+    }
+
+    /** Keeps an explicit international `+` prefix and strips formatting for `tel:` URIs. */
+    fun normalizePhoneForDial(raw: String): String {
+        val trimmed = raw.trim()
+        val digits = trimmed.filter(Char::isDigit)
+        if (digits.length !in 10..15) return ""
+        return (if (trimmed.startsWith("+")) "+" else "") + digits
     }
 
     /** "Hi, I saw your {title} (₦{price}) on Blink. Is it still available? {link}" */
@@ -44,13 +52,22 @@ object MarketContactPolicy {
         return "https://wa.me/$number?text=$text"
     }
 
+    /** New listings start with the private, in-app option until sellers opt in to external contacts. */
+    val SELLER_DEFAULT = listOf(MarketContactChannel.BLINK_CHAT)
+
     /** Channels to show: what the seller enabled, limited to what is actually reachable right now. */
-    fun visibleChannels(enabled: List<String>, hasUsername: Boolean, hasWhatsapp: Boolean): List<String> =
+    fun visibleChannels(
+        enabled: List<String>,
+        hasUsername: Boolean,
+        hasWhatsapp: Boolean,
+        hasPhone: Boolean = false,
+    ): List<String> =
         (enabled.ifEmpty { MarketContactChannel.DEFAULT }).filter {
             when (it) {
                 MarketContactChannel.BLINK_CHAT -> hasUsername
                 MarketContactChannel.WHATSAPP -> hasWhatsapp
-                else -> false // phone is reserved until a verified-phone display rule exists
+                MarketContactChannel.PHONE -> hasPhone
+                else -> false
             }
         }
 }

@@ -244,6 +244,15 @@ data class DesktopMarketItem(
     val quantity: Int? = null,
     val viewCount: Long? = null,
     val saveCount: Long? = null,
+    val sellerPhone: String = "",
+    val sellerWhatsapp: String = "",
+    val contactOptions: List<String> = com.blinkng.shared.MarketContactPolicy.SELLER_DEFAULT,
+)
+
+data class DesktopMarketContactStat(
+    val channel: String,
+    val contacts: Long,
+    val uniqueBuyers: Long,
 )
 
 data class DesktopConnectListing(

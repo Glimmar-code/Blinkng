@@ -95,9 +95,9 @@ fun ProductDetailScreen(
     onUpdateListingStatus: (MarketItem, String) -> Unit = { _, _ -> },
     onDeleteListing: (MarketItem) -> Unit = {},
     isSubmittingOrder: Boolean = false,
-    // Phase 1: seller-enabled contact channels and contact-intent hook. Defaults keep
-    // existing callers compiling and behaving as before (chat + WhatsApp visible).
-    contactChannels: List<String> = MarketContactChannel.DEFAULT,
+    // Phase 1: seller-enabled contact channels and contact-intent hook. The listing's
+    // persisted options are authoritative; defaults preserve compatibility for callers.
+    contactChannels: List<String> = item.contactOptions,
     onContactIntent: (MarketItem, String) -> Unit = { _, _ -> },
     isDark: Boolean
 ) {
@@ -129,11 +129,14 @@ fun ProductDetailScreen(
     LaunchedEffect(item.sellerId) {
         sellerCard = if (item.sellerId.isNotBlank()) sellerService.getMarketSellerCard(item.sellerId) else null
     }
-    var contactStats by remember(item.id) {
-        mutableStateOf<List<com.example.data.supabase.SupabaseService.MarketContactStat>>(emptyList())
+    var contactStats by remember(item.id, isOwner) {
+        mutableStateOf<List<com.example.data.supabase.SupabaseService.MarketContactStat>?>(null)
     }
+    var contactStatsLoading by remember(item.id, isOwner) { mutableStateOf(isOwner) }
     LaunchedEffect(item.id, isOwner) {
-        contactStats = if (isOwner) sellerService.fetchMarketContactSummary(item.id) else emptyList()
+        contactStatsLoading = isOwner
+        contactStats = if (isOwner) sellerService.fetchMarketContactSummary(item.id) else null
+        contactStatsLoading = false
     }
     var showReportDialog by remember { mutableStateOf(false) }
     var showOwnerMenu by remember { mutableStateOf(false) }
@@ -144,11 +147,12 @@ fun ProductDetailScreen(
 
     val availableQuantity = item.quantity.coerceAtLeast(0)
     val available = !item.isSold && item.status == "active" && availableQuantity > 0
-    val visibleContactChannels = remember(contactChannels, item.sellerUsername, item.sellerWhatsapp) {
+    val visibleContactChannels = remember(contactChannels, item.sellerUsername, item.sellerWhatsapp, item.sellerPhone) {
         MarketContactPolicy.visibleChannels(
             enabled = contactChannels,
             hasUsername = item.sellerUsername.isNotBlank(),
-            hasWhatsapp = MarketContactPolicy.normalizeNigerianWhatsapp(item.sellerWhatsapp).isNotBlank()
+            hasWhatsapp = MarketContactPolicy.normalizeNigerianWhatsapp(item.sellerWhatsapp).isNotBlank(),
+            hasPhone = MarketContactPolicy.normalizePhoneForDial(item.sellerPhone).isNotBlank()
         )
     }
 
@@ -612,8 +616,11 @@ fun ProductDetailScreen(
                         )
                     }
                     if (isOwner) {
+                        val chatStat = contactStats?.firstOrNull { it.channel == MarketContactChannel.BLINK_CHAT }
+                        val whatsappStat = contactStats?.firstOrNull { it.channel == MarketContactChannel.WHATSAPP }
+                        val phoneStat = contactStats?.firstOrNull { it.channel == MarketContactChannel.PHONE }
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = contactStats.isNotEmpty(),
+                            visible = true,
                             enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
                             exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
                         ) {
@@ -632,19 +639,51 @@ fun ProductDetailScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        contactStats.joinToString(" · ") { stat ->
-                                            val label = when (stat.channel) {
-                                                MarketContactChannel.BLINK_CHAT -> "chat" + if (stat.contacts == 1L) "" else "s"
-                                                MarketContactChannel.WHATSAPP -> "WhatsApp click" + if (stat.contacts == 1L) "" else "s"
-                                                else -> stat.channel
+                                    when {
+                                        contactStatsLoading -> {
+                                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                            Text("Loading buyer activity…", fontSize = 12.sp)
+                                        }
+                                        contactStats == null -> Text(
+                                            "Insights are temporarily unavailable. Try again when you're back online.",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        else -> {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                androidx.compose.animation.AnimatedContent(
+                                                    targetState = chatStat?.contacts ?: 0L,
+                                                    label = "marketChatInsightCount"
+                                                ) { count ->
+                                                    Text("$count chats", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BlinkPink)
+                                                }
+                                                androidx.compose.animation.AnimatedContent(
+                                                    targetState = whatsappStat?.contacts ?: 0L,
+                                                    label = "marketWhatsappInsightCount"
+                                                ) { count ->
+                                                    Text("$count WhatsApp clicks", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BlinkPink)
+                                                }
+                                                if (phoneStat != null) {
+                                                    androidx.compose.animation.AnimatedContent(
+                                                        targetState = phoneStat.contacts,
+                                                        label = "marketPhoneInsightCount"
+                                                    ) { count ->
+                                                        Text("$count calls", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BlinkPink)
+                                                    }
+                                                }
                                             }
-                                            "${stat.contacts} $label"
-                                        },
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = BlinkPink
-                                    )
+                                            if (contactStats?.isEmpty() == true) {
+                                                Text("No buyer contacts yet. Eligible buyer taps will appear here.", fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            } else {
+                                                Text(
+                                                    "Unique buyers · chat ${chatStat?.uniqueBuyers ?: 0L} · WhatsApp ${whatsappStat?.uniqueBuyers ?: 0L} · calls ${phoneStat?.uniqueBuyers ?: 0L}",
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -729,6 +768,15 @@ fun ProductDetailScreen(
                                 context.startActivitySafely(
                                     Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl)),
                                     "Unable to open WhatsApp for this listing."
+                                )
+                            }
+                        },
+                        onPhone = {
+                            val phoneNumber = MarketContactPolicy.normalizePhoneForDial(item.sellerPhone)
+                            if (phoneNumber.isNotBlank()) {
+                                context.startActivitySafely(
+                                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phoneNumber")),
+                                    "Unable to open the phone dialer."
                                 )
                             }
                         },

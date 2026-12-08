@@ -12,11 +12,16 @@ import com.blinkng.desktop.data.DesktopBroadcastRepository
 import com.blinkng.shared.BlinkOnboardingPolicy
 import com.blinkng.shared.discovery.BlinkUniversitySearch
 import com.blinkng.shared.broadcast.BlinkBroadcastRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class DesktopAppState(
     val client: DesktopSupabaseClient = DesktopSupabaseClient(),
     val broadcastRepository: BlinkBroadcastRepository = DesktopBroadcastRepository(),
 ) {
+    private val bestEffortAnalyticsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     var initialized by mutableStateOf(false)
         private set
     var session by mutableStateOf<DesktopSession?>(client.session)
@@ -28,6 +33,7 @@ class DesktopAppState(
     var settings by mutableStateOf<DesktopUserSettings?>(null)
         private set
     var selectedRoute by mutableStateOf("home")
+    var pendingMarketChatUsername by mutableStateOf<String?>(null)
     var selectedGiveawayId by mutableStateOf<String?>(null)
     var selectedBroadcastId by mutableStateOf<String?>(null)
     var globalSearch by mutableStateOf("")
@@ -109,6 +115,7 @@ class DesktopAppState(
         adminCapability = DesktopAdminCapability(false, null, false)
         selectedRoute = "home"
         selectedGiveawayId = null
+        pendingMarketChatUsername = null
         globalSearch = ""
         pendingNewMemberDiscovery = false
         showNewStudentSuggestions = false
@@ -229,6 +236,16 @@ class DesktopAppState(
 
     fun clearError() {
         errorMessage = null
+    }
+
+    /** Analytics must not block contact navigation or be cancelled with the Market screen. */
+    fun recordMarketContactBestEffort(itemId: String, channel: String) {
+        val initiatingUserId = session?.userId ?: return
+        bestEffortAnalyticsScope.launch {
+            runCatching {
+                client.recordMarketContact(itemId, channel, expectedUserId = initiatingUserId)
+            }
+        }
     }
 
     private suspend fun loadAuthenticatedState() {

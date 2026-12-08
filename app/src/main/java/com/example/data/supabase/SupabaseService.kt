@@ -4050,6 +4050,13 @@ suspend fun uploadPostMedia(
             val userId = getCurrentUserId() ?: return@withContext false
             val cleanImages = item.images.map(String::trim).filter(String::isNotBlank).distinct().take(8)
             if (cleanImages.isEmpty()) return@withContext false
+            val allowedContactOptions = setOf(
+                com.blinkng.shared.MarketContactChannel.BLINK_CHAT,
+                com.blinkng.shared.MarketContactChannel.WHATSAPP,
+                com.blinkng.shared.MarketContactChannel.PHONE
+            )
+            val contactOptions = item.contactOptions.distinct().filter(allowedContactOptions::contains)
+                .ifEmpty { com.blinkng.shared.MarketContactPolicy.SELLER_DEFAULT }
 
             val json = JSONObject().apply {
                 put("seller_id", userId)
@@ -4063,8 +4070,13 @@ suspend fun uploadPostMedia(
                 put("seller_username", item.sellerUsername)
                 put("seller_name", item.sellerName)
                 put("seller_avatar", item.sellerAvatar)
-                put("seller_phone", item.sellerPhone)
-                put("seller_whatsapp", item.sellerWhatsapp)
+                put("seller_phone", item.sellerPhone.takeIf {
+                    com.blinkng.shared.MarketContactChannel.PHONE in contactOptions
+                }.orEmpty())
+                put("seller_whatsapp", item.sellerWhatsapp.takeIf {
+                    com.blinkng.shared.MarketContactChannel.WHATSAPP in contactOptions
+                }.orEmpty())
+                put("contact_options", JSONArray(contactOptions))
                 put("university", item.university)
                 put("location", item.location)
                 put("quantity", item.quantity.coerceIn(1, 9999))
@@ -4173,9 +4185,9 @@ suspend fun uploadPostMedia(
      * returns an empty list (not an error) until that migration is applied, or if the
      * caller does not own the listing.
      */
-    suspend fun fetchMarketContactSummary(itemId: String, days: Int = 30): List<MarketContactStat> =
+    suspend fun fetchMarketContactSummary(itemId: String, days: Int = 30): List<MarketContactStat>? =
         withContext(Dispatchers.IO) {
-            if (!isValidUuid(itemId)) return@withContext emptyList()
+            if (!isValidUuid(itemId)) return@withContext null
             runCatching {
                 val body = JSONObject()
                     .put("p_item_id", itemId)
@@ -4184,7 +4196,7 @@ suspend fun uploadPostMedia(
                     newRequestBuilder("/rest/v1/rpc/market_contact_summary", true)
                         .post(body.toString().toRequestBody(jsonMediaType)).build()
                 ).use { response ->
-                    if (!response.isSuccessful) return@use emptyList()
+                    if (!response.isSuccessful) return@use null
                     val array = JSONArray(response.body?.string().orEmpty().ifBlank { "[]" })
                     buildList {
                         for (i in 0 until array.length()) {
@@ -4199,7 +4211,7 @@ suspend fun uploadPostMedia(
                         }
                     }
                 }
-            }.getOrDefault(emptyList())
+            }.getOrNull()
         }
 
     suspend fun reportMarketItem(itemId: String, reason: String, details: String = ""): Boolean = withContext(Dispatchers.IO) {
@@ -4617,6 +4629,20 @@ suspend fun uploadPostMedia(
             moderationState = obj.cleanString("moderation_state","approved"),
             sellerPhone = obj.optString("seller_phone", ""),
             sellerWhatsapp = obj.optString("seller_whatsapp", ""),
+            contactOptions = obj.optJSONArray("contact_options")?.let { options ->
+                buildList {
+                    for (index in 0 until options.length()) {
+                        options.optString(index).takeIf {
+                            it in setOf(
+                                com.blinkng.shared.MarketContactChannel.BLINK_CHAT,
+                                com.blinkng.shared.MarketContactChannel.WHATSAPP,
+                                com.blinkng.shared.MarketContactChannel.PHONE
+                            )
+                        }?.let(::add)
+                    }
+                }
+            }?.ifEmpty { com.blinkng.shared.MarketContactChannel.DEFAULT }
+                ?: com.blinkng.shared.MarketContactChannel.DEFAULT,
             sellerIsVerified = sellerIsVerified,
             verificationBadge = badge,
             sellerRating = obj.optDouble("seller_rating", 0.0),
