@@ -336,6 +336,7 @@ class SupabaseService {
         val requestSeed: String,
         val asOf: String? = null,
         val cursorScore: String? = null,
+        val cursorCreatedAt: String? = null,
         val cursorPostId: String? = null
     )
     private val discoveryCursorMutex = Mutex()
@@ -2257,14 +2258,14 @@ fun getCurrentUserId(): String? {
                 put("p_cursor_score", requestState.cursorScore?.let {
                     runCatching { java.math.BigDecimal(it) }.getOrNull() ?: JSONObject.NULL
                 } ?: JSONObject.NULL)
-                put("p_cursor_post_id", requestState.cursorPostId ?: JSONObject.NULL)
+                put("p_cursor_created_at", requestState.cursorCreatedAt ?: JSONObject.NULL)
+                put("p_cursor_id", requestState.cursorPostId ?: JSONObject.NULL)
                 put("p_as_of", requestState.asOf ?: JSONObject.NULL)
-                put("p_request_seed", requestState.requestSeed)
             }
 
             val rankedRows = executeRequest(
                 newRequestBuilder(
-                    "/rest/v1/rpc/get_for_you_feed_page",
+                    "/rest/v1/rpc/get_ranked_feed_page",
                     authenticated = true
                 )
                     .addHeader("Content-Type", "application/json")
@@ -2286,16 +2287,17 @@ fun getCurrentUserId(): String? {
             var resolvedAsOf = requestState.asOf
             var resolvedSeed = requestState.requestSeed
             var nextCursorScore: String? = null
+            var nextCursorCreatedAt: String? = null
             var nextCursorPostId: String? = null
             for (index in 0 until rankedRows.length()) {
                 val ranked = rankedRows.optJSONObject(index) ?: continue
-                ranked.optJSONObject("item")?.let(items::put)
+                val item = ranked.optJSONObject("item") ?: continue
+                items.put(item)
                 ranked.cleanString("as_of").takeIf { it.isNotBlank() }?.let { resolvedAsOf = it }
-                ranked.cleanString("request_seed").takeIf { it.isNotBlank() }?.let { resolvedSeed = it }
-                ranked.opt("next_cursor_score")?.takeIf { it != JSONObject.NULL }?.toString()
+                ranked.opt("ranking_score")?.takeIf { it != JSONObject.NULL }?.toString()
                     ?.takeIf { it.isNotBlank() }?.let { nextCursorScore = it }
-                ranked.cleanString("next_cursor_post_id")
-                    .takeIf { isValidUuid(it) }?.let { nextCursorPostId = it }
+                item.cleanString("created_at").takeIf { it.isNotBlank() }?.let { nextCursorCreatedAt = it }
+                item.cleanString("id").takeIf { isValidUuid(it) }?.let { nextCursorPostId = it }
             }
 
             discoveryCursorMutex.withLock {
@@ -2303,6 +2305,7 @@ fun getCurrentUserId(): String? {
                     requestSeed = resolvedSeed,
                     asOf = resolvedAsOf,
                     cursorScore = nextCursorScore,
+                    cursorCreatedAt = nextCursorCreatedAt,
                     cursorPostId = nextCursorPostId
                 )
             }

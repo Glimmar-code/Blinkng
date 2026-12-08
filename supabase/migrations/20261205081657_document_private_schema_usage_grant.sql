@@ -1,0 +1,40 @@
+-- Documents a grant that was already applied directly to production on
+-- 2026-12-05 (migration version 20261205081657) without a committed migration
+-- file. This file brings it under version control; it does not change the
+-- live grant, which is already in effect.
+--
+-- Why this grant exists and why it is safe:
+--   The `private` schema holds internal helper/implementation functions
+--   (e.g. `private.require_blink_admin()`, `private.require_blink_owner()`,
+--   `private.*_impl` admin functions, chat/streak/Paystack helpers). Many
+--   SECURITY INVOKER functions that `authenticated` already calls directly
+--   (chat, daily streak, Paystack, and the public admin wrapper functions
+--   such as `public.admin_grant_coins`) internally call into `private.*`
+--   functions. Resolving an unqualified or schema-qualified call to a
+--   function in another schema requires USAGE on that schema for the
+--   calling role, independent of whether the caller ultimately has EXECUTE
+--   on the specific function being called.
+--
+--   Without this grant, those legitimate, already-shipped code paths fail
+--   for `authenticated` users with "permission denied for schema private" --
+--   this was in fact the proximate bug this hotfix resolved in production.
+--
+--   This grant does NOT by itself expose the sensitive admin-only
+--   `private.*_impl` functions to ordinary users:
+--     1. Each sensitive `private.*_impl` function still requires its own
+--        explicit EXECUTE grant (most have none to `authenticated`, and the
+--        ones that do are called only from already-admin-gated public
+--        wrapper functions).
+--     2. The admin-sensitive `private.*_impl` functions additionally
+--        re-validate caller privilege internally via
+--        `private.require_blink_admin()` / `private.require_blink_owner()`,
+--        so schema USAGE plus a stray EXECUTE grant still would not be
+--        sufficient to call them as a non-admin.
+--     3. The only table directly reachable in `private` via its own grants
+--        is `private.user_streak_state`, which is protected by row-level
+--        security.
+--
+--   Clients still must never be issued direct EXECUTE grants on
+--   `private.*_impl` functions; only the public SECURITY INVOKER wrapper
+--   functions remain the supported entry points.
+grant usage on schema private to authenticated;

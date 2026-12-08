@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -36,6 +38,9 @@ import androidx.compose.ui.unit.sp
  * Text layouts and paths are cached, with only the clock read in draw phase.
  */
 const val BLINK_INTRO_DURATION_MS = 3_200
+
+/** Extra stroke (in the 171-unit LINK design box) that matches LINK's weight to the logo B. */
+private const val LINK_STROKE_UNITS = 4.8f
 
 private fun fraction(time: Float, from: Int, to: Int): Float =
     ((time - from) / (to - from).toFloat()).coerceIn(0f, 1f)
@@ -78,7 +83,8 @@ fun BlinkBeyondLinkIntro(
         val density = LocalDensity.current
         val typeStyle = remember(artworkScale, density.fontScale) {
             TextStyle(
-                fontSize = (31f * artworkScale / density.fontScale).sp,
+                // Sized so the x-height and ascenders of "eyond" match the logo B / LINK ink.
+                fontSize = (40f * artworkScale / density.fontScale).sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
             )
@@ -122,14 +128,20 @@ fun BlinkBeyondLinkIntro(
 
             val dp = density.density * artworkScale
             val linkHeight = 42f * dp
-            // The approved B has an ascender that rises above the LINK letterforms.
-            // Matching visible ink heights shrank its stem and changed the real logo.
-            val bHeight = linkHeight
+            // The logo B and LINK must read as ONE word: same visible height and same
+            // stroke weight. The LINK contours span y=54..169.5 (l/k ascenders to
+            // baseline) in a 171-unit box, so the B is scaled to that SAME ink height,
+            // and LINK is thickened by LINK_STROKE_UNITS so its stems match the B's
+            // stem-to-height ratio (~0.19). Both share one top and one bottom.
+            val k = linkHeight / 171f
+            val inkTop = (54f - LINK_STROKE_UNITS / 2f) * k
+            val inkBottom = (169.5f + LINK_STROKE_UNITS / 2f) * k
+            val bHeight = inkBottom - inkTop
             val bWidth = bHeight * 555f / 785f
-            val linkWidth = 242f * linkHeight / 171f
+            val linkWidth = (242f + LINK_STROKE_UNITS) * k
             val dotsWidth = dots.size.width.toFloat()
             val dotsGap = 13f * dp // dots do not touch the logo B
-            val bToBeyondGap = 1.5f * dp
+            val bToBeyondGap = 2f * dp
             val wordGap = 9f * dp
 
             val removed = advances.indices.sumOf { index ->
@@ -142,9 +154,10 @@ fun BlinkBeyondLinkIntro(
 
             // Both vector glyphs and text share this baseline. In particular,
             // e/y/o/n/d cannot jump above the approved LINK letters.
-            val baseline = linkHeight * 169f / 171f
+            val baseline = inkBottom
             val x = (size.width - drawnWidth * enlarge) / 2f
-            val y = (size.height - linkHeight * enlarge) / 2f
+            // Center the visible ink (inkTop..inkBottom), not the 171-unit design box.
+            val y = (size.height - bHeight * enlarge) / 2f - inkTop * enlarge
             withTransform({
                 translate(left = x, top = y)
                 scale(scaleX = enlarge, scaleY = enlarge, pivot = Offset.Zero)
@@ -186,14 +199,16 @@ fun BlinkBeyondLinkIntro(
                     letterX += advances[index]
                 }
                 withTransform({
-                    translate(left = linkX, top = 0f)
-                    scale(
-                        scaleX = linkHeight / 171f,
-                        scaleY = linkHeight / 171f,
-                        pivot = Offset.Zero,
-                    )
+                    // The stroke grows half a unit-width outside each contour; shift so the
+                    // visible ink (not the raw contour) starts exactly at linkX.
+                    translate(left = linkX + LINK_STROKE_UNITS / 2f * k, top = 0f)
+                    scale(scaleX = k, scaleY = k, pivot = Offset.Zero)
                 }) {
-                    linkPaths.forEach { drawPath(it, Color(0xFFF9FAFD)) }
+                    val linkColor = Color(0xFFF9FAFD)
+                    linkPaths.forEach {
+                        drawPath(it, linkColor)
+                        drawPath(it, linkColor, style = Stroke(width = LINK_STROKE_UNITS, join = StrokeJoin.Miter))
+                    }
                 }
             }
         }
