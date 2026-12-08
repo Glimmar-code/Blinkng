@@ -4165,6 +4165,43 @@ suspend fun uploadPostMedia(
         }.getOrDefault(false)
     }
 
+    data class MarketContactStat(val channel: String, val contacts: Long, val uniqueBuyers: Long)
+
+    /**
+     * Owner-only per-channel contact counts for a listing, e.g. "12 chats, 3 WhatsApp
+     * clicks" over the last [days]. Backed by the staged `market_contact_summary` RPC;
+     * returns an empty list (not an error) until that migration is applied, or if the
+     * caller does not own the listing.
+     */
+    suspend fun fetchMarketContactSummary(itemId: String, days: Int = 30): List<MarketContactStat> =
+        withContext(Dispatchers.IO) {
+            if (!isValidUuid(itemId)) return@withContext emptyList()
+            runCatching {
+                val body = JSONObject()
+                    .put("p_item_id", itemId)
+                    .put("p_days", days.coerceIn(1, 365))
+                executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/market_contact_summary", true)
+                        .post(body.toString().toRequestBody(jsonMediaType)).build()
+                ).use { response ->
+                    if (!response.isSuccessful) return@use emptyList()
+                    val array = JSONArray(response.body?.string().orEmpty().ifBlank { "[]" })
+                    buildList {
+                        for (i in 0 until array.length()) {
+                            val row = array.optJSONObject(i) ?: continue
+                            add(
+                                MarketContactStat(
+                                    channel = row.optString("channel", ""),
+                                    contacts = row.optLong("contacts", 0L).coerceAtLeast(0L),
+                                    uniqueBuyers = row.optLong("unique_buyers", 0L).coerceAtLeast(0L)
+                                )
+                            )
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
     suspend fun reportMarketItem(itemId: String, reason: String, details: String = ""): Boolean = withContext(Dispatchers.IO) {
         if (!isValidUuid(itemId) || reason.trim().length < 3) return@withContext false
         try {
