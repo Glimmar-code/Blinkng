@@ -3,6 +3,13 @@
 - **PARITY-EXCEPTION: android-market-seller-registration-cleanup-20261206** — This PR changes Android Compose seller-registration presentation and local form validation: clearer missing-field feedback, university canonicalization and phone prefill. It adds no seller role, approval, payment, privacy, RPC or backend contract.
 - **Windows equivalent:** Windows retains its existing desktop seller-registration flow and the same seller/profile contract; the Android form layout, dropdowns and touch feedback require separate native desktop UX validation and are not claimed as Windows parity here.
 
+
+## 2026-12-07 — Spin wheel Android surface (PR #716)
+
+- **PARITY-EXCEPTION: android-spin-wheel-native-surface-20261207** — The PR adds the spin-wheel entry/page and its Compose presentation only to Android. The reward contract is server-authoritative through the shared Supabase RPC and the migration is client-neutral; no Windows reward behavior is claimed by this exception.
+- **Windows equivalent:** Windows retains its existing native desktop surface and does not expose the Android-only spin-wheel entry until a dedicated desktop UX is implemented against the same RPC contract.
+- **Scope:** This exception covers the Android UI/components only. It does not waive shared backend, migration-safety, or Windows build checks.
+
 ## 2026-12-06 — Market empty-state presentation cleanup (PR #712)
 
 - **PARITY-EXCEPTION: android-market-empty-state-cleanup-20261206** — This PR only changes Android Compose Market presentation: empty private-offer/order cards are omitted and helper copy is shortened. It adds no Market data, permission, RPC, payment or business-rule behavior. Windows keeps its existing desktop Market cards and empty-state presentation; a future desktop copy/layout change requires separate native Windows UX review.
