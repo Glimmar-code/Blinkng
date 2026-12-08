@@ -33,6 +33,7 @@ import org.json.JSONObject
 
 sealed class RealtimeEvent {
     data class MessageEvent(val eventType: String, val message: ChatMessage) : RealtimeEvent()
+    data class MessageReactionEvent(val eventType: String, val messageId: String) : RealtimeEvent()
     data class ConversationEvent(val eventType: String, val conversationId: String, val lastMessage: String, val updatedAt: String) : RealtimeEvent()
     data class ConversationPresenceEvent(
         val eventType: String,
@@ -185,7 +186,7 @@ class SupabaseRealtimeManager private constructor() {
         ) == true
         if (sent) lastAccessTokenSent = token
     }
-    private val alwaysOnTables = listOf("messages","conversations","conversation_presence","notifications","activities","user_balances","calls")
+    private val alwaysOnTables = listOf("messages","message_reactions","conversations","conversation_presence","notifications","activities","user_balances","calls")
     private val screenSubscriptionLock = Any()
     private val screenScopedTables = mutableSetOf<String>()
 
@@ -328,6 +329,7 @@ class SupabaseRealtimeManager private constructor() {
                         )
                     )
                 }
+                "message_reactions" -> publishEvent(RealtimeEvent.MessageReactionEvent(type, record.optString("message_id")))
                 "conversations" -> publishEvent(RealtimeEvent.ConversationEvent(type, record.optString("id"), record.optString("last_message"), record.optString("updated_at", record.optString("last_message_at"))))
                 "conversation_presence" -> publishEvent(
                     RealtimeEvent.ConversationPresenceEvent(

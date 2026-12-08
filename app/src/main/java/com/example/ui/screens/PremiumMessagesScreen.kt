@@ -133,6 +133,13 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Reply
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Forward
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.ChevronRight
@@ -167,6 +174,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -244,6 +253,16 @@ private data class ChatPhotoReviewItem(
     val caption: String = ""
 )
 
+private val chatPhotoReviewListSaver: Saver<List<ChatPhotoReviewItem>, Any> = listSaver(
+    save = { items -> items.flatMap { listOf(it.id, it.uri.toString(), it.caption) } },
+    restore = { values -> values.chunked(3).mapNotNull { row ->
+        val strings = row.map { it.toString() }
+        if (strings.size < 3) null else ChatPhotoReviewItem(
+            id = strings[0], uri = Uri.parse(strings[1]), caption = strings[2]
+        )
+    } }
+)
+
 private enum class MessageCallKind { AUDIO, VIDEO }
 private typealias MessageInboxTab = com.blinkng.shared.BlinkMessageInbox
 
@@ -286,9 +305,11 @@ fun PremiumMessagesScreen(
     onCloseConversation: () -> Unit,
     onSendMessage: (String, String, String?) -> Unit,
     onForwardMessage: (String, ChatMessage) -> Unit = { _, _ -> },
+    onForwardPicture: (String, ChatMessage) -> Unit = { _, _ -> },
     onSendVideo: (String, Uri) -> Unit = { _, _ -> },
     onSendVideoAlbum: (String, List<Uri>) -> Unit = { _, _ -> },
     onSendAttachment: (String, Uri, String) -> Unit = { _, _, _ -> },
+    onSendVoiceNote: (String, Uri, Long) -> Unit = { _, _, _ -> },
     onSendPhotoAlbum: (String, List<Pair<Uri, String>>, BlinkChatImageQuality) -> Unit = { _, _, _ -> },
     onSendViewOncePicture: (String, Uri, String, BlinkChatImageQuality) -> Unit = { _, _, _, _ -> },
     onPresenceChange: (String, String) -> Unit = { _, _ -> },
@@ -1665,7 +1686,7 @@ private fun PremiumChatDetail(
         if (!isRecordingVoice) return
         if (send) {
             voiceRecorder.stopAndKeep()
-                .onSuccess { (uri, _) -> onSendAttachment(uri, "voice") }
+                .onSuccess { (uri, durationMs) -> onSendVoiceNote(conversation.partnerUsername, uri, durationMs.toLong()) }
                 .onFailure {
                     Toast.makeText(context, "Voice recording could not be saved.", Toast.LENGTH_SHORT).show()
                 }
@@ -1782,10 +1803,10 @@ private fun PremiumChatDetail(
             onLoadOlder()
         }
     }
-    var selectedPhotoQuality by remember(conversation.id) {
+    var selectedPhotoQuality by rememberSaveable(conversation.id) {
         mutableStateOf(BlinkChatImageQuality.STANDARD)
     }
-    var pendingPhotoReview by remember(conversation.id) {
+    var pendingPhotoReview by rememberSaveable(conversation.id, saver = chatPhotoReviewListSaver) {
         mutableStateOf<List<ChatPhotoReviewItem>>(emptyList())
     }
     var photoEditBusy by remember(conversation.id) { mutableStateOf(false) }
@@ -1838,6 +1859,11 @@ private fun PremiumChatDetail(
         ActivityResultContracts.PickMultipleVisualMedia(10)
     ) { uris ->
         if (uris.isNotEmpty()) {
+            uris.forEach { uri -> runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } }
             pendingPhotoReview = uris.take(10).map { ChatPhotoReviewItem(uri = it) }
         } else {
             selectedPhotoQuality = BlinkChatImageQuality.STANDARD
@@ -1904,12 +1930,12 @@ private fun PremiumChatDetail(
         viewOncePictureChoice = false
         onPresenceChange("online")
     }
-    var pendingVideoReview by remember(conversation.id) { mutableStateOf<Uri?>(null) }
+    var pendingVideoReview by rememberSaveable(conversation.id) { mutableStateOf<Uri?>(null) }
     // Android's media picker allows 1–10 videos without broad storage access.
     // Every selected video must pass the existing explicit edit/review dialog.
-    var pendingVideoBatch by remember(conversation.id) { mutableStateOf<List<Uri>>(emptyList()) }
+    var pendingVideoBatch by rememberSaveable(conversation.id) { mutableStateOf<List<Uri>>(emptyList()) }
     var videoBatchPreview by remember(conversation.id) { mutableStateOf(false) }
-    var editedVideoBatch by remember(conversation.id) { mutableStateOf<List<Uri>>(emptyList()) }
+    var editedVideoBatch by rememberSaveable(conversation.id) { mutableStateOf<List<Uri>>(emptyList()) }
     val videoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(10)
     ) { uris ->
@@ -1919,7 +1945,7 @@ private fun PremiumChatDetail(
         videoBatchPreview = pendingVideoBatch.size > 1
         onPresenceChange("online")
     }
-    var pendingFileReview by remember(conversation.id) { mutableStateOf<Pair<Uri, Boolean>?>(null) }
+    var pendingFileReview by rememberSaveable(conversation.id) { mutableStateOf<Pair<Uri, Boolean>?>(null) }
     var scanningDocument by remember(conversation.id) { mutableStateOf(false) }
     val documentScanPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(10)
@@ -1975,13 +2001,16 @@ private fun PremiumChatDetail(
     val albumGroups = remember(matchedMessages) {
         matchedMessages.filter {
             !it.imageViewOnce && !it.imageAlbumId.isNullOrBlank() &&
-                it.imageAlbumSize > 1 && !it.attachedImageUrl.isNullOrBlank()
+                it.imageAlbumSize > 1 &&
+                (!it.attachedImageUrl.isNullOrBlank() || !it.localAttachmentUri.isNullOrBlank() ||
+                    !it.imagePreviewUrl.isNullOrBlank())
         }.groupBy { it.imageAlbumId.orEmpty() }
     }
     val videoAlbumGroups = remember(matchedMessages) {
         matchedMessages.filter {
             !it.imageAlbumId.isNullOrBlank() && it.imageAlbumSize > 1 &&
-                !it.attachedVideoUrl.isNullOrBlank() && !it.deletedForEveryone
+                (!it.attachedVideoUrl.isNullOrBlank() || !it.localAttachmentUri.isNullOrBlank()) &&
+                !it.deletedForEveryone
         }.groupBy { it.imageAlbumId.orEmpty() }
     }
     val visibleMessages = remember(matchedMessages, albumGroups, videoAlbumGroups) {
@@ -1990,7 +2019,7 @@ private fun PremiumChatDetail(
             val id = item.imageAlbumId
             val group = if (item.messageType == "video") videoAlbumGroups[id]
                 else albumGroups[id]
-            if (id.isNullOrBlank() || group.orEmpty().size < 2) true
+            if (id.isNullOrBlank() || group.orEmpty().isEmpty() || item.imageAlbumSize <= 1) true
             else displayedAlbumIds.add(item.messageType + id)
         }
     }
@@ -2415,16 +2444,20 @@ private fun PremiumChatDetail(
                                 }
                             }
                             if (!message.imageAlbumId.isNullOrBlank() &&
-                                videoAlbumGroups[message.imageAlbumId].orEmpty().size > 1) {
-                                BlinkChatVideoAlbumBubble(videoAlbumGroups[message.imageAlbumId].orEmpty(), palette)
+                                videoAlbumGroups[message.imageAlbumId].orEmpty().isNotEmpty()) {
+                                BlinkChatVideoAlbumBubble(videoAlbumGroups[message.imageAlbumId].orEmpty(), palette,
+                                    onRetry = { onRetryMessage?.invoke(conversation.partnerUsername, it) },
+                                    onCancelAttachment = { onCancelAttachment?.invoke(conversation.partnerUsername, it) })
                             } else if (!message.imageAlbumId.isNullOrBlank() &&
-                                albumGroups[message.imageAlbumId].orEmpty().size > 1) {
+                                albumGroups[message.imageAlbumId].orEmpty().isNotEmpty()) {
                                 BlinkChatPhotoAlbumBubble(
                                     messages = albumGroups[message.imageAlbumId].orEmpty(),
                                     palette = palette,
                                     onOpen = { viewedImageMessage = it },
                                     onReply = { replyingTo = message; editingMessage = null },
-                                    onActions = { selectedMessage = message }
+                                    onActions = { selectedMessage = message },
+                                    onRetry = { onRetryMessage?.invoke(conversation.partnerUsername, it) },
+                                    onCancelAttachment = { onCancelAttachment?.invoke(conversation.partnerUsername, it) }
                                 )
                             } else MessageBubble(
                             message = message,
@@ -2954,7 +2987,7 @@ private fun PremiumChatDetail(
                                 onClick = { photoAdjustmentItem = focused },
                                 modifier=Modifier.align(Alignment.BottomEnd).padding(5.dp)
                             ) {
-                                Text("✎ Edit photo",fontSize=11.sp,color=Color.White)
+                                Text("Edit photo",fontSize=11.sp,color=Color.White)
                             }
                         }
                     }
@@ -3299,6 +3332,11 @@ private fun PremiumChatDetail(
             },
             onPhotosSelected = { uris ->
                 selectedPhotoQuality = BlinkChatImageQuality.STANDARD
+                uris.forEach { uri -> runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } }
                 pendingPhotoReview = uris.take(10).map { ChatPhotoReviewItem(uri = it) }
                 gallerySelectedPhotoId = pendingPhotoReview.firstOrNull()?.id
                 showAttachmentSheet = false
@@ -4594,10 +4632,10 @@ private fun MessageActionsPopover(
                 shadowElevation = 18.dp
             ) {
                 Column(modifier = Modifier.padding(vertical = 5.dp)) {
-                    MessageActionRow("↩", "Reply", palette, onClick = onReply)
+                    MessageActionRow(Icons.Default.Reply, "Reply", palette, onClick = onReply)
 
                     if (message.text.isNotBlank() && !message.deletedForEveryone) {
-                        MessageActionRow("⧉", "Copy", palette) {
+                        MessageActionRow(Icons.Default.ContentCopy, "Copy", palette) {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
                                 as? android.content.ClipboardManager
                             clipboard?.setPrimaryClip(
@@ -4608,26 +4646,26 @@ private fun MessageActionsPopover(
                         }
                     }
 
-                    MessageActionRow("➤", "Forward", palette, onClick = onForward)
+                    MessageActionRow(Icons.Default.Forward, "Forward", palette, onClick = onForward)
                     MessageActionRow(
-                        symbol = "⌖",
+                        icon = Icons.Default.PushPin,
                         label = if (message.isPinned) "Unpin" else "Pin",
                         palette = palette,
                         onClick = onTogglePin
                     )
                     MessageActionRow(
-                        symbol = "☆",
+                        icon = Icons.Default.Star,
                         label = if (message.isStarred) "Remove from Keep" else "Keep",
                         palette = palette,
                         onClick = onToggleStar
                     )
 
                     if (message.isFromMe && message.text.isNotBlank() && !message.deletedForEveryone) {
-                        MessageActionRow("✎", "Edit", palette, onClick = onEdit)
+                        MessageActionRow(Icons.Default.Edit, "Edit", palette, onClick = onEdit)
                     }
 
                     if (attachmentUrl != null) {
-                        MessageActionRow("↗", "Open with", palette) {
+                        MessageActionRow(Icons.Default.OpenInNew, "Open with", palette) {
                             openExternalUri(context, Uri.parse(attachmentUrl), "Open attachment with")
                             onDismiss()
                         }
@@ -4646,10 +4684,10 @@ private fun MessageActionsPopover(
                         )
                     }
 
-                    MessageActionRow("⇧", "Share", palette, onClick = onShare)
+                    MessageActionRow(Icons.Default.Share, "Share", palette, onClick = onShare)
 
                     if (!message.isFromMe) {
-                        MessageActionRow("⚑", "Report", palette, onClick = onReport)
+                        MessageActionRow(Icons.Default.Flag, "Report", palette, onClick = onReport)
                     }
 
                     HorizontalDivider(
@@ -4659,7 +4697,7 @@ private fun MessageActionsPopover(
 
                     if (message.isFromMe && !message.deletedForEveryone) {
                         MessageActionRow(
-                            symbol = "⌫",
+                            icon = Icons.Default.Delete,
                             label = "Delete for everyone",
                             palette = palette,
                             danger = true,
@@ -4667,7 +4705,7 @@ private fun MessageActionsPopover(
                         )
                     }
                     MessageActionRow(
-                        symbol = "⌫",
+                        icon = Icons.Default.Delete,
                         label = "Delete for me",
                         palette = palette,
                         danger = true,
@@ -4676,46 +4714,6 @@ private fun MessageActionsPopover(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MessageActionRow(
-    symbol: String,
-    label: String,
-    palette: MessagePalette,
-    danger: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
-    val foreground = when {
-        !enabled -> palette.textMuted.copy(alpha = .55f)
-        danger -> palette.danger
-        else -> palette.textPrimary
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = symbol,
-            color = foreground,
-            fontSize = 17.sp,
-            modifier = Modifier.width(26.dp),
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = label,
-            color = foreground,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
     }
 }
 
