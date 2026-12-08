@@ -129,6 +129,12 @@ fun ProductDetailScreen(
     LaunchedEffect(item.sellerId) {
         sellerCard = if (item.sellerId.isNotBlank()) sellerService.getMarketSellerCard(item.sellerId) else null
     }
+    var contactStats by remember(item.id) {
+        mutableStateOf<List<com.example.data.supabase.SupabaseService.MarketContactStat>>(emptyList())
+    }
+    LaunchedEffect(item.id, isOwner) {
+        contactStats = if (isOwner) sellerService.fetchMarketContactSummary(item.id) else emptyList()
+    }
     var showReportDialog by remember { mutableStateOf(false) }
     var showOwnerMenu by remember { mutableStateOf(false) }
     var showRemoveConfirmation by remember(item.id) { mutableStateOf(false) }
@@ -606,6 +612,42 @@ fun ProductDetailScreen(
                         )
                     }
                     if (isOwner) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = contactStats.isNotEmpty(),
+                            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
+                        ) {
+                            Surface(
+                                color = BlinkPink.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(MarketTokens.ButtonRadius),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 10.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        "Buyer interest (last 30 days)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        contactStats.joinToString(" · ") { stat ->
+                                            val label = when (stat.channel) {
+                                                MarketContactChannel.BLINK_CHAT -> "chat" + if (stat.contacts == 1L) "" else "s"
+                                                MarketContactChannel.WHATSAPP -> "WhatsApp click" + if (stat.contacts == 1L) "" else "s"
+                                                else -> stat.channel
+                                            }
+                                            "${stat.contacts} $label"
+                                        },
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BlinkPink
+                                    )
+                                }
+                            }
+                        }
                         if (item.moderationState != "approved") {
                             Text(
                                 "This listing is paused for moderation. You can request a review.",
