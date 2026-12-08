@@ -1,6 +1,7 @@
 ## 2026-12-06 — Android chat hydration and voice-recorder hardening (PR #705)
 
 - **PARITY-EXCEPTION: android-chat-hydration-and-voice-recorder-20261206** — This PR is limited to Android lifecycle/platform behavior: a bounded Compose empty-inbox hydration timeout and Android `MediaRecorder` construction, minimum-duration handling and cache-file cleanup. No shared message contract, server RPC, storage bucket or permission semantics change.
+- **PARITY-EXCEPTION: android-chat-messaging-fixes-20261208** — The applied chat fixes are Android-native Compose interaction, media-picker, photo-review, voice-recording and message-list behavior. They preserve the existing message, attachment and backend contracts; Windows keeps its native desktop messaging implementation and equivalent user actions without requiring Android-specific UI or media APIs.
 - **Windows equivalent:** Windows retains its existing desktop inbox loading behavior and native audio-input/voice-message path; Android `MediaRecorder`, cache files and Compose hydration timing have no direct desktop implementation. This PR does not claim a Windows voice-recorder rewrite.
 
 ## 2026-12-07 — Spin wheel Android surface (PR #716)
