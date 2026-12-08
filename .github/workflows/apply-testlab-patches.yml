@@ -1,0 +1,101 @@
+name: Apply Testlab patches
+
+# Manual helper for branches whose edits are too large to push through the GitHub API.
+# Actions tab -> "Apply Testlab patches" -> Run workflow -> enter a Testlab/* branch name.
+# It applies every *.patch file that the branch adds under platform-parity/patches/
+# (deleting each one once applied) and, if ticked, runs scripts/trim_filler_copy.py.
+# All-or-nothing: if anything does not apply cleanly, nothing is pushed.
+# Note: commits pushed with the built-in token do not start the other CI workflows.
+# Close and reopen the pull request afterwards so its checks run.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch to update (must start with Testlab/)"
+        required: true
+        type: string
+      run_trim:
+        description: "Also run scripts/trim_filler_copy.py (filler copy cleanup)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apply-testlab-patches-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGET_BRANCH: ${{ inputs.branch }}
+      RUN_TRIM: ${{ inputs.run_trim }}
+    steps:
+      - name: Validate branch name
+        run: |
+          if ! printf '%s' "$TARGET_BRANCH" | grep -Eq '^Testlab/[A-Za-z0-9._/-]+$'; then
+            echo "Only Testlab/* branches with simple names are allowed."
+            exit 1
+          fi
+
+      - name: Check out the branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+
+      - name: Apply patches and scripts
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+
+          applied=0
+          mapfile -t PATCHES < <(git diff --name-only --diff-filter=A origin/main...HEAD -- 'platform-parity/patches/*.patch' | sort)
+          if [ "${#PATCHES[@]}" -gt 0 ]; then
+            pending=("${PATCHES[@]}")
+            progress=1
+            # Patches can depend on each other, so retry until none more apply.
+            while [ "${#pending[@]}" -gt 0 ] && [ "$progress" -eq 1 ]; do
+              progress=0
+              next=()
+              for p in "${pending[@]}"; do
+                if git apply --check "$p" 2>/dev/null; then
+                  git apply "$p"
+                  git rm -q "$p"
+                  echo "Applied $p"
+                  applied=$((applied + 1))
+                  progress=1
+                else
+                  next+=("$p")
+                fi
+              done
+              pending=("${next[@]+"${next[@]}"}")
+            done
+            if [ "${#pending[@]}" -gt 0 ]; then
+              echo "These patches did not apply cleanly, nothing was pushed:"
+              printf '  %s\n' "${pending[@]}"
+              exit 1
+            fi
+          fi
+
+          if [ "$RUN_TRIM" = "true" ]; then
+            git show origin/main:scripts/trim_filler_copy.py > "$RUNNER_TEMP/trim_filler_copy.py"
+            python3 "$RUNNER_TEMP/trim_filler_copy.py" .
+            applied=$((applied + 1))
+          fi
+
+          if [ "$applied" -eq 0 ]; then
+            echo "Nothing to apply: no new patch files on this branch and trim not requested."
+            exit 0
+          fi
+
+          git add -A
+          git commit -m "chore: apply pending Testlab patches"
+          git push origin "HEAD:refs/heads/${TARGET_BRANCH}"
+          echo "Pushed. Close and reopen the pull request to start its checks."
