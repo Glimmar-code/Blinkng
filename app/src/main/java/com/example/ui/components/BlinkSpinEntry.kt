@@ -60,13 +60,15 @@ import com.example.ui.screens.BlinkSpinPage
 import kotlinx.coroutines.delay
 
 /**
- * Small bridge so the Spin page can open the existing Coins page and show the balance without
+ * Small bridge so the Spin page and the 3x offer can open the existing Coins page and show the balance without
  * changing MainActivity or PremiumFeedScreen. FeedReferenceStatsRow registers the callbacks.
  * TODO: replace with explicit parameters when PremiumFeedScreen is next edited.
  */
 object BlinkSpinBridge {
     @Volatile var onGetCoins: (() -> Unit)? = null
     @Volatile var coinBalance: Long = 0L
+    /** True while the full-screen 3x offer is open, so the spin banner waits its turn. */
+    @Volatile var welcomeOfferActive: Boolean = false
 }
 
 private val SpinPurple = Color(0xFF7C5CE8)
@@ -78,6 +80,7 @@ private val SpinGold = Color(0xFFFFC233)
  * - A small spinning-wheel circle (red dot when the free spin is ready).
  * - Once per Lagos day (when the feed first opens) it expands into a banner that rotates the top
  *   prizes of the 1,000-coin wheel for about 3 seconds, then shrinks back to the circle.
+ *   If the new-user 3x offer is on screen, the banner waits until it is closed (offers take turns).
  * - Tapping it opens the full-screen Spin page.
  */
 @Composable
@@ -89,12 +92,17 @@ fun BlinkSpinEntry(modifier: Modifier = Modifier) {
     var banner by remember { mutableStateOf(false) }
     var bannerIndex by remember { mutableIntStateOf(0) }
 
+    // New-user 3x offer (shows only inside the first 24 hours after signup).
+    BlinkWelcomeOfferHost()
+
     LaunchedEffect(Unit) {
         val loaded = service.state().getOrNull() ?: return@LaunchedEffect
         state = loaded
         val prefs = context.getSharedPreferences("blink_spin_prefs", Context.MODE_PRIVATE)
         if (loaded.lagosDate.isNotBlank() && prefs.getString("banner_day", null) != loaded.lagosDate) {
             prefs.edit().putString("banner_day", loaded.lagosDate).apply()
+            delay(2500)
+            while (BlinkSpinBridge.welcomeOfferActive) delay(500)
             banner = true
             repeat(3) { delay(1000); bannerIndex++ }
             banner = false
