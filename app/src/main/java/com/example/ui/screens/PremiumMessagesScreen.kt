@@ -2462,8 +2462,8 @@ private fun PremiumChatDetail(
                                     onOpen = { viewedImageMessage = it },
                                     onReply = { replyingTo = message; editingMessage = null },
                                     onActions = { selectedMessage = message },
-                                    onRetry = { onRetryMessage?.invoke(conversation.partnerUsername, it) },
-                                    onCancelAttachment = { onCancelAttachment?.invoke(conversation.partnerUsername, it) }
+                                    onRetry = { onRetry(it) },
+                                    onCancelAttachment = { onCancelAttachment(it) }
                                 )
                             } else MessageBubble(
                             message = message,
