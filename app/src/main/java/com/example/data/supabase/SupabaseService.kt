@@ -7,6 +7,7 @@ import com.blinkng.shared.ProfileVisitHistory
 import com.blinkng.shared.ProfileContentMetrics
 import com.blinkng.shared.ProfileVisibilityScope
 import com.example.auth.AccountSessionStore
+import com.example.auth.EncryptedSupabaseSessionStore
 import com.example.auth.SupabaseSessionRefresher
 import android.content.Context
 import android.net.Uri
