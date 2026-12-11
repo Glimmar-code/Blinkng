@@ -6,6 +6,7 @@ import com.example.data.models.MessageStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -107,7 +108,12 @@ class SupabaseRealtimeManager private constructor() {
     var activeUserId: String = ""
         private set
     private val _events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 128)
-    private val eventQueue = Channel<RealtimeEvent>(Channel.UNLIMITED)
+    // Bound pending events so a stalled collector cannot grow memory without limit.
+    // Keep the newest events; missed chat history can be recovered through REST sync.
+    private val eventQueue = Channel<RealtimeEvent>(
+        capacity = 256,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
     val events: SharedFlow<RealtimeEvent> = _events.asSharedFlow()
 
     init {
