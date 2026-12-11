@@ -4,6 +4,12 @@
 - **PARITY-EXCEPTION: android-chat-messaging-fixes-20261208** — The applied chat fixes are Android-native Compose interaction, media-picker, photo-review, voice-recording and message-list behavior. They preserve the existing message, attachment and backend contracts; Windows keeps its native desktop messaging implementation and equivalent user actions without requiring Android-specific UI or media APIs.
 - **Windows equivalent:** Windows retains its existing desktop inbox loading behavior and native audio-input/voice-message path; Android `MediaRecorder`, cache files and Compose hydration timing have no direct desktop implementation. This PR does not claim a Windows voice-recorder rewrite.
 
+## 2026-12-06 — Contest topic rail presentation (PR #713)
+
+- **PARITY-EXCEPTION: android-contest-topic-rail-20261206** — This PR changes only the Android Compose contest-topic browsing rail, search field and compact topic cards. It does not change contest data, RPCs, permissions, ranking, or shared business rules.
+- **Windows equivalent:** Windows retains its existing desktop contest-topic navigation and the same backend/topic contract; the Android rail’s touch layout and compact presentation require separate desktop UX work and are not claimed as Windows parity in this PR.
+
+
 ## 2026-12-07 — Spin wheel Android surface (PR #716)
 
 - **PARITY-EXCEPTION: android-spin-wheel-native-surface-20261207** — The PR adds the spin-wheel entry/page and its Compose presentation only to Android. The reward contract is server-authoritative through the shared Supabase RPC and the migration is client-neutral; no Windows reward behavior is claimed by this exception.
