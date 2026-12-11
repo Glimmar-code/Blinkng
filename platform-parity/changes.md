@@ -1,3 +1,8 @@
+## 2026-12-06 — Market seller-registration form cleanup (PR #709)
+
+- **PARITY-EXCEPTION: android-market-seller-registration-cleanup-20261206** — This PR changes Android Compose seller-registration presentation and local form validation: clearer missing-field feedback, university canonicalization and phone prefill. It adds no seller role, approval, payment, privacy, RPC or backend contract.
+- **Windows equivalent:** Windows retains its existing desktop seller-registration flow and the same seller/profile contract; the Android form layout, dropdowns and touch feedback require separate native desktop UX validation and are not claimed as Windows parity here.
+
 ## 2026-12-06 — Contest topic rail presentation (PR #713)
 
 - **PARITY-EXCEPTION: android-contest-topic-rail-20261206** — This PR changes only the Android Compose contest-topic browsing rail, search field and compact topic cards. It does not change contest data, RPCs, permissions, ranking, or shared business rules.
