@@ -3591,7 +3591,7 @@ suspend fun uploadPostMedia(
                     }
 
                     val array = JSONArray(raw)
-                    buildList {
+                    buildList<MarketContactStat> {
                         for (i in 0 until array.length()) {
                             parseUserProfile(array.getJSONObject(i)).let { profile ->
                                 if (profile.username.isNotBlank() &&
@@ -4188,7 +4188,7 @@ suspend fun uploadPostMedia(
     suspend fun fetchMarketContactSummary(itemId: String, days: Int = 30): List<MarketContactStat>? =
         withContext(Dispatchers.IO) {
             if (!isValidUuid(itemId)) return@withContext null
-            runCatching {
+            runCatching<List<MarketContactStat>?> {
                 val body = JSONObject()
                     .put("p_item_id", itemId)
                     .put("p_days", days.coerceIn(1, 365))
