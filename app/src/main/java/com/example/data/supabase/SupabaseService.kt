@@ -78,128 +78,43 @@ class SupabaseService {
     companion object {
         private const val TAG = "SupabaseService"
 
-        private const val PREFS =
-            "blink_supabase_session"
-
-        private const val ACCESS_TOKEN =
-            "access_token"
-
-        private const val REFRESH_TOKEN =
-            "refresh_token"
-
         private var appContext: Context? = null
 
-        /**
-         * Call once from BlinkApplication.onCreate()
-         */
         fun initialize(context: Context) {
-            appContext = context.applicationContext
+            val app = context.applicationContext
+            appContext = app
+            EncryptedSupabaseSessionStore.migrate(app)
         }
 
-        /**
-         * Save the real authenticated Supabase session.
-         *
-         * IMPORTANT:
-         * These are the tokens returned by Supabase Auth.
-         * Never put the anon key in here.
-         */
-        fun saveSession(
-            accessToken: String?,
-            refreshToken: String? = null
-        ) {
+        fun saveSession(accessToken: String?, refreshToken: String? = null) {
             val context = appContext ?: return
-
-            context
-                .getSharedPreferences(
-                    PREFS,
-                    Context.MODE_PRIVATE
-                )
-                .edit()
-                .apply {
-
-                    if (!accessToken.isNullOrBlank()) {
-                        putString(
-                            ACCESS_TOKEN,
-                            accessToken
-                        )
-                    }
-
-                    if (!refreshToken.isNullOrBlank()) {
-                        putString(
-                            REFRESH_TOKEN,
-                            refreshToken
-                        )
-                    }
-
-                    apply()
-                }
+            EncryptedSupabaseSessionStore.save(context, accessToken, refreshToken)
         }
 
         fun sessionSnapshot(): SessionSnapshot =
-            SessionSnapshot(
-                accessToken = accessToken(),
-                refreshToken = refreshToken()
-            )
+            SessionSnapshot(accessToken = accessToken(), refreshToken = refreshToken())
 
-        /**
-         * Atomically replace the active auth pair. New sign-in/recovery attempts must not
-         * inherit a refresh token from a different account when Supabase omits one.
-         */
         fun replaceSession(accessToken: String?, refreshToken: String?) {
             BlinkWalletStore.clear()
             val context = appContext ?: return
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit()
-                .clear()
-                .apply {
-                    accessToken?.takeIf { it.isNotBlank() }?.let { putString(ACCESS_TOKEN, it) }
-                    refreshToken?.takeIf { it.isNotBlank() }?.let { putString(REFRESH_TOKEN, it) }
-                    apply()
-                }
+            EncryptedSupabaseSessionStore.replace(context, accessToken, refreshToken)
         }
 
-        /** Restore the exact session that existed before a transactional auth attempt. */
         fun restoreSessionSnapshot(snapshot: SessionSnapshot) {
             replaceSession(snapshot.accessToken, snapshot.refreshToken)
         }
 
         fun clearSession() {
             BlinkWalletStore.clear()
-            appContext
-                ?.getSharedPreferences(
-                    PREFS,
-                    Context.MODE_PRIVATE
-                )
-                ?.edit()
-                ?.clear()
-                ?.apply()
+            appContext?.let { EncryptedSupabaseSessionStore.clear(it) }
         }
 
-        fun accessToken(): String? {
-            return appContext
-                ?.getSharedPreferences(
-                    PREFS,
-                    Context.MODE_PRIVATE
-                )
-                ?.getString(
-                    ACCESS_TOKEN,
-                    null
-                )
-        }
+        fun accessToken(): String? =
+            appContext?.let { EncryptedSupabaseSessionStore.accessToken(it) }
 
-        fun refreshToken(): String? {
-            return appContext
-                ?.getSharedPreferences(
-                    PREFS,
-                    Context.MODE_PRIVATE
-                )
-                ?.getString(
-                    REFRESH_TOKEN,
-                    null
-                )
-        }
+        fun refreshToken(): String? =
+            appContext?.let { EncryptedSupabaseSessionStore.refreshToken(it) }
     }
-
     private val client =
         OkHttpClient.Builder()
             .connectTimeout(
