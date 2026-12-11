@@ -213,7 +213,8 @@ data class MarketItem(
     val sellerId: String = "",
     val videoUrl: String = "",
     val mediaDigest: String = "",
-    val moderationState: String = "approved"
+    val moderationState: String = "approved",
+    val contactOptions: List<String> = com.blinkng.shared.MarketContactPolicy.SELLER_DEFAULT
 )
 
 data class LeaderboardUser(

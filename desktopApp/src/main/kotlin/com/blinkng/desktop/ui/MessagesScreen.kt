@@ -365,6 +365,22 @@ fun MessagesScreen(state: DesktopAppState) {
         error = null
         if (myUserId.isNotBlank()) loadConversations()
     }
+    LaunchedEffect(state.pendingMarketChatUsername, myUserId) {
+        val username = state.pendingMarketChatUsername?.trim()?.removePrefix("@").orEmpty()
+        if (username.isBlank() || myUserId.isBlank()) return@LaunchedEffect
+        runCatching {
+            val conversationId = state.client.getOrCreateDirectConversationForShare(username)
+            val refreshed = state.client.fetchConversations()
+            val conversation = refreshed.firstOrNull { it.id == conversationId }
+                ?: throw IllegalStateException("The seller chat could not be loaded. Refresh Messages and retry.")
+            conversations = refreshed
+            selected = conversation
+            error = null
+        }.onFailure { error = it.message ?: "Could not open a chat with this seller." }
+        if (state.pendingMarketChatUsername?.equals(username, ignoreCase = true) == true) {
+            state.pendingMarketChatUsername = null
+        }
+    }
     LaunchedEffect(selected?.id) {
         showTextPollComposer = false
         pollQuestion = ""

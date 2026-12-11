@@ -1,3 +1,19 @@
+## 2026-12-06 — Android Market contact-intent wiring (PR #711)
+
+- **PARITY-EXCEPTION: android-market-contact-intent-wiring-20261206** — This PR wires Android product-detail contact taps to the existing `record_market_contact` RPC through the Android Supabase service. The server-side deduplication, authorization and channel contract remain unchanged, and the Android UI continues to launch the existing chat/WhatsApp/phone actions.
+- **Windows equivalent:** Windows retains its existing desktop Market contact affordances and shared channel policy; separate desktop event wiring can be validated in a follow-up Windows-native change. This PR does not claim new Windows analytics or contact UI.
+
+
+
+## 2026-12-08 — Market Phase 1 seller contact insights (Testlab)
+
+- **Shared contract:** Android and Windows use `MarketContactChannel`, `MarketContactPolicy`, the existing `record_market_contact` RPC and owner-only `market_contact_summary` RPC. New listings default to private in-app Blink chat; sellers must explicitly opt into listing-level phone or WhatsApp contact and supply a valid number. Profile/enrollment contact details are not copied into a listing by default.
+- **Android:** Listing creation now captures channel choices and opt-in phone/WhatsApp numbers; product detail renders only enabled and reachable channels, starts calls through the system dialer, records contact intent best-effort, and presents animated seller counts with loading, empty and unavailable states.
+- **Windows:** Marketplace listing creation persists the same options; buyer cards expose animated chat/WhatsApp/call actions and best-effort event recording; direct chat opens in Messages; owner cards show animated per-channel contact counts with loading, empty and unavailable states.
+- **Backend integrity:** Follow-up migration `supabase/migrations/20261208100000_market_contact_enabled_channel_guard.sql` prevents authenticated callers from recording a contact channel that the listing owner did not enable. Apply both contact migrations before using these client fields/RPCs in an environment; listing creation includes `contact_options`, so an environment missing the schema migration cannot accept new-client listings.
+- **Verification:** Desktop `compileKotlin` and `compileTestKotlin` completed under JDK 17. The latest full desktop run completed 52 tests: 47 passed, including both new Phase 1 desktop regressions, and 5 failed solely because the sandbox is ARM64 and the bundled FFmpeg JNI `jniavutil` native binary is unavailable (`DesktopPhotoEditorTest.nativeWebpDecoderUsesTheFullResolutionPhoto`; `DesktopVideoEditorTest.trimmingSpeedAndCancellationAreRealAndDoNotDeleteSources`, `customAudioAndNonDefaultFiltersExportWithoutLicensedMusicAssets`, `packagedProcessorExportsRealOrderedMontageWithoutDistortingItsCanvas`, `cancellingAnActiveExportRemovesPartialOutput`). The isolated PGlite migration/RPC regression passed (enabled-channel enforcement, daily deduplication, self-contact exclusion, owner-only summaries and grants). `git diff --check` passed. Android build/unit tests were not run because no Android SDK is installed; no hosted migration or integration test is claimed.
+- **Verification boundary:** Migrations `20261205090000_market_contact_intent.sql` and `20261208100000_market_contact_enabled_channel_guard.sql` are staged only and were not applied to any hosted database. No hosted integration, other five roadmap phases, production merge, APK publication or deployment is claimed.
+
 ## 2026-12-06 — Contest topic rail presentation (PR #713)
 
 - **PARITY-EXCEPTION: android-contest-topic-rail-20261206** — This PR changes only the Android Compose contest-topic browsing rail, search field and compact topic cards. It does not change contest data, RPCs, permissions, ranking, or shared business rules.

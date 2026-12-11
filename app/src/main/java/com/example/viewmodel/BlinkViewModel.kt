@@ -67,6 +67,8 @@ import com.blinkng.shared.BlinkEconomyDefaults
 import com.blinkng.shared.BlinkEconomyPolicy
 import com.blinkng.shared.BlinkRewardMilestone
 import com.blinkng.shared.BlinkOnboardingPolicy
+import com.blinkng.shared.MarketContactChannel
+import com.blinkng.shared.MarketContactPolicy
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.util.UUID
@@ -7553,7 +7555,10 @@ private suspend fun restoreSupabaseSession() {
         negotiable: Boolean,
         deliveryMethod: String,
         pickupLocation: String,
-        videoSource: String? = null
+        videoSource: String? = null,
+        contactOptions: List<String> = MarketContactPolicy.SELLER_DEFAULT,
+        sellerPhone: String = "",
+        sellerWhatsapp: String = ""
     ) {
         val state = _uiState.value
         val p = state.myProfile
@@ -7565,8 +7570,18 @@ private suspend fun restoreSupabaseSession() {
         val cleanTitle = title.trim()
         val cleanDescription = description.trim()
         val cleanSources = imageSources.map(String::trim).filter(String::isNotBlank).distinct().take(8)
+        val cleanContactOptions = contactOptions.distinct().filter {
+            it in setOf(MarketContactChannel.BLINK_CHAT, MarketContactChannel.WHATSAPP, MarketContactChannel.PHONE)
+        }.ifEmpty { MarketContactPolicy.SELLER_DEFAULT }
+        val cleanPhone = MarketContactPolicy.normalizePhoneForDial(sellerPhone)
+        val cleanWhatsapp = MarketContactPolicy.normalizeNigerianWhatsapp(sellerWhatsapp)
         if (cleanTitle.length < 3 || cleanDescription.length < 10 || price <= 0L || cleanSources.isEmpty()) {
             showToast("Add a title, price, description and at least one product photo.")
+            return
+        }
+        if ((MarketContactChannel.PHONE in cleanContactOptions && cleanPhone.isBlank()) ||
+            (MarketContactChannel.WHATSAPP in cleanContactOptions && cleanWhatsapp.isBlank())) {
+            showToast("Add a valid phone or WhatsApp number for each contact option you enabled.")
             return
         }
 
@@ -7608,10 +7623,10 @@ private suspend fun restoreSupabaseSession() {
                 sellerUsername = p.username,
                 sellerAvatar = p.avatarUrl,
                 sellerName = p.fullName.ifBlank { p.username },
-                // Never publish private profile or enrollment contact details.
-                // Buyers can contact the seller through the in-app DM.
-                sellerPhone = "",
-                sellerWhatsapp = "",
+                // Numbers are listing-public only when the seller explicitly enables
+                // the corresponding contact channel in the publishing form.
+                sellerPhone = cleanPhone.takeIf { MarketContactChannel.PHONE in cleanContactOptions }.orEmpty(),
+                sellerWhatsapp = cleanWhatsapp.takeIf { MarketContactChannel.WHATSAPP in cleanContactOptions }.orEmpty(),
                 sellerIsVerified = p.verificationBadge != VerificationBadge.NONE,
                 verificationBadge = p.verificationBadge,
                 university = p.university,
@@ -7625,7 +7640,8 @@ private suspend fun restoreSupabaseSession() {
                 deliveryMethod = deliveryMethod,
                 pickupLocation = pickupLocation.trim(),
                 videoUrl = videoUrl.orEmpty(),
-                mediaDigest = coverDigest
+                mediaDigest = coverDigest,
+                contactOptions = cleanContactOptions
             )
 
             if (supabaseService.createMarketItem(listing)) {

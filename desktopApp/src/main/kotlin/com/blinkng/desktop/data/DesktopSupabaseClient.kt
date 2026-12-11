@@ -3216,7 +3216,7 @@ class DesktopSupabaseClient(
         val order = com.blinkng.shared.MarketQueryPolicy.order(sort)
         val url = buildString {
             append("/rest/v1/market_items?status=eq.active&is_sold=eq.false&seller_id=not.is.null")
-            append("&select=id,title,price,currency,category,condition,description,image_url,image_urls,video_url,seller_id,seller_name,seller_username,seller_is_verified,university,location,is_featured,is_sold,created_at")
+            append("&select=id,title,price,currency,category,condition,description,image_url,image_urls,video_url,seller_id,seller_name,seller_username,seller_is_verified,seller_phone,seller_whatsapp,contact_options,university,location,is_featured,is_sold,created_at")
             if (savedOnly) append(",marketplace_wishlist!inner(user_id)")
             if (verifiedOnly) append("&seller_is_verified=eq.true")
             if (savedOnly) {
@@ -3257,6 +3257,48 @@ class DesktopSupabaseClient(
             else -> null
         } ?: throw IllegalStateException("Marketplace view was not recorded.")
     }
+
+    suspend fun recordMarketContact(
+        itemId: String,
+        channel: String,
+        expectedUserId: String? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
+        require(itemId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Choose a valid Market listing." }
+        require(channel in setOf("blink_chat", "whatsapp", "phone")) { "Choose a valid contact option." }
+        // Capture the session once: if the account changes while this best-effort task is
+        // queued, never attribute the tap to the new buyer. Use this token even if the UI
+        // signs out while the request is in flight.
+        val active = session ?: return@withContext false
+        if (expectedUserId != null && active.userId != expectedUserId) return@withContext false
+        val request = Request.Builder()
+            .url("$baseUrl/rest/v1/rpc/record_market_contact")
+            .header("apikey", anonKey)
+            .header("Authorization", "Bearer ${active.accessToken}")
+            .header("Accept", "application/json")
+            .post(JSONObject().put("p_item_id", itemId).put("p_channel", channel)
+                .toString().toRequestBody(jsonMedia))
+            .build()
+        execute(request).trim().trim('"').toBooleanStrictOrNull() ?: false
+    }
+
+    suspend fun fetchMarketContactSummary(itemId: String, days: Int = 30): List<DesktopMarketContactStat> =
+        withContext(Dispatchers.IO) {
+            require(itemId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Choose a valid Market listing." }
+            val rows = postArray(
+                "/rest/v1/rpc/market_contact_summary",
+                JSONObject().put("p_item_id", itemId).put("p_days", days.coerceIn(1, 365)),
+                "return=representation"
+            )
+            (0 until rows.length()).mapNotNull { index ->
+                rows.optJSONObject(index)?.let { row ->
+                    DesktopMarketContactStat(
+                        channel = row.optString("channel"),
+                        contacts = row.optLong("contacts").coerceAtLeast(0L),
+                        uniqueBuyers = row.optLong("unique_buyers").coerceAtLeast(0L)
+                    )
+                }
+            }
+        }
 
     suspend fun registerVerifiedMarketSeller(
         storeName: String,
@@ -3396,13 +3438,31 @@ class DesktopSupabaseClient(
             "$baseUrl/storage/v1/object/public/$bucket/$key"
         }
 
-    suspend fun createMarketplaceItem(title: String, description: String, price: Long, category: String, imageUrl: String, videoUrl: String? = null, mediaDigest: String): DesktopMarketItem = withContext(Dispatchers.IO) {
+    suspend fun createMarketplaceItem(
+        title: String,
+        description: String,
+        price: Long,
+        category: String,
+        imageUrl: String,
+        videoUrl: String? = null,
+        mediaDigest: String,
+        contactOptions: List<String> = com.blinkng.shared.MarketContactPolicy.SELLER_DEFAULT,
+        sellerPhone: String = "",
+        sellerWhatsapp: String = "",
+    ): DesktopMarketItem = withContext(Dispatchers.IO) {
         require(title.trim().isNotBlank()) { "Title is required." }
         require(price > 0) { "Price must be greater than zero." }
         require(description.trim().length >= 10) { "Describe the product accurately." }
         require(imageUrl.startsWith("https://")) { "A product photo is required." }
         require(canPublishMarketItems()) { "Renew your verification and register as a seller before posting." }
         val profile = fetchProfile()
+        val options = contactOptions.distinct().filter {
+            it in setOf("blink_chat", "whatsapp", "phone")
+        }.ifEmpty { com.blinkng.shared.MarketContactPolicy.SELLER_DEFAULT }
+        val cleanPhone = com.blinkng.shared.MarketContactPolicy.normalizePhoneForDial(sellerPhone)
+        val cleanWhatsapp = com.blinkng.shared.MarketContactPolicy.normalizeNigerianWhatsapp(sellerWhatsapp)
+        require("phone" !in options || cleanPhone.isNotBlank()) { "Enter a valid phone number for this listing." }
+        require("whatsapp" !in options || cleanWhatsapp.isNotBlank()) { "Enter a valid Nigerian WhatsApp number for this listing." }
         val body = JSONObject()
             .put("title", title.trim())
             .put("description", description.trim())
@@ -3416,6 +3476,9 @@ class DesktopSupabaseClient(
             .put("seller_name", profile.fullName)
             .put("seller_username", profile.username)
             .put("seller_is_verified", profile.isVerified)
+            .put("seller_phone", cleanPhone.takeIf { "phone" in options }.orEmpty())
+            .put("seller_whatsapp", cleanWhatsapp.takeIf { "whatsapp" in options }.orEmpty())
+            .put("contact_options", JSONArray(options))
             .put("university", profile.university ?: "Campus")
             .put("location", profile.university ?: "Campus")
         val created = postArray("/rest/v1/market_items", body, prefer = "return=representation")
@@ -3964,6 +4027,11 @@ class DesktopSupabaseClient(
         quantity = if (row.has("quantity") && !row.isNull("quantity")) row.optInt("quantity").coerceAtLeast(0) else null,
         viewCount = if (row.has("views_count") && !row.isNull("views_count")) row.optLong("views_count").coerceAtLeast(0L) else null,
         saveCount = if (row.has("saves_count") && !row.isNull("saves_count")) row.optLong("saves_count").coerceAtLeast(0L) else null,
+        sellerPhone = row.optString("seller_phone", ""),
+        sellerWhatsapp = row.optString("seller_whatsapp", ""),
+        contactOptions = row.optStringList("contact_options").filter {
+            it in setOf("blink_chat", "whatsapp", "phone")
+        }.ifEmpty { com.blinkng.shared.MarketContactChannel.DEFAULT },
     )
 
     private fun parseConnectListing(row: JSONObject) = DesktopConnectListing(
