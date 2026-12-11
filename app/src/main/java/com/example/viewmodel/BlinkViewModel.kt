@@ -6690,11 +6690,13 @@ private suspend fun restoreSupabaseSession() {
             is RealtimeEvent.MessageEvent -> handleIncomingRealtimeMessage(event.message, event.eventType)
             is RealtimeEvent.MessageReactionEvent -> {
                 if (event.messageId.isNotBlank()) {
-                    val partner = _uiState.value.conversations.firstOrNull {
+                    val conversation = _uiState.value.conversations.firstOrNull {
                         it.messages.any { message -> message.id == event.messageId }
-                    }?.partnerUsername
-                    if (!partner.isNullOrBlank()) {
-                        viewModelScope.launch { loadConversationHistory(partner, older = false) }
+                    }
+                    if (conversation != null && conversation.partnerUsername.isNotBlank()) {
+                        viewModelScope.launch {
+                            loadConversationHistory(conversation.id, conversation.partnerUsername, older = false)
+                        }
                     }
                 }
             }
