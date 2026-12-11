@@ -3591,7 +3591,7 @@ suspend fun uploadPostMedia(
                     }
 
                     val array = JSONArray(raw)
-                    buildList<MarketContactStat> {
+                    buildList<UserProfile> {
                         for (i in 0 until array.length()) {
                             parseUserProfile(array.getJSONObject(i)).let { profile ->
                                 if (profile.username.isNotBlank() &&
@@ -4198,7 +4198,7 @@ suspend fun uploadPostMedia(
                 ).use { response ->
                     if (!response.isSuccessful) return@use null
                     val array = JSONArray(response.body?.string().orEmpty().ifBlank { "[]" })
-                    buildList {
+                    buildList<MarketContactStat> {
                         for (i in 0 until array.length()) {
                             val row = array.optJSONObject(i) ?: continue
                             add(
