@@ -10,6 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -32,12 +35,12 @@ internal fun SearchMutedAutoplayPreview(
     modifier: Modifier = Modifier,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val player = remember(videoUrl) {
         ExoPlayer.Builder(context).build().apply {
             repeatMode = ExoPlayer.REPEAT_MODE_ONE
             volume = 0f
             setMediaItem(MediaItem.fromUri(videoUrl))
-            prepare()
         }
     }
 
@@ -46,12 +49,29 @@ internal fun SearchMutedAutoplayPreview(
     }
 
     LaunchedEffect(player, autoplay) {
-        player.playWhenReady = autoplay
-        if (autoplay) player.play() else player.pause()
+        if (autoplay) {
+            if (player.playbackState == androidx.media3.common.Player.STATE_IDLE) player.prepare()
+            player.playWhenReady = true
+            player.play()
+        } else {
+            player.playWhenReady = false
+            player.pause()
+        }
     }
 
-    DisposableEffect(player) {
-        onDispose { player.release() }
+    DisposableEffect(player, lifecycleOwner, autoplay) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> player.pause()
+                Lifecycle.Event.ON_START -> if (autoplay) player.play()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            player.release()
+        }
     }
 
     Box(
