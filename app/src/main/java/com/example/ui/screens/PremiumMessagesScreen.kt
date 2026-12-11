@@ -263,6 +263,11 @@ private val chatPhotoReviewListSaver: Saver<List<ChatPhotoReviewItem>, Any> = li
     } }
 )
 
+private val chatPhotoReviewStateSaver: Saver<androidx.compose.runtime.MutableState<List<ChatPhotoReviewItem>>, Any> = Saver(
+    save = { state -> chatPhotoReviewListSaver.save(state.value) },
+    restore = { saved -> mutableStateOf(chatPhotoReviewListSaver.restore(saved) ?: emptyList()) }
+)
+
 private enum class MessageCallKind { AUDIO, VIDEO }
 private typealias MessageInboxTab = com.blinkng.shared.BlinkMessageInbox
 
@@ -1812,7 +1817,7 @@ private fun PremiumChatDetail(
     var selectedPhotoQuality by rememberSaveable(conversation.id) {
         mutableStateOf(BlinkChatImageQuality.STANDARD)
     }
-    var pendingPhotoReview by rememberSaveable(conversation.id, stateSaver = chatPhotoReviewListSaver) {
+    var pendingPhotoReview by rememberSaveable(conversation.id, saver = chatPhotoReviewStateSaver) {
         mutableStateOf<List<ChatPhotoReviewItem>>(emptyList())
     }
     var photoEditBusy by remember(conversation.id) { mutableStateOf(false) }
