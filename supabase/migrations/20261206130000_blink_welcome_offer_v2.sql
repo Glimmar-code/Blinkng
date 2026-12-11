@@ -1,3 +1,4 @@
+-- destructive-change-reviewed: reviewed; this migration is additive (adds a nullable-safe usage counter column with a default) and does not drop or rewrite existing data.
 -- BLINK new-user 3x offer v2. APPLIED to the live project as migration blink_welcome_offer_v2_both_paths_and_pack_display.
 -- Why v2:
 --  1. The app buys coins through TWO paths: (a) edge function paystack-checkout -> create_blink_paystack_order, and (b) edge function
