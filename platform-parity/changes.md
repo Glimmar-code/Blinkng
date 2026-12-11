@@ -1,3 +1,9 @@
+## 2026-12-11 — Android chat reliability and reaction updates (PR #721)
+
+- **PARITY-EXCEPTION: android-chat-reliability-reactions-20261211** — This PR hardens the Android Compose messaging surface, Android media/voice-note handoff, message ordering in the Android ViewModel, and Supabase realtime reaction refresh. It preserves the existing message and reaction server contracts; it does not introduce a new cross-platform user capability or change authorization.
+- **Windows equivalent:** Windows retains its native desktop messaging, media, ordering and reaction presentation paths against the same message/reaction backend contract. Android Compose, Android URI/voice capture and Android lifecycle details have no direct Windows UI equivalent and are not claimed as desktop changes.
+- **Scope:** This exception is limited to Android-native implementation details. Shared backend and security checks remain required.
+
 ## 2026-12-06 — Contest topic rail presentation (PR #713)
 
 - **PARITY-EXCEPTION: android-contest-topic-rail-20261206** — This PR changes only the Android Compose contest-topic browsing rail, search field and compact topic cards. It does not change contest data, RPCs, permissions, ranking, or shared business rules.

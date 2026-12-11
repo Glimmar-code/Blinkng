@@ -5330,7 +5330,7 @@ private suspend fun restoreSupabaseSession() {
                         )
                     }
                     val messages = merged.values
-                        .sortedWith(compareBy<ChatMessage> { it.rawTimestamp.ifBlank { "9999" } }.thenBy { it.id })
+                        .sortedWith(chatMessageComparator)
                         .toMutableList()
                     val newest = messages.lastOrNull()
                     conversations[index] = old.copy(
@@ -6292,7 +6292,7 @@ private suspend fun restoreSupabaseSession() {
                         } else {
                             val messages = (conversation.messages + message)
                                 .distinctBy { it.id }
-                                .sortedBy { it.rawTimestamp.ifBlank { it.timestamp } }
+                                .sortedWith(chatMessageComparator)
                                 .toMutableList()
                             conversation.copy(messages = messages)
                         }
@@ -6688,6 +6688,18 @@ private suspend fun restoreSupabaseSession() {
     private fun handleRealtimeEvent(event: RealtimeEvent) {
         when (event) {
             is RealtimeEvent.MessageEvent -> handleIncomingRealtimeMessage(event.message, event.eventType)
+            is RealtimeEvent.MessageReactionEvent -> {
+                if (event.messageId.isNotBlank()) {
+                    val conversation = _uiState.value.conversations.firstOrNull {
+                        it.messages.any { message -> message.id == event.messageId }
+                    }
+                    if (conversation != null && conversation.partnerUsername.isNotBlank()) {
+                        viewModelScope.launch {
+                            loadConversationHistory(conversation.id, conversation.partnerUsername, older = false)
+                        }
+                    }
+                }
+            }
             is RealtimeEvent.ConversationPresenceEvent -> {
                 val myId = _uiState.value.myProfile.id
                 if (event.userId.isNotBlank() && event.userId != myId && event.conversationId.isNotBlank()) {
@@ -7149,7 +7161,7 @@ private suspend fun restoreSupabaseSession() {
                     unreadCount = if (active) 0 else old.unreadCount + 1,
                     lastOutgoingStatus = null,
                     lastReceiptMessageId = enriched.id,
-                    messages = messages.distinctBy { it.id }.sortedBy { it.rawTimestamp.ifBlank { it.timestamp } }.toMutableList()
+                    messages = messages.distinctBy { it.id }.sortedWith(chatMessageComparator).toMutableList()
                 )
             } else {
                 conversations.add(
@@ -7270,7 +7282,7 @@ private suspend fun restoreSupabaseSession() {
             lastOutgoingStatus = if (normalized.isFromMe) normalized.status else null,
             lastReceiptMessageId = normalized.id,
             messages = messages.distinctBy { it.id.ifBlank { "${it.rawTimestamp}:${it.text}" } }
-                .sortedBy { it.rawTimestamp.ifBlank { "9999" } }
+                .sortedWith(chatMessageComparator)
                 .toMutableList()
         )
 
@@ -7283,7 +7295,7 @@ private suspend fun restoreSupabaseSession() {
             val duplicate = conversations[duplicateIndex]
             val mergedMessages = (duplicate.messages + primary.messages)
                 .distinctBy { it.id.ifBlank { "${it.rawTimestamp}:${it.text}" } }
-                .sortedBy { it.rawTimestamp.ifBlank { "9999" } }
+                .sortedWith(chatMessageComparator)
                 .toMutableList()
             conversations[index] = primary.copy(messages = mergedMessages)
             conversations.removeAt(duplicateIndex)
