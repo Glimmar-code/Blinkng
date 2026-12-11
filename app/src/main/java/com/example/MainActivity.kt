@@ -130,6 +130,11 @@ class MainActivity : ComponentActivity() {
 
     private fun startBugShakeListener() {
         if (shakeSensorListener != null) return
+        val shakeEnabled = getSharedPreferences(
+            com.example.ui.components.BlinkBugPrefs.FILE,
+            MODE_PRIVATE
+        ).getBoolean(com.example.ui.components.BlinkBugPrefs.SHAKE_ENABLED, true)
+        if (!shakeEnabled) return
         val manager = getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager ?: return
         val sensor = manager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
         val listener = object : android.hardware.SensorEventListener {
