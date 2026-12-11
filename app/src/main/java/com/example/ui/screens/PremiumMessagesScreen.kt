@@ -471,6 +471,7 @@ fun PremiumMessagesScreen(
                                 onSendVideo = onSendVideo,
                                 onSendVideoAlbum = onSendVideoAlbum,
                                 onSendAttachment = onSendAttachment,
+                                onSendVoiceNote = onSendVoiceNote,
                                 onSendPhotoAlbum = onSendPhotoAlbum,
                                 onSendViewOncePicture = onSendViewOncePicture,
                                 onPresenceChange = onPresenceChange,
@@ -613,6 +614,7 @@ private fun PremiumMessagesMasterDetail(
     onSendVideo: (String, Uri) -> Unit,
     onSendVideoAlbum: (String, List<Uri>) -> Unit,
     onSendAttachment: (String, Uri, String) -> Unit,
+    onSendVoiceNote: (String, Uri, Long) -> Unit,
     onSendPhotoAlbum: (String, List<Pair<Uri, String>>, BlinkChatImageQuality) -> Unit,
     onSendViewOncePicture: (String, Uri, String, BlinkChatImageQuality) -> Unit,
     onPresenceChange: (String, String) -> Unit,
@@ -695,6 +697,9 @@ private fun PremiumMessagesMasterDetail(
                 onSendVideoAlbum = { onSendVideoAlbum(displayedConversation.partnerUsername, it) },
                 onSendAttachment = { uri, kind ->
                     onSendAttachment(displayedConversation.partnerUsername, uri, kind)
+                },
+                onSendVoiceNote = { uri, durationMs ->
+                    onSendVoiceNote(displayedConversation.partnerUsername, uri, durationMs)
                 },
                 onSendPhotoAlbum = { uris, quality ->
                     onSendPhotoAlbum(displayedConversation.partnerUsername, uris, quality)
@@ -1636,6 +1641,7 @@ private fun PremiumChatDetail(
     onSendVideo: (Uri) -> Unit,
     onSendVideoAlbum: (List<Uri>) -> Unit,
     onSendAttachment: (Uri, String) -> Unit,
+    onSendVoiceNote: (String, Uri, Long) -> Unit,
     onSendPhotoAlbum: (List<Pair<Uri, String>>, BlinkChatImageQuality) -> Unit,
     onSendViewOncePicture: (Uri) -> Unit,
     onPresenceChange: (String) -> Unit,
@@ -1806,7 +1812,7 @@ private fun PremiumChatDetail(
     var selectedPhotoQuality by rememberSaveable(conversation.id) {
         mutableStateOf(BlinkChatImageQuality.STANDARD)
     }
-    var pendingPhotoReview by rememberSaveable(conversation.id, saver = chatPhotoReviewListSaver) {
+    var pendingPhotoReview by rememberSaveable(conversation.id, stateSaver = chatPhotoReviewListSaver) {
         mutableStateOf<List<ChatPhotoReviewItem>>(emptyList())
     }
     var photoEditBusy by remember(conversation.id) { mutableStateOf(false) }
@@ -2446,8 +2452,8 @@ private fun PremiumChatDetail(
                             if (!message.imageAlbumId.isNullOrBlank() &&
                                 videoAlbumGroups[message.imageAlbumId].orEmpty().isNotEmpty()) {
                                 BlinkChatVideoAlbumBubble(videoAlbumGroups[message.imageAlbumId].orEmpty(), palette,
-                                    onRetry = { onRetryMessage?.invoke(conversation.partnerUsername, it) },
-                                    onCancelAttachment = { onCancelAttachment?.invoke(conversation.partnerUsername, it) })
+                                    onRetry = { onRetry(it) },
+                                    onCancelAttachment = { onCancelAttachment(it) })
                             } else if (!message.imageAlbumId.isNullOrBlank() &&
                                 albumGroups[message.imageAlbumId].orEmpty().isNotEmpty()) {
                                 BlinkChatPhotoAlbumBubble(
