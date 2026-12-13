@@ -263,9 +263,16 @@ private val chatPhotoReviewListSaver: Saver<List<ChatPhotoReviewItem>, Any> = li
     } }
 )
 
-private val chatPhotoReviewStateSaver: Saver<androidx.compose.runtime.MutableState<List<ChatPhotoReviewItem>>, Any> = Saver(
-    save = { state -> chatPhotoReviewListSaver.save(state.value) },
-    restore = { saved -> mutableStateOf(chatPhotoReviewListSaver.restore(saved) ?: emptyList()) }
+private val chatPhotoReviewStateSaver: Saver<androidx.compose.runtime.MutableState<List<ChatPhotoReviewItem>>, Any> = listSaver(
+    save = { state -> state.value.flatMap { listOf(it.id, it.uri.toString(), it.caption) } },
+    restore = { values ->
+        mutableStateOf(values.chunked(3).mapNotNull { row ->
+            val strings = row.map { it.toString() }
+            if (strings.size < 3) null else ChatPhotoReviewItem(
+                id = strings[0], uri = Uri.parse(strings[1]), caption = strings[2]
+            )
+        })
+    }
 )
 
 private enum class MessageCallKind { AUDIO, VIDEO }
@@ -703,7 +710,7 @@ private fun PremiumMessagesMasterDetail(
                 onSendAttachment = { uri, kind ->
                     onSendAttachment(displayedConversation.partnerUsername, uri, kind)
                 },
-                onSendVoiceNote = { uri, durationMs ->
+                onSendVoiceNote = { _, uri, durationMs ->
                     onSendVoiceNote(displayedConversation.partnerUsername, uri, durationMs)
                 },
                 onSendPhotoAlbum = { uris, quality ->
