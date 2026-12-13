@@ -1,8 +1,8 @@
-## 2026-12-06 — Android chat hydration and voice-recorder hardening (PR #705)
+## 2026-12-11 — Android media lifecycle and shake-sensor overhead (PR #722)
 
-- **PARITY-EXCEPTION: android-chat-hydration-and-voice-recorder-20261206** — This PR is limited to Android lifecycle/platform behavior: a bounded Compose empty-inbox hydration timeout and Android `MediaRecorder` construction, minimum-duration handling and cache-file cleanup. No shared message contract, server RPC, storage bucket or permission semantics change.
-- **PARITY-EXCEPTION: android-chat-messaging-fixes-20261208** — The applied chat fixes are Android-native Compose interaction, media-picker, photo-review, voice-recording and message-list behavior. They preserve the existing message, attachment and backend contracts; Windows keeps its native desktop messaging implementation and equivalent user actions without requiring Android-specific UI or media APIs.
-- **Windows equivalent:** Windows retains its existing desktop inbox loading behavior and native audio-input/voice-message path; Android `MediaRecorder`, cache files and Compose hydration timing have no direct desktop implementation. This PR does not claim a Windows voice-recorder rewrite.
+- **PARITY-EXCEPTION: android-media-lifecycle-shake-sensor-20261211** — This PR avoids registering Android's accelerometer when shake-to-report is disabled and manages Android ExoPlayer/voice-player lifecycle while the app backgrounds. These are platform resource-lifecycle optimizations; they do not alter shared media, notification, reporting or playback contracts.
+- **Windows equivalent:** Windows continues to use its native app lifecycle and desktop media-player/resource management. The Android accelerometer listener and Android lifecycle observer have no direct Windows implementation in this change.
+- **Scope:** This exception covers Android-only lifecycle/resource handling, not shared media behavior.
 
 ## 2026-12-06 — Contest topic rail presentation (PR #713)
 
@@ -1982,3 +1982,9 @@ The Android composer accepts an optional trending-tag loader so native and Robol
 - **Backend and parity boundary:** No Supabase schema, RLS, Edge Function, Realtime, Storage bucket, push sender, or backend adapter was changed or verified. The Supabase implementation must provide the shared repository contract—including image storage—and be tested against an isolated/free staging environment before production promotion. Windows admin authoring and live content are not enabled until that same adapter exists.
 - **Verification:** Added shared tests for audience-wide confirmation, campaign/promo rule validation and deep-link fallbacks. Local Android compilation is unavailable because this checkout has no Android SDK. The desktop Gradle run timed out before producing test results; the offline attempt could not resolve the repository's Gradle plugin. CI results and backend integration remain pending.
 - **Release hold:** Do not merge to `main` or publish the Android APK until Android/Windows CI and the required server-authoritative backend behavior pass on the same candidate commit. Do not incur paid Supabase staging costs without owner approval.
+
+## 2026-12-06 — Android chat hydration and voice-recorder hardening (PR #705)
+
+- **PARITY-EXCEPTION: android-chat-hydration-and-voice-recorder-20261206** — This PR is limited to Android lifecycle/platform behavior: a bounded Compose empty-inbox hydration timeout and Android `MediaRecorder` construction, minimum-duration handling and cache-file cleanup. No shared message contract, server RPC, storage bucket or permission semantics change.
+- **PARITY-EXCEPTION: android-chat-messaging-fixes-20261208** — The applied chat fixes are Android-native Compose interaction, media-picker, photo-review, voice-recording and message-list behavior. They preserve the existing message, attachment and backend contracts; Windows keeps its native desktop messaging implementation and equivalent user actions without requiring Android-specific UI or media APIs.
+- **Windows equivalent:** Windows retains its existing desktop inbox loading behavior and native audio-input/voice-message path; Android `MediaRecorder`, cache files and Compose hydration timing have no direct desktop implementation. This PR does not claim a Windows voice-recorder rewrite.
