@@ -1,8 +1,8 @@
-## 2026-12-11 — Android chat reliability and reaction updates (PR #721)
+## 2026-12-11 — Android media lifecycle and shake-sensor overhead (PR #722)
 
-- **PARITY-EXCEPTION: android-chat-reliability-reactions-20261211** — This PR hardens the Android Compose messaging surface, Android media/voice-note handoff, message ordering in the Android ViewModel, and Supabase realtime reaction refresh. It preserves the existing message and reaction server contracts; it does not introduce a new cross-platform user capability or change authorization.
-- **Windows equivalent:** Windows retains its native desktop messaging, media, ordering and reaction presentation paths against the same message/reaction backend contract. Android Compose, Android URI/voice capture and Android lifecycle details have no direct Windows UI equivalent and are not claimed as desktop changes.
-- **Scope:** This exception is limited to Android-native implementation details. Shared backend and security checks remain required.
+- **PARITY-EXCEPTION: android-media-lifecycle-shake-sensor-20261211** — This PR avoids registering Android's accelerometer when shake-to-report is disabled and manages Android ExoPlayer/voice-player lifecycle while the app backgrounds. These are platform resource-lifecycle optimizations; they do not alter shared media, notification, reporting or playback contracts.
+- **Windows equivalent:** Windows continues to use its native app lifecycle and desktop media-player/resource management. The Android accelerometer listener and Android lifecycle observer have no direct Windows implementation in this change.
+- **Scope:** This exception covers Android-only lifecycle/resource handling, not shared media behavior.
 
 ## 2026-12-06 — Contest topic rail presentation (PR #713)
 
@@ -1982,3 +1982,9 @@ The Android composer accepts an optional trending-tag loader so native and Robol
 - **Backend and parity boundary:** No Supabase schema, RLS, Edge Function, Realtime, Storage bucket, push sender, or backend adapter was changed or verified. The Supabase implementation must provide the shared repository contract—including image storage—and be tested against an isolated/free staging environment before production promotion. Windows admin authoring and live content are not enabled until that same adapter exists.
 - **Verification:** Added shared tests for audience-wide confirmation, campaign/promo rule validation and deep-link fallbacks. Local Android compilation is unavailable because this checkout has no Android SDK. The desktop Gradle run timed out before producing test results; the offline attempt could not resolve the repository's Gradle plugin. CI results and backend integration remain pending.
 - **Release hold:** Do not merge to `main` or publish the Android APK until Android/Windows CI and the required server-authoritative backend behavior pass on the same candidate commit. Do not incur paid Supabase staging costs without owner approval.
+
+## 2026-12-11 — Android chat reliability and reaction updates (PR #721)
+
+- **PARITY-EXCEPTION: android-chat-reliability-reactions-20261211** — This PR hardens the Android Compose messaging surface, Android media/voice-note handoff, message ordering in the Android ViewModel, and Supabase realtime reaction refresh. It preserves the existing message and reaction server contracts; it does not introduce a new cross-platform user capability or change authorization.
+- **Windows equivalent:** Windows retains its native desktop messaging, media, ordering and reaction presentation paths against the same message/reaction backend contract. Android Compose, Android URI/voice capture and Android lifecycle details have no direct Windows UI equivalent and are not claimed as desktop changes.
+- **Scope:** This exception is limited to Android-native implementation details. Shared backend and security checks remain required.
