@@ -1,3 +1,9 @@
+## 2026-12-11 — Android media lifecycle and shake-sensor overhead (PR #722)
+
+- **PARITY-EXCEPTION: android-media-lifecycle-shake-sensor-20261211** — This PR avoids registering Android's accelerometer when shake-to-report is disabled and manages Android ExoPlayer/voice-player lifecycle while the app backgrounds. These are platform resource-lifecycle optimizations; they do not alter shared media, notification, reporting or playback contracts.
+- **Windows equivalent:** Windows continues to use its native app lifecycle and desktop media-player/resource management. The Android accelerometer listener and Android lifecycle observer have no direct Windows implementation in this change.
+- **Scope:** This exception covers Android-only lifecycle/resource handling, not shared media behavior.
+
 ## 2026-12-06 — Contest topic rail presentation (PR #713)
 
 - **PARITY-EXCEPTION: android-contest-topic-rail-20261206** — This PR changes only the Android Compose contest-topic browsing rail, search field and compact topic cards. It does not change contest data, RPCs, permissions, ranking, or shared business rules.
@@ -1977,6 +1983,7 @@ The Android composer accepts an optional trending-tag loader so native and Robol
 - **Verification:** Added shared tests for audience-wide confirmation, campaign/promo rule validation and deep-link fallbacks. Local Android compilation is unavailable because this checkout has no Android SDK. The desktop Gradle run timed out before producing test results; the offline attempt could not resolve the repository's Gradle plugin. CI results and backend integration remain pending.
 - **Release hold:** Do not merge to `main` or publish the Android APK until Android/Windows CI and the required server-authoritative backend behavior pass on the same candidate commit. Do not incur paid Supabase staging costs without owner approval.
 
+## 2026-12-13 — Android spin and welcome offer presentation (PR #720)
 
 ### PARITY-EXCEPTION: android-blink-spin-entry-and-welcome-offer-20261213
 
