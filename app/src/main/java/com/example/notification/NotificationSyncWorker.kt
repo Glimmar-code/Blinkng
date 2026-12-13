@@ -75,72 +75,106 @@ class NotificationSyncWorker(appContext: Context, params: WorkerParameters) : Co
         if (!NotificationPreferenceStore.isAllowed(applicationContext, BlinkNotificationType.MESSAGE)) return
 
         val endpoint = "${SupabaseConfig.url.trimEnd('/')}/rest/v1/rpc/get_my_unread_message_notifications"
-        val body = JSONObject().put("p_limit", 200).toString().toRequestBody(jsonType)
-        val request = Request.Builder()
-            .url(endpoint)
-            .addHeader("apikey", SupabaseConfig.anonKey)
-            .addHeader("Authorization", "Bearer $token")
-            .addHeader("Content-Type", "application/json")
-            .post(body)
-            .build()
+        val syncPrefs = applicationContext.getSharedPreferences(
+            "blink_notification_sync",
+            Context.MODE_PRIVATE
+        )
+        val initializedKey = "message_recovery_initialized_$uid"
+        val isFirstRecovery = !syncPrefs.safeBoolean(initializedKey, false)
+        val newestByConversation = linkedMapOf<String, JSONObject>()
+        var afterCreatedAt: String? = null
+        var afterMessageId: String? = null
+        var pagesFetched = 0
+        val pageSize = 200
+        val maxPages = 1000
 
-        client.newCall(request).execute().use { response ->
-            if (response.code == 401) throw UnauthorizedException()
-            if (!response.isSuccessful) error("Unread message recovery failed (${response.code})")
-
-            val rows = JSONArray(response.body?.string().orEmpty().ifBlank { "[]" })
-            val syncPrefs = applicationContext.getSharedPreferences(
-                "blink_notification_sync",
-                Context.MODE_PRIVATE
-            )
-            val initializedKey = "message_recovery_initialized_$uid"
-
-            // On a fresh install/cleared app data, the local delivery ledger is empty while
-            // Supabase can still contain months of unread history. Baseline those rows instead
-            // of replaying stale heads-up alerts after sign-in. They remain unread in chat.
-            if (!syncPrefs.safeBoolean(initializedKey, false)) {
-                for (index in 0 until rows.length()) {
-                    val messageId = rows.optJSONObject(index)?.optString("message_id").orEmpty()
-                    if (messageId.isNotBlank()) {
-                        MessageNotificationLedger.claim(applicationContext, messageId)
-                    }
-                }
-                syncPrefs.edit().putBoolean(initializedKey, true).apply()
-                return
+        while (true) {
+            // Do not silently truncate an unread backlog. If a full scan cannot finish,
+            // throw so WorkManager retries without advancing the initialization state.
+            if (pagesFetched >= maxPages) {
+                error("Unread message recovery exceeded $maxPages pages")
             }
 
-            // Avoid a wall of alerts after a long offline period: show the newest unread
-            // message per conversation. The unread count/history remains visible in the app.
-            val newestByConversation = linkedMapOf<String, JSONObject>()
+            val body = JSONObject()
+                .put("p_after_created_at", afterCreatedAt ?: JSONObject.NULL)
+                .put("p_after_message_id", afterMessageId ?: JSONObject.NULL)
+                .put("p_limit", pageSize)
+                .toString()
+                .toRequestBody(jsonType)
+            val request = Request.Builder()
+                .url(endpoint)
+                .addHeader("apikey", SupabaseConfig.anonKey)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Content-Type", "application/json")
+                .post(body)
+                .build()
+
+            val rows = client.newCall(request).execute().use { response ->
+                if (response.code == 401) throw UnauthorizedException()
+                if (!response.isSuccessful) error("Unread message recovery failed (${response.code})")
+                JSONArray(response.body?.string().orEmpty().ifBlank { "[]" })
+            }
+            pagesFetched++
+
             for (index in 0 until rows.length()) {
                 val row = rows.optJSONObject(index) ?: continue
                 val messageId = row.optString("message_id")
                 val conversationId = row.optString("conversation_id").ifBlank { messageId }
                 if (messageId.isBlank() || conversationId.isBlank()) continue
-                newestByConversation[conversationId] = row
+
+                if (isFirstRecovery) {
+                    // A fresh install baselines every historical unread message, across all
+                    // pages, instead of presenting a burst of stale heads-up notifications.
+                    MessageNotificationLedger.claim(applicationContext, messageId)
+                } else {
+                    // Pages are ordered oldest-first; overwriting retains the newest unread
+                    // message for each conversation after the complete scan succeeds.
+                    newestByConversation[conversationId] = row
+                }
             }
 
-            newestByConversation.values.forEach { row ->
-                val senderUsername = row.optString("sender_username")
-                if (senderUsername.isBlank()) return@forEach
-                val conversationId = row.optString("conversation_id")
-                if (conversationId.isNotBlank() &&
-                    ConversationNotificationMuteStore.isMuted(applicationContext, conversationId)) {
-                    return@forEach
-                }
-                InstantChatNotification.show(
-                    context = applicationContext,
-                    senderUsername = senderUsername,
-                    senderName = row.optString("sender_name").ifBlank { senderUsername },
-                    messageText = row.optString("content").ifBlank { "New message" },
-                    senderAvatar = row.optString("sender_avatar"),
-                    conversationId = row.optString("conversation_id"),
-                    messageId = row.optString("message_id")
-                )
+            if (rows.length() < pageSize) break
+
+            val last = rows.optJSONObject(rows.length() - 1)
+                ?: error("Unread message recovery returned an invalid page cursor")
+            val nextCreatedAt = last.optString("created_at").takeIf { it.isNotBlank() && it != "null" }
+                ?: error("Unread message recovery page is missing created_at")
+            val nextMessageId = last.optString("message_id").takeIf { it.isNotBlank() && it != "null" }
+                ?: error("Unread message recovery page is missing message_id")
+            if (nextCreatedAt == afterCreatedAt && nextMessageId == afterMessageId) {
+                error("Unread message recovery cursor did not advance")
             }
+            afterCreatedAt = nextCreatedAt
+            afterMessageId = nextMessageId
+        }
+
+        if (isFirstRecovery) {
+            // Only mark initialized after every page has been read successfully.
+            syncPrefs.edit().putBoolean(initializedKey, true).apply()
+            return
+        }
+
+        // Avoid a wall of alerts after a long offline period: show the newest unread
+        // message per conversation. Unread counts/history remain visible in the app.
+        newestByConversation.values.forEach { row ->
+            val senderUsername = row.optString("sender_username")
+            if (senderUsername.isBlank()) return@forEach
+            val conversationId = row.optString("conversation_id")
+            if (conversationId.isNotBlank() &&
+                ConversationNotificationMuteStore.isMuted(applicationContext, conversationId)) {
+                return@forEach
+            }
+            InstantChatNotification.show(
+                context = applicationContext,
+                senderUsername = senderUsername,
+                senderName = row.optString("sender_name").ifBlank { senderUsername },
+                messageText = row.optString("content").ifBlank { "New message" },
+                senderAvatar = row.optString("sender_avatar"),
+                conversationId = conversationId,
+                messageId = row.optString("message_id")
+            )
         }
     }
-
 
     private fun recoverSocialNotifications(token: String, uid: String) {
         val prefs = applicationContext.getSharedPreferences("blink_notification_sync", Context.MODE_PRIVATE)
