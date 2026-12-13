@@ -1,3 +1,9 @@
+## 2026-12-11 — Android media lifecycle and shake-sensor overhead (PR #722)
+
+- **PARITY-EXCEPTION: android-media-lifecycle-shake-sensor-20261211** — This PR avoids registering Android's accelerometer when shake-to-report is disabled and manages Android ExoPlayer/voice-player lifecycle while the app backgrounds. These are platform resource-lifecycle optimizations; they do not alter shared media, notification, reporting or playback contracts.
+- **Windows equivalent:** Windows continues to use its native app lifecycle and desktop media-player/resource management. The Android accelerometer listener and Android lifecycle observer have no direct Windows implementation in this change.
+- **Scope:** This exception covers Android-only lifecycle/resource handling, not shared media behavior.
+
 ## 2026-12-06 — Contest topic rail presentation (PR #713)
 
 - **PARITY-EXCEPTION: android-contest-topic-rail-20261206** — This PR changes only the Android Compose contest-topic browsing rail, search field and compact topic cards. It does not change contest data, RPCs, permissions, ranking, or shared business rules.
