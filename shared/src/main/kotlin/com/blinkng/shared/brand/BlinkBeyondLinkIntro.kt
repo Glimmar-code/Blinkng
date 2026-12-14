@@ -136,7 +136,8 @@ fun BlinkBeyondLinkIntro(
             val k = linkHeight / 171f
             val inkTop = (54f - LINK_STROKE_UNITS / 2f) * k
             val inkBottom = (169.5f + LINK_STROKE_UNITS / 2f) * k
-            val bHeight = inkBottom - inkTop
+            // The approved BLINK B is intentionally taller than LINK; keep the source artwork's ascender hierarchy.
+            val bHeight = (inkBottom - inkTop) * 1.45f
             val bWidth = bHeight * 555f / 785f
             val linkWidth = (242f + LINK_STROKE_UNITS) * k
             val dotsWidth = dots.size.width.toFloat()
