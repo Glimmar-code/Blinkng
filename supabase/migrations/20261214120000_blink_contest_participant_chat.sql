@@ -142,7 +142,6 @@ begin
   if v_contest_status<>'published' or now()>=v_closes then
     raise exception 'CONTEST_THREAD_READ_ONLY' using errcode='22023';
   end if;
-  if v_uid=v_owner then raise exception 'THREAD_OWNER_CANNOT_MESSAGE_SELF' using errcode='22023'; end if;
   if exists(select 1 from public.blocks b where
     (b.blocker_id=v_uid and b.blocked_id=v_owner) or
     (b.blocker_id=v_owner and b.blocked_id=v_uid)) then
