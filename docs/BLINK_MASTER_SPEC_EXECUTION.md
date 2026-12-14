@@ -11,7 +11,7 @@
 - Preserve the owner's full BLINK master brief and decisions; do not silently remove or simplify requirements.
 - Work in short-lived feature branches and PRs. Keep `main` protected; never push feature work directly to production.
 - Reuse existing wallet, coin ledger, boosts, Drops, private admin-role system, contest RPCs, streaks, missions, XP, onboarding, creator insights, referral and tracking systems. Extend rather than duplicate.
-- No generic pasted admin SQL. No duplicate `profiles.is_admin`. Admin access must use the existing private role mechanism after the owner supplies their exact username or UUID.
+- No generic pasted admin SQL. No duplicate `profiles.is_admin`. Admin access uses the existing private role mechanism; verify the owner identity against Supabase Auth and the private role table before making any grant.
 - Review RLS policies before any RLS change. Never enable RLS without a deliberate policy or an explicit service/RPC-only access design.
 - Risky Supabase changes must be tested away from production. The historic `Testlab` branch is not present on current remote; the existing feature-completion tracker says it was retired. Do not recreate or force-reset stale staging branches. No paid staging resource may be created without owner approval.
 - Preserve all existing unmerged PR work. Do not close or overwrite PRs #721, #724, #725, or any other open PR without diff reconciliation.
@@ -105,7 +105,7 @@ Connected project identified as **Blink** (`jhwgifrlxwspoedxjaly`), currently `A
 
 ## Owner inputs still required
 
-- Exact BLINK admin username or UUID (the original brief contains a placeholder). Do not grant admin access until supplied and verified.
+- **Resolved 2026-12-14:** owner identity was matched to one Supabase Auth user and the existing `private.admin_roles` row already grants the `owner` role with wildcard permissions and admin-management capability. No grant/update was needed. The exact email and UUID are deliberately not copied into this public repository.
 - Final age/target-audience decision, including whether under-18 users are allowed. This affects Play declarations and chance-based purchase restrictions.
 - Phone OTP provider/configuration decision if verified phone is required for the signup offer.
 - Final Google Play Billing product IDs and Play Console configuration when available. Do not guess SKU IDs or enable a non-compliant fallback.
@@ -159,7 +159,7 @@ This section supersedes any earlier scope or stage-order wording above where the
 After each stage, report a table with **Pass / Fixed / Needs me / Blocked**, then list exact files/code changed, tests actually run and their commit SHA, exact owner-operated Supabase click paths/actions (if any), top remaining risks, and a go/no-go decision for the next stage. Do not advance past a hard dependency or claim unfinished work is done.
 
 ### Current owner inputs
-- **Stage 1 blocker:** exact BLINK username or UUID to receive admin access through the existing private role system.
+- **Stage 1 admin identity:** resolved; existing owner role verified. Remaining Stage 1 work is acceptance testing and the missing contest participant/admin experience, not an admin grant.
 - **Google Play / chance-feature blocker for later stages:** whether under-18 users are allowed. Ask before implementing age-dependent restrictions or chance-based purchases.
 - **Billing blocker for later stages:** actual Play Console product IDs and configured purchase-verification environment; never invent SKU identifiers or secrets.
 - **Offer blocker for later stages:** verified phone OTP provider/configuration and server-verifiable device-risk approach.
@@ -170,3 +170,13 @@ After each stage, report a table with **Pass / Fixed / Needs me / Blocked**, the
 - Play App Signing SHA-256 only after retrieving it from the actual Play Console/App Signing evidence; do not derive or guess it.
 - Release AAB only after exact-SHA build, signing, device and Play-readiness checks succeed.
 - Reviewer demo account and instructions only after a safe account is created/approved; never expose credentials in source control or public PRs.
+
+
+## Owner identity verification — 2026-12-14
+
+- The owner supplied the BLINK support email in chat.
+- Read-only lookup in the connected Blink Supabase project's `auth.users` matched exactly one account.
+- Read-only lookup in `private.admin_roles` confirmed that same user already has `role='owner'`, no expiry, wildcard permissions, and `can_manage_admins=true`.
+- No role grant, profile flag, schema change, migration, or production write was performed.
+- The account's email and UUID are intentionally omitted from this public repository's documentation.
+- Stage 1 admin-identity gate is therefore resolved. Continue with the Android admin search/selection UX, contest participant and voter experience, and exact-SHA acceptance tests.
