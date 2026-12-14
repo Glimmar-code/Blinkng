@@ -113,7 +113,12 @@ begin
     'pin',(select jsonb_build_object('message_id',pin.message_id,'pinned_at',pin.pinned_at)
       from public.blink_contest_thread_pins pin
       join public.blink_contest_messages m on m.entry_id=pin.entry_id and m.id=pin.message_id
-      where pin.entry_id=p_entry_id and m.moderation_status='visible')
+      where pin.entry_id=p_entry_id and m.moderation_status='visible'
+        and not exists (
+          select 1 from public.blocks b
+          where (b.blocker_id=v_uid and b.blocked_id=m.author_id)
+             or (b.blocker_id=m.author_id and b.blocked_id=v_uid)
+        ))
   ) into v_result;
   return v_result;
 end; $$;
@@ -241,7 +246,7 @@ language plpgsql security definer set search_path='' as $$
 declare v_actor uuid := private.require_blink_admin();
   v_previous text; v_reason text := btrim(coalesce(p_reason,''));
 begin
-  if p_status not in ('visible','hidden','removed') then
+  if p_status is null or p_status not in ('visible','hidden','removed') then
     raise exception 'INVALID_MODERATION_STATUS' using errcode='22023';
   end if;
   if length(v_reason) not between 8 and 500 then
@@ -258,8 +263,9 @@ begin
   if p_status<>'visible' then
     delete from public.blink_contest_thread_pins where message_id=p_message_id;
   end if;
-  update public.blink_contest_message_reports set status='actioned',
-    reviewed_at=now(),reviewed_by=v_actor
+  update public.blink_contest_message_reports
+    set status=case when p_status='visible' then 'dismissed' else 'actioned' end,
+      reviewed_at=now(),reviewed_by=v_actor
     where message_id=p_message_id and status='open';
   return jsonb_build_object('message_id',p_message_id,
     'previous_status',v_previous,'status',p_status);
