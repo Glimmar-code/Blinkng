@@ -1982,3 +1982,10 @@ The Android composer accepts an optional trending-tag loader so native and Robol
 - **Backend and parity boundary:** No Supabase schema, RLS, Edge Function, Realtime, Storage bucket, push sender, or backend adapter was changed or verified. The Supabase implementation must provide the shared repository contract—including image storage—and be tested against an isolated/free staging environment before production promotion. Windows admin authoring and live content are not enabled until that same adapter exists.
 - **Verification:** Added shared tests for audience-wide confirmation, campaign/promo rule validation and deep-link fallbacks. Local Android compilation is unavailable because this checkout has no Android SDK. The desktop Gradle run timed out before producing test results; the offline attempt could not resolve the repository's Gradle plugin. CI results and backend integration remain pending.
 - **Release hold:** Do not merge to `main` or publish the Android APK until Android/Windows CI and the required server-authoritative backend behavior pass on the same candidate commit. Do not incur paid Supabase staging costs without owner approval.
+
+
+## 2026-12-11 — Android notification quick-reply retry identity (PR #724)
+
+- **PARITY-EXCEPTION: android-notification-quick-reply-idempotency-20261211** — This change persists a stable client message UUID in Android RemoteInput/WorkManager work so retries of the same OS notification reply cannot create duplicate chat messages. It changes only Android's native notification receiver and worker; the shared chat send/RPC contract is unchanged.
+- **Windows equivalent:** Windows continues to send chat messages through the desktop conversation composer and its existing message-send path. This PR does not add a Windows toast/notification inline-reply surface or change desktop message semantics; native Windows notification actions require a separate desktop UX and retry-lifecycle implementation.
+- **Scope:** This exception covers Android notification-action identity and retry handling only. It does not waive shared chat correctness, authorization, or backend checks.
