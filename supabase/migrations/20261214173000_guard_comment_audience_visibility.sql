@@ -13,6 +13,18 @@ for select
 to authenticated
 using (public.blink_can_view_feed_post(post_id));
 
+-- UPDATE triggers can return early before validating audience. Restrict both
+-- the existing row and the resulting row so hidden comments cannot be edited
+-- by UUID and cannot be moved onto a hidden parent post.
+drop policy if exists comments_update_post_audience_guard on public.comments;
+create policy comments_update_post_audience_guard
+on public.comments
+as restrictive
+for update
+to authenticated
+using (public.blink_can_view_feed_post(post_id))
+with check (public.blink_can_view_feed_post(post_id));
+
 do $migration$
 declare
   v_source text;
