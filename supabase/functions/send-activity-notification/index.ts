@@ -173,8 +173,11 @@ async function claimDeviceDispatch(admin: ReturnType<typeof createClient>, notif
  if (error?.code === "23505") return { proceed: false, tracked: true, attempts };
  return { proceed: !error, tracked: !error, attempts };
 }
-async function finishDeviceDispatch(admin: ReturnType<typeof createClient>, notificationId: string, tokenHash: string, status: "sent" | "failed" | "invalid", detail = "") {
- await admin.from("notification_push_device_dispatches").update({ status, last_error: detail ? detail.slice(0, 800) : null, updated_at: new Date().toISOString() }).eq("notification_id", notificationId).eq("token_hash", tokenHash);
+async function finishDeviceDispatch(admin: ReturnType<typeof createClient>, notificationId: string, tokenHash: string, status: "sent" | "failed" | "invalid", detail = ""): Promise<boolean> {
+ const { error } = await admin.from("notification_push_device_dispatches").update({
+  status, last_error: detail ? detail.slice(0, 800) : null, updated_at: new Date().toISOString(),
+ }).eq("notification_id", notificationId).eq("token_hash", tokenHash);
+ return !error;
 }
 function wireType(notification: Record<string, unknown>): string {
   const type = String(notification.type ?? "social").toLowerCase();
@@ -435,8 +438,9 @@ Deno.serve(async (req) => {
       });
       const responseText = await response.text();
       if (response.ok) {
-        await finishDeviceDispatch(admin, notificationId, tokenHash, "sent");
-        return { ok: true, terminal: true, status: response.status, detail: "" };
+        const saved = await finishDeviceDispatch(admin, notificationId, tokenHash, "sent");
+        return { ok: saved, terminal: saved, status: response.status,
+          detail: saved ? "" : "device_ledger_write_failed" };
       }
       if (isUnregisteredFcmToken(response.status, responseText)) {
         const [tokenUpdate, legacyUpdate] = await Promise.all([
@@ -444,8 +448,9 @@ Deno.serve(async (req) => {
           admin.from("profiles").update({ fcm_token: null }).eq("id", recipientId).eq("fcm_token", token),
         ]);
         if (!tokenUpdate.error && !legacyUpdate.error) {
-          await finishDeviceDispatch(admin, notificationId, tokenHash, "invalid", responseText);
-          return { ok: false, terminal: true, status: response.status, detail: "unregistered_token" };
+          const saved = await finishDeviceDispatch(admin, notificationId, tokenHash, "invalid", responseText);
+          return { ok: false, terminal: saved, status: response.status,
+            detail: saved ? "unregistered_token" : "device_ledger_write_failed" };
         }
       }
       await finishDeviceDispatch(admin, notificationId, tokenHash, "failed", responseText);
