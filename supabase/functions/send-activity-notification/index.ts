@@ -298,7 +298,20 @@ Deno.serve(async (req) => {
         return json({ ok: true, skipped: "channel_access_or_preferences_revoked" });
       }
     } else {
-      return json({ error: "Server dispatch is restricted to confirmed referrals and channel updates" }, 403);
+      // Background retries may only resend an event that was already accepted
+      // by the authenticated first-attempt path and durably recorded as failed.
+      const { data: priorDispatch, error: priorDispatchError } = await admin
+        .from("notification_push_dispatches")
+        .select("status,attempts,updated_at")
+        .eq("notification_id", notificationId)
+        .maybeSingle();
+      const staleSending = priorDispatch?.status === "sending" &&
+        Date.now() - Date.parse(String(priorDispatch.updated_at ?? "")) >= 180_000;
+      if (priorDispatchError || !priorDispatch ||
+          !(priorDispatch.status === "failed" || staleSending) ||
+          Number(priorDispatch.attempts ?? 0) >= 8) {
+        return json({ error: "Server retry is not backed by a failed verified dispatch" }, 403);
+      }
     }
   } else if (!notification.actor_id || String(notification.actor_id) !== actorId) {
     return json({ error: "Forbidden" }, 403);
