@@ -479,7 +479,7 @@ class ChatRepository(
             }
             return client.newCall(
                 Request.Builder()
-                     .url("${SupabaseConfig.url.trimEnd('/')}/rest/v1/rpc/blink_send_direct_text_with_reply_idempotent")
+                     .url("${SupabaseConfig.url.trimEnd('/')}/rest/v1/rpc/send_message_v3")
                     .addHeader("apikey", SupabaseConfig.anonKey)
                     .addHeader("Authorization", "Bearer $token")
                     .addHeader("Content-Type", "application/json")
