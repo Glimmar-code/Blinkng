@@ -33,3 +33,12 @@ This phase hardens notification timeline correctness before expanding the produc
 
 ## Status
 Code changes are committed to the Testlab branch. Automated checks and device/backend verification have not yet been run in this environment. No production Supabase migration has been applied, no APK has been built here, and `main` has not been changed.
+
+## Batch 2 — notification preference and delivery audit
+
+- Added `supabase/tests/notification-quiet-hours-contract.test.mjs` and wired it into the Supabase test suite. It guards all supported server-side category mappings, daytime and overnight quiet-hour branches, equal start/end behavior, critical-alert bypass, invalid-timezone UTC fallback, and service-role-only execution of the preference RPC.
+- The existing server implementation already applies the preference RPC before activity FCM delivery; this batch adds regression coverage rather than duplicating the existing quiet-hours implementation.
+- Confirmed remaining delivery limitation: activity dispatch currently marks the notification as sent when **at least one** registered device succeeds. A second device that failed transiently will not independently receive a retry for that notification. Correcting this safely needs per-device delivery state (token identity, invalid-token cleanup, retry/backoff and retention), not a blind retry of the whole notification. This remains open.
+- Archive/restore and notification digests are still not implemented. Cross-device read-state and real FCM worker behavior still require isolated-account/device verification.
+
+**Verification status:** GitHub compare confirms this branch is 8 commits ahead of `main` and 0 behind. GitHub Actions reports no workflow runs for the latest commit. The new Node contract test and the broader test suite have been added but have **not** been executed in this environment. No Android build, APK, database migration, or production deployment was performed.
