@@ -31,7 +31,7 @@ test("thread reads paginate and exclude hidden messages and blocked relationship
 test("only entry owner may pin a visible message belonging to the same entry", () => {
   assert.match(sql, /THREAD_OWNER_ONLY/);
   assert.doesNotMatch(sql, /THREAD_OWNER_CANNOT_MESSAGE_SELF/);
-  assert.match(sql, /p_message_id and entry_id=p_entry_id and moderation_status='visible'/);
+  assert.match(sql, /m\.id=p_message_id and m\.entry_id=p_entry_id and m\.moderation_status='visible'/);
   assert.match(sql, /foreign key \(entry_id,message_id\)/);
 });
 
