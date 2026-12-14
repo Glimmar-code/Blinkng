@@ -82,13 +82,15 @@ Deno.serve(async (request: Request) => {
       const output = await response.json() as Record<string, unknown>;
       const skip = String(output.skipped ?? "");
       const delivered = Number(output.delivered ?? 0) > 0;
+      const fullySettled = output.ok === true && Number(output.failed ?? 0) === 0;
       const terminal = [
         "channel_access_or_preferences_revoked",
         "recipient_preferences",
         "self_or_missing_recipient",
         "already_sent",
       ].includes(skip);
-      if (delivered) stats.delivered++;
+      if (fullySettled && delivered) stats.delivered++;
+      else if (fullySettled) stats.settled++;
       else if (terminal) {
         const { error: stateError } = await admin.from("notification_push_dispatches")
           .upsert({
