@@ -85,6 +85,23 @@ try {
   assert.match(channelWorkerSource, /const fullySettled = output\.ok === true && Number\(output\.failed \?\? 0\) === 0/);
   assert.match(channelWorkerSource, /if \(fullySettled && delivered\) stats\.delivered\+\+/);
   assert.match(channelWorkerSource, /else if \(fullySettled\) stats\.settled\+\+/);
+  const retryMigration = fs.readFileSync(
+    new URL('../migrations/20261214193000_activity_push_retry_worker.sql', import.meta.url), 'utf8',
+  ).toLowerCase();
+  assert.ok(retryMigration.includes('create or replace function public.blink_claim_failed_activity_push_notifications'));
+  assert.ok(retryMigration.includes("d.status = 'failed'"));
+  assert.ok(retryMigration.includes("d.status = 'sending'"));
+  assert.ok(retryMigration.includes("n.created_at >= now() - interval '7 days'"));
+  assert.ok(retryMigration.includes("d.attempts < 8"));
+  assert.ok(retryMigration.includes("coalesce(n.metadata->>'kind', '') not in ('blink_channel_update', 'blink_contest_launch')"));
+  assert.ok(retryMigration.includes("coalesce(n.text, '') ilike '% sent you a message%'"));
+  assert.ok(retryMigration.includes('grant execute on function public.blink_claim_failed_activity_push_notifications(integer) to service_role'));
+  assert.ok(retryMigration.includes('not exists(select 1 from public.blink_claim_failed_activity_push_notifications(1))'));
+
+  assert.ok(activitySource.includes('Server retry is not backed by a failed verified dispatch'));
+  assert.ok(activitySource.includes('priorDispatch.status === "failed" || staleSending'));
+  assert.ok(channelWorkerSource.includes('blink_claim_failed_activity_push_notifications'));
+  assert.ok(channelWorkerSource.includes('const pending = [...channelBacklog.data, ...activityBacklog.data]'));
   console.log('PASS dispatch atomicity and per-device push ledger source contracts');
 } finally {
   await db.close();
