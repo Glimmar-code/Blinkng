@@ -105,7 +105,7 @@ try {
     assert.equal(await count(table), 2, table + ' must remain visible to authorized followers');
   }
   await asUser(author);
-  for (const table of ['post_likes','post_reposts','post_bookmarks','post_shares','post_views','polls','poll_options','poll_votes']) {
+  for (const table of ['post_likes','post_reposts','post_bookmarks','post_shares','post_views','polls','poll_options','poll_votes','comment_replies','comment_likes']) {
     assert.equal(await count(table), 2, table + ' must remain visible to the post owner');
   }
   console.log('PASS engagement audience integration: likes, reposts, bookmarks, shares, views, polls, options, votes, comment replies and comment likes');
