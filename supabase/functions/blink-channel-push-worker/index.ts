@@ -45,15 +45,18 @@ Deno.serve(async (request: Request) => {
     console.error("message_rank_reward_outbox_failed", rankRewardsError.message);
   }
 
-  const { data: pending, error: claimError } = await admin.rpc(
-    "blink_claim_channel_push_notifications", { p_limit: 40 },
-  );
-  if (claimError || !Array.isArray(pending)) {
+  const [channelBacklog, activityBacklog] = await Promise.all([
+    admin.rpc("blink_claim_channel_push_notifications", { p_limit: 40 }),
+    admin.rpc("blink_claim_failed_activity_push_notifications", { p_limit: 40 }),
+  ]);
+  if (channelBacklog.error || activityBacklog.error ||
+      !Array.isArray(channelBacklog.data) || !Array.isArray(activityBacklog.data)) {
     return reply({
-      error: "Unable to query channel delivery backlog",
+      error: "Unable to query notification delivery backlog",
       rank_rewards_processed: Number(rankRewardsProcessed ?? 0),
     }, 503);
   }
+  const pending = [...channelBacklog.data, ...activityBacklog.data];
   const stats = {
     checked: 0,
     delivered: 0,
