@@ -413,57 +413,69 @@ Deno.serve(async (req) => {
 
   const collapseTarget = postId || String(notification.target_id ?? recipientId);
   const sendResults = await Promise.all([...tokens].map(async (token) => {
+    let tokenHash = "";
     try {
-      const response = await fetch(
-        `https://fcm.googleapis.com/v1/projects/${firebase.projectId}/messages:send`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${firebase.token}`,
-            "Content-Type": "application/json",
+      tokenHash = await tokenFingerprint(token);
+      const deviceClaim = await claimDeviceDispatch(admin, notificationId, tokenHash);
+      if (!deviceClaim.proceed) return {
+        ok: false, terminal: deviceClaim.terminal === true, retryable: !deviceClaim.terminal,
+        status: 0, detail: deviceClaim.tracked ? "device_already_claimed" : "device_ledger_unavailable",
+      };
+      const response = await fetch(`https://fcm.googleapis.com/v1/projects/${firebase.projectId}/messages:send`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${firebase.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ message: {
+          token, data,
+          android: {
+            priority: type === "mention" || type === "comment" || type === "reply" ? "HIGH" : "NORMAL",
+            ttl: "86400s",
+            collapse_key: `blink_${type}_${collapseTarget}`.slice(0, 64),
           },
-          body: JSON.stringify({
-            message: {
-              token,
-              data,
-              android: {
-                priority: type === "mention" || type === "comment" || type === "reply" ? "HIGH" : "NORMAL",
-                ttl: "86400s",
-                collapse_key: `blink_${type}_${collapseTarget}`.slice(0, 64),
-              },
-            },
-          }),
-        },
-      );
-      const text = await response.text();
-      if (!response.ok && isUnregisteredFcmToken(response.status, text)) {
-        await admin.from("fcm_tokens")
-          .update({ is_active: false, updated_at: new Date().toISOString() })
-          .eq("token", token);
-        await admin.from("profiles")
-          .update({ fcm_token: null })
-          .eq("id", recipientId)
-          .eq("fcm_token", token);
+        } }),
+      });
+      const responseText = await response.text();
+      if (response.ok) {
+        await finishDeviceDispatch(admin, notificationId, tokenHash, "sent");
+        return { ok: true, terminal: true, status: response.status, detail: "" };
       }
-      return { ok: response.ok, status: response.status, detail: response.ok ? "" : text.slice(0, 300) };
+      if (isUnregisteredFcmToken(response.status, responseText)) {
+        const [tokenUpdate, legacyUpdate] = await Promise.all([
+          admin.from("fcm_tokens").update({ is_active: false, updated_at: new Date().toISOString() }).eq("token", token),
+          admin.from("profiles").update({ fcm_token: null }).eq("id", recipientId).eq("fcm_token", token),
+        ]);
+        if (!tokenUpdate.error && !legacyUpdate.error) {
+          await finishDeviceDispatch(admin, notificationId, tokenHash, "invalid", responseText);
+          return { ok: false, terminal: true, status: response.status, detail: "unregistered_token" };
+        }
+      }
+      await finishDeviceDispatch(admin, notificationId, tokenHash, "failed", responseText);
+      return { ok: false, terminal: false, status: response.status, detail: responseText.slice(0, 300) };
     } catch (error) {
-      return { ok: false, status: 0, detail: error instanceof Error ? error.message : "FCM request failed" };
+      if (tokenHash) await finishDeviceDispatch(admin, notificationId, tokenHash, "failed",
+        error instanceof Error ? error.message : "FCM request failed");
+      return { ok: false, terminal: false, status: 0,
+        detail: error instanceof Error ? error.message : "FCM request failed" };
     }
   }));
 
   const delivered = sendResults.filter((result) => result.ok).length;
-  const failureText = sendResults
-    .filter((result) => !result.ok)
-    .map((result) => `${result.status}:${result.detail}`)
-    .join(" | ");
+  const failed = sendResults.filter((result) => !result.terminal).length;
+  const settled = sendResults.filter((result) => result.terminal).length;
+  const failureText = sendResults.filter((result) => !result.terminal)
+    .map((result) => `${result.status}:${result.detail}`).join(" | ");
+  const allSettled = failed === 0;
 
-  await finishDispatch(admin, notificationId, claim.tracked, delivered > 0, failureText);
+  // Keep the parent notification retryable until every current device is sent
+  // or conclusively retired as an unregistered token.
+  await finishDispatch(admin, notificationId, claim.tracked, allSettled, failureText);
 
   return json({
-    ok: delivered > 0,
+    ok: allSettled,
     delivered,
-    failed: sendResults.length - delivered,
+    failed,
+    settled,
     devices: sendResults.length,
+    retryable: failed > 0,
     attempts: claim.attempts,
-  });
+  }, failed > 0 ? 503 : 200);
 });
