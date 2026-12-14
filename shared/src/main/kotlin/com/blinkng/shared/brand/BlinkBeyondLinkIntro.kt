@@ -128,11 +128,10 @@ fun BlinkBeyondLinkIntro(
 
             val dp = density.density * artworkScale
             val linkHeight = 42f * dp
-            // The logo B and LINK must read as ONE word: same visible height and same
-            // stroke weight. The LINK contours span y=54..169.5 (l/k ascenders to
-            // baseline) in a 171-unit box, so the B is scaled to that SAME ink height,
-            // and LINK is thickened by LINK_STROKE_UNITS so its stems match the B's
-            // stem-to-height ratio (~0.19). Both share one top and one bottom.
+            // The logo B and LINK must read as ONE word while preserving the approved
+            // taller B silhouette. LINK contours span y=54..169.5 in a 171-unit box;
+            // LINK is thickened by LINK_STROKE_UNITS, while the B retains a 1.45x
+            // visible-height ratio. Both glyphs share one baseline.
             val k = linkHeight / 171f
             val inkTop = (54f - LINK_STROKE_UNITS / 2f) * k
             val inkBottom = (169.5f + LINK_STROKE_UNITS / 2f) * k
