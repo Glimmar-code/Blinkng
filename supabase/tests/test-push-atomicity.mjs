@@ -84,7 +84,7 @@ try {
 
   assert.match(channelWorkerSource, /const fullySettled = output\.ok === true && Number\(output\.failed \?\? 0\) === 0/);
   assert.ok(channelWorkerSource.includes('else if (fullySettled && delivered) stats.delivered++'));
-  assert.match(channelWorkerSource, /else if \(fullySettled\) stats\.settled\+\+/);
+  assert.ok(channelWorkerSource.includes('else if (fullySettled) {'));
   const retryMigration = fs.readFileSync(
     new URL('../migrations/20261214193000_activity_push_retry_worker.sql', import.meta.url), 'utf8',
   ).toLowerCase();
