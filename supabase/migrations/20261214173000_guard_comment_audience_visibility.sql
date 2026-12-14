@@ -22,15 +22,9 @@ begin
   -- SECURITY DEFINER comment-thread projection must not reveal replies for a
   -- post the viewer cannot see.
   v_source := pg_get_functiondef('public.get_post_comments(uuid)'::regprocedure);
-  v_before := $old$
-  WHERE c.post_id = p_post_id
-    AND NOT EXISTS (
-$old$;
-  v_after := $new$
-  WHERE c.post_id = p_post_id
-    AND public.blink_can_view_feed_post(c.post_id)
-    AND NOT EXISTS (
-$new$;
+  v_before := $old$WHERE c.post_id = p_post_id$old$;
+  v_after := $new$WHERE c.post_id = p_post_id
+    AND public.blink_can_view_feed_post(c.post_id)$new$;
   if v_source is null or position(v_before in v_source) = 0 then
     raise exception 'COMMENT_THREAD_AUDIENCE_SOURCE_DRIFT';
   end if;
@@ -40,21 +34,11 @@ $new$;
   -- The SECURITY DEFINER validation trigger must reject writes against a post
   -- outside the caller's audience, even if the caller knows its UUID.
   v_source := pg_get_functiondef('public.validate_comment_write()'::regprocedure);
-  v_before := $old$
-  IF NOT FOUND THEN
+  v_before := $old$IF NOT coalesce(v_comments_allowed, true) THEN$old$;
+  v_after := $new$IF NOT public.blink_can_view_feed_post(NEW.post_id) THEN
     RAISE EXCEPTION 'POST_NOT_FOUND';
   END IF;
-  IF NOT coalesce(v_comments_allowed, true) THEN
-$old$;
-  v_after := $new$
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'POST_NOT_FOUND';
-  END IF;
-  IF NOT public.blink_can_view_feed_post(NEW.post_id) THEN
-    RAISE EXCEPTION 'POST_NOT_FOUND';
-  END IF;
-  IF NOT coalesce(v_comments_allowed, true) THEN
-$new$;
+  IF NOT coalesce(v_comments_allowed, true) THEN$new$;
   if v_source is null or position(v_before in v_source) = 0 then
     raise exception 'COMMENT_WRITE_AUDIENCE_SOURCE_DRIFT';
   end if;
