@@ -38,7 +38,21 @@ Code changes are committed to the Testlab branch. Automated checks and device/ba
 
 - Added `supabase/tests/notification-quiet-hours-contract.test.mjs` and wired it into the Supabase test suite. It guards all supported server-side category mappings, daytime and overnight quiet-hour branches, equal start/end behavior, critical-alert bypass, invalid-timezone UTC fallback, and service-role-only execution of the preference RPC.
 - The existing server implementation already applies the preference RPC before activity FCM delivery; this batch adds regression coverage rather than duplicating the existing quiet-hours implementation.
-- Confirmed remaining delivery limitation: activity dispatch currently marks the notification as sent when **at least one** registered device succeeds. A second device that failed transiently will not independently receive a retry for that notification. Correcting this safely needs per-device delivery state (token identity, invalid-token cleanup, retry/backoff and retention), not a blind retry of the whole notification. This remains open.
+- Confirmed delivery gap and added per-device dispatch state plus a scheduled retry path in Batch 3. See the scope note below: only notifications with a prior authenticated/verified failed dispatch are eligible for background retries.
 - Archive/restore and notification digests are still not implemented. Cross-device read-state and real FCM worker behavior still require isolated-account/device verification.
 
 **Verification status:** GitHub compare confirms this branch is 8 commits ahead of `main` and 0 behind. GitHub Actions reports no workflow runs for the latest commit. The new Node contract test and the broader test suite have been added but have **not** been executed in this environment. No Android build, APK, database migration, or production deployment was performed.
+
+
+## Batch 3 — per-device FCM retry
+
+- Added a service-role-only `notification_push_device_dispatches` ledger. It stores SHA-256 token fingerprints rather than raw FCM tokens and records each device as sending, sent, failed or invalid.
+- Activity dispatch now skips devices already settled, retries transient failures per device, retires confirmed unregistered tokens, and leaves the parent notification retryable until every current device is settled.
+- A partial device failure returns a retryable response even if another device accepted the push. The worker no longer counts partial success as completed.
+- Added a private-worker backlog RPC for previously failed activity notifications, with bounded attempts, exponential backoff, a seven-day age window, and explicit exclusion of direct-message notifications and the existing channel/contest queues.
+- The service-role retry path only accepts a notification that already has a failed/stale dispatch ledger row. Initial activity dispatch still requires the authenticated actor verification path.
+- Extended the existing private minute scheduler and worker to drain the activity retry backlog alongside channel/contest delivery.
+
+**Important scope and delivery caveat:** this is an at-least-once retry design, not an exactly-once guarantee. If FCM accepts a push but the subsequent database settlement write fails, a later retry may send it again; the device ledger narrows duplicates but cannot make FCM and PostgreSQL one atomic transaction. The worker retries only eligible prior dispatches; new notifications that never reach the first dispatcher do not enter this retry queue.
+
+**Verification status:** changes are committed to Testlab. The migration has not been applied to any Supabase project. The Node/PGlite contract suite, Edge Function type-check, Android build and physical-device multi-device retry test have not yet been run. Do not promote until those checks pass.
