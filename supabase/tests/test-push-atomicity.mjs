@@ -98,6 +98,14 @@ try {
   assert.ok(retryMigration.includes('grant execute on function public.blink_claim_failed_activity_push_notifications(integer) to service_role'));
   assert.ok(retryMigration.includes('not exists(select 1 from public.blink_claim_failed_activity_push_notifications(1))'));
 
+  assert.ok(activitySource.indexOf('const claim = await claimDispatch(admin, notificationId)') <
+    activitySource.indexOf('admin.rpc("notification_push_allowed"'),
+    'the parent dispatch must be claimed before preference checks so dependency failures are retryable');
+  assert.ok(activitySource.includes('finishDispatch(admin, notificationId, claim.tracked, false, "notification_preferences_unavailable")'));
+  assert.ok(activitySource.includes('finishDispatch(admin, notificationId, claim.tracked, true, "recipient_preferences")'));
+  assert.ok(channelWorkerSource.includes('"blink_claim_channel_push_notifications"'));
+  assert.ok(channelWorkerSource.includes('"blink_claim_failed_activity_push_notifications"'));
+  assert.ok(channelWorkerSource.includes('"recipient_has_no_push_token"'));
   assert.ok(activitySource.includes('Server retry is not backed by a failed verified dispatch'));
   assert.ok(activitySource.includes('priorDispatch.status === "failed" || staleSending'));
   assert.ok(channelWorkerSource.includes('blink_claim_failed_activity_push_notifications'));
