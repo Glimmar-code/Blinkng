@@ -35,7 +35,7 @@ try {
     create schema auth;
     create schema private;
     create function private.is_blink_owner_id(p_id uuid) returns boolean
-      language sql stable as $ select false $;
+      language sql stable as $$ select false $$;
     create function auth.uid() returns uuid language sql stable
       as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     create table public.profiles (
@@ -65,9 +65,9 @@ try {
       p_user_id uuid default null
     ) returns setof public.feed_posts
       language sql stable security definer set search_path to ''
-      as $ select fp.* from public.feed_posts fp
+      as $$ select fp.* from public.feed_posts fp
             where auth.uid() is not null and fp.is_active = true
-            order by fp.id limit greatest(1,least(coalesce(p_limit,30),60)) $;
+            order by fp.id limit greatest(1,least(coalesce(p_limit,30),60)) $$;
     alter table public.feed_posts enable row level security;
     grant select on public.feed_posts to authenticated;
     create policy feed_posts_select_active on public.feed_posts
