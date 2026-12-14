@@ -31,6 +31,9 @@ jobs:
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
         run: python3 scripts/ci_change_scope.py >> "$GITHUB_OUTPUT"
 
+      - name: Test change-aware CI suite classification
+        run: python3 -m unittest scripts/test_ci_change_scope.py -v
+
       - name: Explain intentionally skipped Android work
         if: steps.scope.outputs.android != 'true'
         run: echo "No Android or relevant build/test inputs changed; Android build tasks are not applicable."
