@@ -185,8 +185,13 @@ begin
     delete from public.blink_contest_thread_pins where entry_id=p_entry_id;
     return jsonb_build_object('pinned',false);
   end if;
-  if not exists(select 1 from public.blink_contest_messages
-      where id=p_message_id and entry_id=p_entry_id and moderation_status='visible') then
+  if not exists(select 1 from public.blink_contest_messages m
+      where m.id=p_message_id and m.entry_id=p_entry_id and m.moderation_status='visible'
+        and not exists (
+          select 1 from public.blocks b
+          where (b.blocker_id=v_uid and b.blocked_id=m.author_id)
+             or (b.blocker_id=m.author_id and b.blocked_id=v_uid)
+        )) then
     raise exception 'PIN_MESSAGE_NOT_AVAILABLE' using errcode='22023';
   end if;
   insert into public.blink_contest_thread_pins(entry_id,message_id,pinned_by)
