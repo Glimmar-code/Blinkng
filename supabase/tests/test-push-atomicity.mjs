@@ -95,7 +95,7 @@ try {
   assert.ok(retryMigration.includes("d.attempts < 8"));
   assert.ok(retryMigration.includes("coalesce(n.metadata->>'kind', '') not in ('blink_channel_update', 'blink_contest_launch')"));
   assert.ok(retryMigration.includes("coalesce(n.text, '') ilike '% sent you a message%'"));
-  assert.ok(retryMigration.includes('grant execute on function public.blink_claim_failed_activity_push_notifications(integer) to service_role'));
+  assert.match(retryMigration, /grant execute on function public\\.blink_claim_failed_activity_push_notifications\\(integer\\)\\s+to service_role/);
   assert.ok(retryMigration.includes('not exists(select 1 from public.blink_claim_failed_activity_push_notifications(1))'));
 
   assert.ok(activitySource.indexOf('const claim = await claimDispatch(admin, notificationId)') <
