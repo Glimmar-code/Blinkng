@@ -85,15 +85,22 @@ object MessageMediaService {
                 if (!response.isSuccessful) throw IllegalStateException(error(raw, "Could not open private media."))
                 val obj = JSONObject(raw)
                 val signed = obj.optString("signedURL").ifBlank { obj.optString("signedUrl") }
-                when {
+                val base = java.net.URI(SupabaseConfig.url.trimEnd('/') + "/")
+                val candidate = when {
                     signed.isBlank() -> null
-                    signed.startsWith("https://") &&
-                        signed.startsWith(SupabaseConfig.url.trimEnd('/')) -> signed
-                    signed.startsWith("/storage/v1/") ->
-                        SupabaseConfig.url.trimEnd('/') + signed
-                    signed.startsWith("/object/") ->
-                        SupabaseConfig.url.trimEnd('/') + "/storage/v1" + signed
+                    signed.startsWith("https://") -> signed
+                    signed.startsWith("/storage/v1/") -> base.resolve(signed).toString()
+                    signed.startsWith("/object/") -> base.resolve("/storage/v1" + signed).toString()
                     else -> null
+                }
+                candidate?.takeIf { value ->
+                    runCatching {
+                        val parsed = java.net.URI(value)
+                        parsed.scheme == "https" &&
+                            parsed.host.equals(base.host, ignoreCase = true) &&
+                            parsed.port == base.port &&
+                            parsed.userInfo == null
+                    }.getOrDefault(false)
                 }
             }
         }.getOrNull()
@@ -775,6 +782,7 @@ object MessageMediaService {
                 attachedImageUrl = resolve(message.attachedImageUrl),
                 attachedVideoUrl = resolve(message.attachedVideoUrl),
                 attachedAudioUrl = resolve(message.attachedAudioUrl),
+                voiceAudioUrl = resolve(message.voiceAudioUrl),
                 attachedDocumentUrl = resolve(message.attachedDocumentUrl)
             )
         }
