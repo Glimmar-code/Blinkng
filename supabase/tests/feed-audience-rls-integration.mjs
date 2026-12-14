@@ -47,6 +47,9 @@ try {
       user_id uuid not null,
       is_active boolean not null default true,
       is_flagged boolean not null default false,
+      is_reel boolean not null default false,
+      video_url text,
+      created_at timestamptz not null default now(),
       audience text
     );
     create table public.follows (follower_id uuid, following_id uuid);
