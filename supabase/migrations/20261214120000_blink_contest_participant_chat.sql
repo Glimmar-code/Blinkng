@@ -1,6 +1,9 @@
 -- BLINK contest participant threads: isolated, entry-scoped messaging and moderation.
 -- Drafted from the verified live schema. Do not apply to production until local migration
 -- replay and SQL integration tests pass in an isolated Testlab database.
+-- destructive-change-reviewed
+-- rollback-plan: drop the six RPCs in reverse dependency order, then drop the four newly-created
+-- chat tables (reports, pins, moderation audit, messages); no pre-existing table or data is altered.
 begin;
 
 create table public.blink_contest_messages (
