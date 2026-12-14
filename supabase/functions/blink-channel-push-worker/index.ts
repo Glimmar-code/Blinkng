@@ -91,10 +91,9 @@ Deno.serve(async (request: Request) => {
         "recipient_preferences",
         "self_or_missing_recipient",
         "already_sent",
+        "recipient_has_no_push_token",
       ].includes(skip);
-      if (fullySettled && delivered) stats.delivered++;
-      else if (fullySettled) stats.settled++;
-      else if (terminal) {
+      if (terminal) {
         const { error: stateError } = await admin.from("notification_push_dispatches")
           .upsert({
             notification_id: id,
@@ -105,6 +104,10 @@ Deno.serve(async (request: Request) => {
           }, { onConflict: "notification_id" });
         if (stateError) stats.failed++;
         else stats.settled++;
+      } else if (fullySettled && delivered) {
+        stats.delivered++;
+      } else if (fullySettled) {
+        stats.settled++;
       } else {
         stats.failed++;
       }
