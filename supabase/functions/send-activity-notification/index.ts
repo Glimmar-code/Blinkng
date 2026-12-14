@@ -153,6 +153,29 @@ async function finishDispatch(
     .eq("notification_id", notificationId);
 }
 
+async function tokenFingerprint(token: string): Promise<string> {
+ const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+ return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+type DeviceClaim = { proceed: boolean; tracked: boolean; attempts: number; terminal?: boolean };
+async function claimDeviceDispatch(admin: ReturnType<typeof createClient>, notificationId: string, tokenHash: string): Promise<DeviceClaim> {
+ const { data: row, error: readError } = await admin.from("notification_push_device_dispatches").select("status,attempts,updated_at").eq("notification_id", notificationId).eq("token_hash", tokenHash).maybeSingle();
+ if (readError) return { proceed: false, tracked: false, attempts: 0 };
+ if (row?.status === "sent" || row?.status === "invalid") return { proceed: false, tracked: true, attempts: Number(row.attempts ?? 1), terminal: true };
+ if (row?.status === "sending" && Date.now() - Date.parse(String(row.updated_at ?? "")) < 120000) return { proceed: false, tracked: true, attempts: Number(row.attempts ?? 1) };
+ const attempts = Number(row?.attempts ?? 0) + 1;
+ const next = { status: "sending", attempts, last_error: null, updated_at: new Date().toISOString() };
+ if (row) {
+  const { data, error } = await admin.from("notification_push_device_dispatches").update(next).eq("notification_id", notificationId).eq("token_hash", tokenHash).eq("status", row.status).eq("updated_at", row.updated_at).select("token_hash").maybeSingle();
+  return { proceed: Boolean(data) && !error, tracked: !error, attempts };
+ }
+ const { error } = await admin.from("notification_push_device_dispatches").insert({ notification_id: notificationId, token_hash: tokenHash, ...next });
+ if (error?.code === "23505") return { proceed: false, tracked: true, attempts };
+ return { proceed: !error, tracked: !error, attempts };
+}
+async function finishDeviceDispatch(admin: ReturnType<typeof createClient>, notificationId: string, tokenHash: string, status: "sent" | "failed" | "invalid", detail = "") {
+ await admin.from("notification_push_device_dispatches").update({ status, last_error: detail ? detail.slice(0, 800) : null, updated_at: new Date().toISOString() }).eq("notification_id", notificationId).eq("token_hash", tokenHash);
+}
 function wireType(notification: Record<string, unknown>): string {
   const type = String(notification.type ?? "social").toLowerCase();
   const targetType = String(notification.target_type ?? "").toLowerCase();
