@@ -5259,7 +5259,9 @@ suspend fun uploadPostMedia(
                 officialMirror || socialMirror
             }
             val merged = (notificationItems + legacyFallback)
-                .sortedByDescending { it.rawTimestamp }
+                .sortedWith(
+                    compareByDescending<ActivityItem> { it.rawTimestamp }.thenByDescending { it.id }
+                )
                 .distinctBy { it.id }
                 // Each source fetches 100 rows. Retaining fewer than 200 would
                 // discard fetched rows that pagination can never recover.
