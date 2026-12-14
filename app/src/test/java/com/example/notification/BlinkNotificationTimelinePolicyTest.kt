@@ -40,6 +40,15 @@ class BlinkNotificationTimelinePolicyTest {
         assertFalse(first)
     }
 
+    @Test fun exactCommentMirrorStillDeduplicates() {
+        val mirrored = BlinkNotificationTimelinePolicy.isSameSocialEvent(
+            "author", "author", "COMMENT", "comment",
+            "2026-10-27T12:34:56.111Z", "2026-10-27T12:34:56.111Z",
+            "post-1", "post-1", "post"
+        )
+        assertTrue(mirrored)
+    }
+
     @Test fun idempotentLikeMirrorsAllowSmallTimestampDrift() {
         val mirrored = BlinkNotificationTimelinePolicy.isSameSocialEvent(
             "author", "author", "LIKES", "like",
