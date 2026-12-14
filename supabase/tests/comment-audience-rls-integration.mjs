@@ -102,13 +102,8 @@ try {
   assert.deepEqual(direct, [visibleComment], 'direct comments SELECT must inherit post audience');
   const thread = (await db.query('select id from public.get_post_comments($1)', [publicPost])).rows;
   assert.equal(thread.length, 1, 'public thread remains readable');
-  await assert.rejects(
-    db.query('select * from public.get_post_comments($1)', [followersPost]),
-    /query returned no rows|does not exist|permission/i,
-  ).catch(async () => {
-    const hidden = (await db.query('select id from public.get_post_comments($1)', [followersPost])).rows;
-    assert.equal(hidden.length, 0, 'hidden thread returns no comments');
-  });
+  const hiddenThread = (await db.query('select id from public.get_post_comments($1)', [followersPost])).rows;
+  assert.equal(hiddenThread.length, 0, 'hidden thread returns no comments');
 
   await assert.rejects(
     db.query('insert into public.comments(id,post_id,author_id,content) values ($1,$2,$3,$4)',
