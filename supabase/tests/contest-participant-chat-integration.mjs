@@ -95,6 +95,13 @@ try {
   await setUser(ids.writer);
   await assert.rejects(() => rpc("set_blink_contest_thread_pin",[ids.entry,sent.id]), /THREAD_OWNER_ONLY/);
 
+  await db.query("insert into public.blocks(blocker_id,blocked_id) values($1,$2)",[ids.reporter,ids.writer]);
+  await setUser(ids.reporter);
+  const blockedPage = value(await rpc("get_blink_contest_thread",[ids.entry,null,null,30]));
+  assert.equal(blockedPage.messages.length,0);
+  assert.equal(blockedPage.pin,null,"a pinned message hidden by a block must not leak through pin metadata");
+  await db.query("delete from public.blocks where blocker_id=$1 and blocked_id=$2",[ids.reporter,ids.writer]);
+
   await setUser(ids.admin);
   const queue = value(await rpc("admin_list_blink_contest_message_reports",[50,0]));
   assert.equal(queue.length,1);
