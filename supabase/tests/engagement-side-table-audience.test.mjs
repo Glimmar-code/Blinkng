@@ -50,6 +50,7 @@ try {
     create table public.comments(id uuid primary key,post_id uuid);
     create table public.comment_replies(id uuid primary key,comment_id uuid);
     create table public.comment_likes(id uuid primary key,comment_id uuid,user_id uuid);
+    grant select on public.comments to authenticated;
     ${[
       'post_likes','post_reposts','post_bookmarks','post_shares','post_views',
       'polls','poll_options','poll_votes','comment_replies','comment_likes'
@@ -100,7 +101,7 @@ try {
     assert.equal(await count(table), 1, table + ' must hide records for a post outside the viewer audience');
   }
   await asUser(follower);
-  for (const table of ['post_likes','post_reposts','post_bookmarks','post_shares','post_views','polls','poll_options','poll_votes']) {
+  for (const table of ['post_likes','post_reposts','post_bookmarks','post_shares','post_views','polls','poll_options','poll_votes','comment_replies','comment_likes']) {
     assert.equal(await count(table), 2, table + ' must remain visible to authorized followers');
   }
   await asUser(author);
