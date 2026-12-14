@@ -328,17 +328,27 @@ Deno.serve(async (req) => {
     return json({ ok: true, skipped: "message_pipeline" });
   }
 
+  const claim = await claimDispatch(admin, notificationId);
+  if (!claim.proceed) {
+    if (claim.retryable) {
+      return json({ error: claim.reason ?? "dispatch_ledger_unavailable", retryable: true }, 503);
+    }
+    return json({ ok: true, skipped: claim.reason ?? "duplicate", attempts: claim.attempts });
+  }
+
   const { data: allowed, error: allowedError } = await admin.rpc("notification_push_allowed", {
     p_user_id: recipientId,
     p_type: type,
   });
   const preferenceDecision = pushPreferenceDecision(allowed, allowedError);
   if (preferenceDecision === "retry") {
-    // A missing/failing preference RPC must not silently opt the recipient into push.
-    // The outbox worker can retry after its dependency recovers.
+    // Persist the failed attempt so the private worker can retry after the
+    // preference dependency recovers; never silently opt the recipient in.
+    await finishDispatch(admin, notificationId, claim.tracked, false, "notification_preferences_unavailable");
     return json({ error: "notification_preferences_unavailable", retryable: true }, 503);
   }
   if (preferenceDecision === "skip") {
+    await finishDispatch(admin, notificationId, claim.tracked, true, "recipient_preferences");
     return json({ ok: true, skipped: "recipient_preferences" });
   }
   if (notification.metadata?.kind === "blink_contest_launch") {
@@ -346,19 +356,13 @@ Deno.serve(async (req) => {
       .from("user_settings").select("push_notifs_enabled")
       .eq("user_id", recipientId).maybeSingle();
     if (settingsError) {
+      await finishDispatch(admin, notificationId, claim.tracked, false, "push_preferences_unavailable");
       return json({ error: "push_preferences_unavailable", retryable: true }, 503);
     }
     if (settings?.push_notifs_enabled === false) {
+      await finishDispatch(admin, notificationId, claim.tracked, true, "recipient_preferences");
       return json({ ok: true, skipped: "recipient_preferences" });
     }
-  }
-
-  const claim = await claimDispatch(admin, notificationId);
-  if (!claim.proceed) {
-    if (claim.retryable) {
-      return json({ error: claim.reason ?? "dispatch_ledger_unavailable", retryable: true }, 503);
-    }
-    return json({ ok: true, skipped: claim.reason ?? "duplicate", attempts: claim.attempts });
   }
 
   const [{ data: actor }, { data: tokenRows }, { data: legacyRecipient }] = await Promise.all([
