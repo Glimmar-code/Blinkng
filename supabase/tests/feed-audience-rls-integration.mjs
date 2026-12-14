@@ -32,6 +32,9 @@ try {
     create role authenticated;
     create role anon;
     create schema auth;
+    create schema private;
+    create function private.is_blink_owner_id(p_id uuid) returns boolean
+      language sql stable as $ select false $;
     create function auth.uid() returns uuid language sql stable
       as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     create table public.profiles (
@@ -48,6 +51,19 @@ try {
     );
     create table public.follows (follower_id uuid, following_id uuid);
     create table public.blocks (blocker_id uuid, blocked_id uuid);
+    create table public.muted_users (user_id uuid, muted_id uuid);
+    create table public.feed_preferences (user_id uuid, post_id uuid, preference text);
+    create function public.get_feed_page(
+      p_limit integer default 30,
+      p_before timestamptz default null,
+      p_before_id uuid default null,
+      p_feed_type text default 'posts',
+      p_user_id uuid default null
+    ) returns setof public.feed_posts
+      language sql stable security definer set search_path to ''
+      as $ select fp.* from public.feed_posts fp
+            where auth.uid() is not null and fp.is_active = true
+            order by fp.id limit greatest(1,least(coalesce(p_limit,30),60)) $;
     alter table public.feed_posts enable row level security;
     grant select on public.feed_posts to authenticated;
     create policy feed_posts_select_active on public.feed_posts
@@ -88,6 +104,13 @@ try {
   assert.equal(await visible(post(6)), false, 'unknown audiences fail closed');
   assert.equal(await visible(post(7)), true, 'Faculty posts are visible to matching faculty');
   assert.equal(await visible(post(8)), false, 'inactive posts are hidden from non-owners');
+  const legacyRpcRows = (await db.query(
+    "select id from public.get_feed_page(60,null,null,'all',null)",
+  )).rows.map(row => row.id);
+  for (const hidden of [post(4),post(5),post(6)]) {
+    assert.ok(!legacyRpcRows.includes(hidden),
+      'SECURITY DEFINER get_feed_page must not bypass audience guard for ' + hidden);
+  }
 
   await asUser(ids.campusMate);
   assert.equal(await visible(post(2)), false, 'non-followers cannot read Followers posts');
@@ -96,6 +119,11 @@ try {
 
   await asUser(ids.outsider);
   assert.equal(await visible(post(3)), false, 'other campuses cannot read Campus posts');
+  const outsiderRpcRows = (await db.query(
+    "select id from public.get_feed_page(60,null,null,'all',null)",
+  )).rows.map(row => row.id);
+  assert.ok(!outsiderRpcRows.includes(post(3)),
+    'SECURITY DEFINER get_feed_page must not bypass Campus restrictions');
 
   await asUser(ids.blocked);
   assert.equal(await visible(post(1)), false, 'either-direction blocks hide another author');
