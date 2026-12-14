@@ -31,6 +31,7 @@ try {
   await db.exec(`
     create role authenticated;
     create role anon;
+    create role service_role;
     create schema auth;
     create schema private;
     create function private.is_blink_owner_id(p_id uuid) returns boolean
