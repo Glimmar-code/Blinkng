@@ -122,3 +122,51 @@ Connected project identified as **Blink** (`jhwgifrlxwspoedxjaly`), currently `A
 7. Audit the public repo's current and historical secrets, patch scripts, licenses and generated artifacts without destructive cleanup until each file is classified.
 
 **Stage 1 is not complete. No feature code, production database changes, release builds, merges or APK publications were performed by this audit commit.**
+
+
+## Owner-approved master brief — authoritative scope and sequence (2026-12-14)
+
+This section supersedes any earlier scope or stage-order wording above where they conflict.
+
+### Scope boundary
+- This project covers **only the Android application (Kotlin / Jetpack Compose) and Supabase backend**.
+- Website, website assets, Play Store listing, marketing and launch operations are separate work and are out of scope here.
+- Do not add Windows or web implementation tasks to this workstream.
+- Existing package/screen namespace in the owner's brief: `com.example.ui.screens`. The existing Android applicationId observed in repository documentation is `com.aistudio.blink.appvtwo`; preserve the existing applicationId unless the owner explicitly approves a package migration. These are different identifiers and must not be conflated.
+
+### Exact owner decisions to preserve
+- Signup-only 3x total coin offer for the first 24 hours, server timed, live countdown, cancel-only full-screen offer; it replaces normal pack bonus and applies only to the first NGN 5,000 spend, with normal pack bonus above the cap.
+- Offer abuse controls require phone verification plus device-risk signals. Presence of a phone field or Android ID hash alone is not proof of completion.
+- Admin access must use existing private admin-role system and RPCs. No generic pasted SQL and no duplicate `profiles.is_admin`. The username/UUID remains a required owner input; never guess it.
+- Review the three flagged RLS tables individually and in a separate step. Never enable RLS without deliberate policies or an explicitly documented service/RPC-only design; this work must not block unrelated Android/Supabase work.
+- Demo names allowed: “Blink user”, Ada, Tunde, Zainab, Chidi, Ife. Never use Glimmar or FUTA in demo content.
+- Paid chance features must award in-app digital rewards only, show odds, and must not use gambling-like user-facing terms. No real-world prizes, vouchers, cash, airtime, data or merchandise in paid chance features. Exact prize assignment and odds require owner approval before implementation.
+- Real-prize contests must use free voting only, or in-app prizes only; never combine paid votes with real-world prizes.
+- Digital coins/items must use Google Play Billing with server-side purchase-token verification before crediting. Paystack/Flutterwave are limited to physical BLINK Market goods unless a current, verified Play policy exception is established.
+- Never fabricate winners, counters, notifications, reviews, test results or completion status.
+
+### Required stage order
+1. Admin access, admin search, contest fixes and automatic finalization.
+2. Wallet and coin history.
+3. Signup 3x offer, NGN 5,000 cap and abuse protection.
+4. Google Play Billing.
+5. Google Play compliance and Android UI fixes from the owner's sections 5 and 6.
+6. Spin feature (in-app rewards only), with displayed odds and explicit approval of exact prize schedule first.
+7. Share-to-win and link tracking.
+8. Engagement and coin-buying features.
+
+### Stage reporting contract
+After each stage, report a table with **Pass / Fixed / Needs me / Blocked**, then list exact files/code changed, tests actually run and their commit SHA, exact owner-operated Supabase click paths/actions (if any), top remaining risks, and a go/no-go decision for the next stage. Do not advance past a hard dependency or claim unfinished work is done.
+
+### Current owner inputs
+- **Stage 1 blocker:** exact BLINK username or UUID to receive admin access through the existing private role system.
+- **Google Play / chance-feature blocker for later stages:** whether under-18 users are allowed. Ask before implementing age-dependent restrictions or chance-based purchases.
+- **Billing blocker for later stages:** actual Play Console product IDs and configured purchase-verification environment; never invent SKU identifiers or secrets.
+- **Offer blocker for later stages:** verified phone OTP provider/configuration and server-verifiable device-risk approach.
+- **Spin blocker for later stage:** use the owner's supplied prize ideas as the candidate pool; prepare the exact 100-prize assignment, odds and expected-value proof for explicit approval before any prize configuration change. Jumia vouchers and all other real-world prizes are excluded from paid chance features by the owner's Google Play rule.
+
+### End-of-project deliverables (Android / Supabase scope only)
+- Verified final Android applicationId and release configuration.
+- Play App Signing SHA-256 only after retrieving it from the actual Play Console/App Signing evidence; do not derive or guess it.
+- Release AAB only after exact-SHA build, signing, device and Play-readiness checks succeed.
+- Reviewer demo account and instructions only after a safe account is created/approved; never expose credentials in source control or public PRs.
