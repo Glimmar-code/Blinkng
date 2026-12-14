@@ -656,14 +656,19 @@ object MessageMediaService {
                 JSONArray(raw.ifBlank { "[]" }).optJSONObject(0)
             }
             if (previous != null) {
-                check(previous.optString("sender_id") == senderId &&
-                    previous.optString("conversation_id") == conversationId) {
-                    "Attachment message ID belongs to a different conversation."
-                }
                 val stored = previous.optString("media_url")
-                val url = if (stored.startsWith("$PRIVATE_BUCKET:conversations/$conversationId/users/")) {
-                    signedUrl(stored.removePrefix("$PRIVATE_BUCKET:"))
-                } else null
+                val expectedObjectPrefix =
+                    "conversations/$conversationId/users/$senderId/${normalized}s/$stableMessageId."
+                check(
+                    previous.optString("sender_id") == senderId &&
+                        previous.optString("conversation_id") == conversationId &&
+                        previous.optString("message_type").equals(normalized, ignoreCase = true) &&
+                        stored.startsWith("$PRIVATE_BUCKET:$expectedObjectPrefix")
+                ) {
+                    "Attachment message ID is already used by a different message or file type."
+                }
+                val objectPath = stored.removePrefix("$PRIVATE_BUCKET:")
+                val url = signedUrl(objectPath)
                 return@withContext Result.success(
                     ChatMessage(
                         id = stableMessageId, conversationId = conversationId,
@@ -675,6 +680,7 @@ object MessageMediaService {
                         attachedImageUrl = url.takeIf { normalized == "image" },
                         attachedVideoUrl = url.takeIf { normalized == "video" },
                         attachedAudioUrl = url.takeIf { normalized == "voice" || normalized == "audio" },
+                        voiceAudioUrl = url.takeIf { normalized == "voice" },
                         attachedDocumentUrl = url.takeIf { normalized == "document" },
                         attachmentName = previous.optString("content")
                     )
@@ -743,6 +749,7 @@ object MessageMediaService {
                         attachedImageUrl = url.takeIf { normalized == "image" },
                         attachedVideoUrl = url.takeIf { normalized == "video" },
                         attachedAudioUrl = url.takeIf { normalized == "audio" || normalized == "voice" },
+                        voiceAudioUrl = url.takeIf { normalized == "voice" },
                         attachedDocumentUrl = url.takeIf { normalized == "document" },
                         attachmentName = name,
                         attachmentMimeType = staged.mime
