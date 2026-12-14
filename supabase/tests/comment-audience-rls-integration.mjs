@@ -50,6 +50,7 @@ try {
     alter table public.comments enable row level security;
     grant select, insert, update, delete on public.comments to authenticated;
     create policy comments_select_all on public.comments for select to authenticated using (true);
+    create policy comments_update_all on public.comments for update to authenticated using (true) with check (true);
     create function public.get_post_comments(p_post_id uuid)
     returns table(id uuid, post_id uuid, content text)
     language plpgsql stable security definer set search_path to 'public','pg_temp'
@@ -110,9 +111,22 @@ try {
       ['bbbbbbbb-bbbb-4bbb-8bbb-000000000003', followersPost, stranger, 'should fail']),
     /POST_NOT_FOUND/,
   );
+  const hiddenUpdate = await db.query(
+    'update public.comments set content=$1 where id=$2 returning id',
+    ['unauthorized edit', hiddenComment],
+  );
+  assert.equal(hiddenUpdate.rows.length, 0,
+    'outsider cannot update a comment when its parent post is hidden');
+
   await asUser(follower);
   assert.equal((await db.query('select id from public.comments where id=$1', [hiddenComment])).rows.length, 1,
     'authorized follower can read followers-only comments');
+  const allowedUpdate = await db.query(
+    'update public.comments set content=$1 where id=$2 returning id',
+    ['follower edit', hiddenComment],
+  );
+  assert.equal(allowedUpdate.rows.length, 1,
+    'authorized follower can update a comment on a visible post');
   console.log('PASS comment audience RLS integration: direct reads, SECURITY DEFINER thread RPC and writes');
 } finally {
   await db.close();
