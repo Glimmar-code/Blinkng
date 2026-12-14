@@ -835,6 +835,7 @@ object MessageMediaService {
                             attachedImageUrl = playable.takeIf { media.kind == "image" } ?: message.attachedImageUrl,
                             attachedVideoUrl = playable.takeIf { media.kind == "video" } ?: message.attachedVideoUrl,
                             attachedAudioUrl = playable.takeIf { media.kind == "audio" || media.kind == "voice" } ?: message.attachedAudioUrl,
+                            voiceAudioUrl = playable.takeIf { media.kind == "voice" } ?: message.voiceAudioUrl,
                             attachedDocumentUrl = playable.takeIf { media.kind == "document" } ?: message.attachedDocumentUrl,
                             attachmentName = message.attachmentName ?: media.name.takeIf { media.kind == "document" }
                         )
