@@ -109,16 +109,25 @@ def matches(path: str, roots: tuple[str, ...], files: set[str]) -> bool:
     return path in files or path.startswith(roots)
 
 
+def classify(paths: list[str] | None) -> dict[str, bool]:
+    # Fail open for unknown/manual events and for changes to the classifier itself.
+    if paths is None or "scripts/ci_change_scope.py" in paths:
+        return {"android": True, "windows": True, "backend": True, "parity": True}
+    android = any(matches(p, ANDROID_ROOTS, ANDROID_FILES) for p in paths)
+    windows = any(matches(p, WINDOWS_ROOTS, WINDOWS_FILES) for p in paths)
+    backend = any(matches(p, BACKEND_ROOTS, BACKEND_FILES) for p in paths)
+    parity_roots = ("app/", "desktopApp/", "shared/", "game3d/", "gradle/")
+    parity_files = {
+        "scripts/check_windows_parity.py", "scripts/check_premium_dark_tokens.py",
+        "platform-parity/changes.md", ".github/workflows/windows-desktop-check.yml",
+    }
+    parity = any(matches(p, parity_roots, parity_files) for p in paths)
+    return {"android": android, "windows": windows, "backend": backend, "parity": parity}
+
+
 def main() -> None:
     paths = changed_files()
-    if paths is None or "scripts/ci_change_scope.py" in paths:
-        scope = {"android": True, "windows": True, "backend": True}
-    else:
-        scope = {
-            "android": any(matches(p, ANDROID_ROOTS, ANDROID_FILES) for p in paths),
-            "windows": any(matches(p, WINDOWS_ROOTS, WINDOWS_FILES) for p in paths),
-            "backend": any(matches(p, BACKEND_ROOTS, BACKEND_FILES) for p in paths),
-        }
+    scope = classify(paths)
     for name, enabled in scope.items():
         print(f"{name}={str(enabled).lower()}")
     print(
