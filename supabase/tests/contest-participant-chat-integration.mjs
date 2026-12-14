@@ -95,6 +95,11 @@ try {
   await setUser(ids.writer);
   await assert.rejects(() => rpc("set_blink_contest_thread_pin",[ids.entry,sent.id]), /THREAD_OWNER_ONLY/);
 
+  await db.query("insert into public.blocks(blocker_id,blocked_id) values($1,$2)",[ids.owner,ids.writer]);
+  await setUser(ids.owner);
+  await assert.rejects(() => rpc("set_blink_contest_thread_pin",[ids.entry,sent.id]), /PIN_MESSAGE_NOT_AVAILABLE/);
+  await db.query("delete from public.blocks where blocker_id=$1 and blocked_id=$2",[ids.owner,ids.writer]);
+
   await db.query("insert into public.blocks(blocker_id,blocked_id) values($1,$2)",[ids.reporter,ids.writer]);
   await setUser(ids.reporter);
   const blockedPage = value(await rpc("get_blink_contest_thread",[ids.entry,null,null,30]));
