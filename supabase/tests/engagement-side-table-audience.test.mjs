@@ -47,9 +47,12 @@ try {
     create table public.polls(id uuid primary key,post_id uuid);
     create table public.poll_options(id uuid primary key,poll_id uuid);
     create table public.poll_votes(id uuid primary key,poll_id uuid,user_id uuid);
+    create table public.comments(id uuid primary key,post_id uuid);
+    create table public.comment_replies(id uuid primary key,comment_id uuid);
+    create table public.comment_likes(id uuid primary key,comment_id uuid,user_id uuid);
     ${[
       'post_likes','post_reposts','post_bookmarks','post_shares','post_views',
-      'polls','poll_options','poll_votes'
+      'polls','poll_options','poll_votes','comment_replies','comment_likes'
     ].map(t => `alter table public.${t} enable row level security;
       grant select on public.${t} to authenticated;
       create policy ${t}_legacy_select on public.${t} for select to authenticated using (true);`).join('\n')}
@@ -77,6 +80,15 @@ try {
     insert into public.poll_options values
       ('60000000-0000-4000-8000-000000000001','cccccccc-cccc-4ccc-8ccc-000000000001'),
       ('60000000-0000-4000-8000-000000000002','cccccccc-cccc-4ccc-8ccc-000000000002');
+    insert into public.comments values
+      ('80000000-0000-4000-8000-000000000001','aaaaaaaa-aaaa-4aaa-8aaa-000000000001'),
+      ('80000000-0000-4000-8000-000000000002','aaaaaaaa-aaaa-4aaa-8aaa-000000000002');
+    insert into public.comment_replies values
+      ('90000000-0000-4000-8000-000000000001','80000000-0000-4000-8000-000000000001'),
+      ('90000000-0000-4000-8000-000000000002','80000000-0000-4000-8000-000000000002');
+    insert into public.comment_likes values
+      ('a0000000-0000-4000-8000-000000000001','80000000-0000-4000-8000-000000000001','22222222-2222-4222-8222-222222222222'),
+      ('a0000000-0000-4000-8000-000000000002','80000000-0000-4000-8000-000000000002','22222222-2222-4222-8222-222222222222');
     insert into public.poll_votes values
       ('70000000-0000-4000-8000-000000000001','cccccccc-cccc-4ccc-8ccc-000000000001','22222222-2222-4222-8222-222222222222'),
       ('70000000-0000-4000-8000-000000000002','cccccccc-cccc-4ccc-8ccc-000000000002','22222222-2222-4222-8222-222222222222');
@@ -84,7 +96,7 @@ try {
   await db.exec(migration);
 
   await asUser(outsider);
-  for (const table of ['post_likes','post_reposts','post_bookmarks','post_shares','post_views','polls','poll_options','poll_votes']) {
+  for (const table of ['post_likes','post_reposts','post_bookmarks','post_shares','post_views','polls','poll_options','poll_votes','comment_replies','comment_likes']) {
     assert.equal(await count(table), 1, table + ' must hide records for a post outside the viewer audience');
   }
   await asUser(follower);
@@ -95,7 +107,7 @@ try {
   for (const table of ['post_likes','post_reposts','post_bookmarks','post_shares','post_views','polls','poll_options','poll_votes']) {
     assert.equal(await count(table), 2, table + ' must remain visible to the post owner');
   }
-  console.log('PASS engagement audience integration: likes, reposts, bookmarks, shares, views, polls, options and votes');
+  console.log('PASS engagement audience integration: likes, reposts, bookmarks, shares, views, polls, options, votes, comment replies and comment likes');
 } finally {
   await db.close();
 }
