@@ -13,6 +13,8 @@ alter table public.post_views enable row level security;
 alter table public.polls enable row level security;
 alter table public.poll_options enable row level security;
 alter table public.poll_votes enable row level security;
+alter table public.comment_replies enable row level security;
+alter table public.comment_likes enable row level security;
 
 drop policy if exists post_likes_post_audience_guard on public.post_likes;
 create policy post_likes_post_audience_guard
@@ -60,6 +62,24 @@ using (exists (
   select 1 from public.polls p
   where p.id = poll_votes.poll_id
     and public.blink_can_view_feed_post(p.post_id)
+));
+
+drop policy if exists comment_replies_post_audience_guard on public.comment_replies;
+create policy comment_replies_post_audience_guard
+on public.comment_replies as restrictive for select to authenticated
+using (exists (
+  select 1 from public.comments c
+  where c.id = comment_replies.comment_id
+    and public.blink_can_view_feed_post(c.post_id)
+));
+
+drop policy if exists comment_likes_post_audience_guard on public.comment_likes;
+create policy comment_likes_post_audience_guard
+on public.comment_likes as restrictive for select to authenticated
+using (exists (
+  select 1 from public.comments c
+  where c.id = comment_likes.comment_id
+    and public.blink_can_view_feed_post(c.post_id)
 ));
 
 commit;
