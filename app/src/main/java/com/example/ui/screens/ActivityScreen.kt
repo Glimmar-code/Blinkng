@@ -218,8 +218,9 @@ fun ActivityScreen(
         }
     }
     val sortedNotifications = remember(filtered, newestFirst) {
-        if (newestFirst) filtered.sortedByDescending { it.rawTimestamp }
-        else filtered.sortedBy { it.rawTimestamp }
+        val chronological = compareBy<ActivityItem> { it.rawTimestamp }.thenBy { it.id }
+        if (newestFirst) filtered.sortedWith(chronological.reversed())
+        else filtered.sortedWith(chronological)
     }
     val sections = remember(sortedNotifications, viewMode, newestFirst) {
         buildNotificationSections(sortedNotifications, viewMode, newestFirst)
