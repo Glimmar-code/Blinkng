@@ -7336,16 +7336,23 @@ private suspend fun restoreSupabaseSession() {
         if (messageIndex >= 0) messages[messageIndex] = normalized
         else if (messages.none { it.id == normalized.id }) messages.add(normalized)
 
+        val orderedMessages = messages
+            .distinctBy { it.id.ifBlank { "${it.rawTimestamp}:${it.senderId}:${it.text}" } }
+            .sortedWith(compareBy<ChatMessage> { message ->
+                runCatching { java.time.OffsetDateTime.parse(message.rawTimestamp).toInstant() }
+                    .getOrNull() ?: java.time.Instant.MAX
+            }.thenBy { it.id })
+        // A late send acknowledgement must not move an older message back to the
+        // top of the inbox or replace the receipt for a newer outgoing message.
+        val newest = orderedMessages.lastOrNull()
         conversations[index] = old.copy(
             id = resolvedConversationId,
-            lastMessage = normalized.text,
-            lastMessageTime = normalized.timestamp,
-            lastMessageRawTime = normalized.rawTimestamp,
-            lastOutgoingStatus = if (normalized.isFromMe) normalized.status else null,
-            lastReceiptMessageId = normalized.id,
-            messages = messages.distinctBy { it.id.ifBlank { "${it.rawTimestamp}:${it.text}" } }
-                .sortedBy { it.rawTimestamp.ifBlank { "9999" } }
-                .toMutableList()
+            lastMessage = newest?.text ?: old.lastMessage,
+            lastMessageTime = newest?.timestamp ?: old.lastMessageTime,
+            lastMessageRawTime = newest?.rawTimestamp ?: old.lastMessageRawTime,
+            lastOutgoingStatus = newest?.takeIf { it.isFromMe }?.status,
+            lastReceiptMessageId = newest?.id.orEmpty(),
+            messages = orderedMessages.toMutableList()
         )
 
         // If a server summary arrived while this local conversation was sending, merge it.
