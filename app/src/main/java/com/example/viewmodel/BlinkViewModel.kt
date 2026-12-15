@@ -7363,10 +7363,31 @@ private suspend fun restoreSupabaseSession() {
             val primary = conversations[index]
             val duplicate = conversations[duplicateIndex]
             val mergedMessages = (duplicate.messages + primary.messages)
-                .distinctBy { it.id.ifBlank { "${it.rawTimestamp}:${it.text}" } }
-                .sortedBy { it.rawTimestamp.ifBlank { "9999" } }
+                .groupBy { it.id.ifBlank { "local:${it.rawTimestamp}:${it.senderId}:${it.text}" } }
+                .values
+                .map { copies ->
+                    val newestCopy = copies.last()
+                    copies.dropLast(1).fold(newestCopy) { merged, earlier ->
+                        merged.copy(
+                            status = strongestReceipt(merged.status, earlier.status),
+                            isRead = merged.isRead || earlier.isRead
+                        )
+                    }
+                }
+                .sortedWith(compareBy<ChatMessage> { message ->
+                    runCatching { java.time.OffsetDateTime.parse(message.rawTimestamp).toInstant() }
+                        .getOrNull() ?: java.time.Instant.MAX
+                }.thenBy { it.id })
                 .toMutableList()
-            conversations[index] = primary.copy(messages = mergedMessages)
+            val mergedNewest = mergedMessages.lastOrNull()
+            conversations[index] = primary.copy(
+                messages = mergedMessages,
+                lastMessage = mergedNewest?.text ?: primary.lastMessage,
+                lastMessageTime = mergedNewest?.timestamp ?: primary.lastMessageTime,
+                lastMessageRawTime = mergedNewest?.rawTimestamp ?: primary.lastMessageRawTime,
+                lastOutgoingStatus = mergedNewest?.takeIf { it.isFromMe }?.status,
+                lastReceiptMessageId = mergedNewest?.id.orEmpty()
+            )
             conversations.removeAt(duplicateIndex)
             if (duplicateIndex < index) index -= 1
         }
