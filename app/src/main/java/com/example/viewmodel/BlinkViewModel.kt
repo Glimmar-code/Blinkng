@@ -242,6 +242,9 @@ data class BlinkUiState(
 
 class BlinkViewModel(application: Application) : AndroidViewModel(application) {
     private val signupInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    // Realtime can replay INSERTs after reconnect. Keep a bounded process-local
+    // idempotency set in addition to checking the persisted conversation cache.
+    private val seenRealtimeMessageIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     companion object {
         private const val TAG = "BlinkViewModel"
         private const val PREFS = "blink_user_session"
@@ -447,6 +450,8 @@ class BlinkViewModel(application: Application) : AndroidViewModel(application) {
                 if (subscribed) {
                     viewModelScope.launch(Dispatchers.IO) {
                         runCatching { chatRepository.ackPendingDeliveries() }
+                        runCatching { reconcileChatAfterRealtimeReconnect() }
+                            .onFailure { Log.w(TAG, "Chat reconnect reconciliation failed", it) }
                     }
                 }
             }
@@ -7040,6 +7045,60 @@ private suspend fun restoreSupabaseSession() {
         )
     }
 
+    /**
+     * Rebuild inbox summaries from server truth after the messages channel rejoins.
+     * This repairs unread counts and conversation ordering after dropped realtime events.
+     * If a chat is currently visible, refresh its newest page to fill message gaps too.
+     */
+    private suspend fun reconcileChatAfterRealtimeReconnect() {
+        val serverConversations = chatRepository.fetchConversations()
+        withContext(Dispatchers.Main) {
+            val latest = _uiState.value
+            val localById = latest.conversations.associateBy { it.id }
+            val localByPartner = latest.conversations.associateBy { it.partnerUsername.lowercase() }
+            val reconciled = serverConversations.map { server ->
+                val local = localById[server.id]
+                    ?: localByPartner[server.partnerUsername.lowercase()]
+                server.copy(
+                    messages = local?.messages?.toMutableList() ?: mutableListOf(),
+                    isMuted = local?.isMuted ?: server.isMuted,
+                    // The server's unread count is authoritative; local realtime increments
+                    // are only provisional and may have missed or replayed events.
+                    unreadCount = server.unreadCount,
+                    isMarkedUnread = local?.isMarkedUnread ?: server.isMarkedUnread
+                )
+            }.toMutableList()
+            val knownIds = reconciled.mapTo(mutableSetOf()) { it.id }
+            val knownPartners = reconciled.mapTo(mutableSetOf()) { it.partnerUsername.lowercase() }
+            latest.conversations.filter { local ->
+                local.id.startsWith("local_") ||
+                    (local.id !in knownIds && local.partnerUsername.lowercase() !in knownPartners)
+            }.forEach(reconciled::add)
+            _uiState.value = latest.copy(conversations = reconciled)
+        }
+        persistConversationsNow()
+
+        val latest = _uiState.value
+        val activePartner = latest.activeConversationPartner
+        val visible = chatUiForeground &&
+            !activePartner.isNullOrBlank() &&
+            latest.isOnline &&
+            (latest.selectedTab == MainTab.MESSAGES || latest.isConversationFullScreen)
+        if (visible) {
+            val activeConversation = latest.conversations.firstOrNull {
+                it.partnerUsername.equals(activePartner, true)
+            }
+            if (activeConversation != null && activeConversation.id.isNotBlank() &&
+                !activeConversation.id.startsWith("local_")) {
+                loadConversationHistory(
+                    activeConversation.id,
+                    activeConversation.partnerUsername,
+                    older = false
+                )
+            }
+        }
+    }
+
     private fun handleIncomingRealtimeMessage(msg: ChatMessage, eventType: String) {
         val myId = supabaseService.getCurrentUserId().orEmpty()
         val isMine = msg.isFromMe || (myId.isNotBlank() && msg.senderId == myId)
@@ -7083,6 +7142,21 @@ private suspend fun restoreSupabaseSession() {
         // Delivery/read UPDATEs are not new incoming messages: never increment
         // unread count, show another alert or overwrite last-message summaries.
         if (!eventType.equals("INSERT", ignoreCase = true)) return
+
+        // A replayed INSERT must not increment unread or display a second alert.
+        // Also check the persisted in-memory history so a socket replay after process
+        // recreation is harmless when that message is already cached.
+        val incomingId = msg.id.trim()
+        if (incomingId.isNotBlank()) {
+            val alreadyCached = _uiState.value.conversations.any { conversation ->
+                conversation.messages.any { it.id == incomingId }
+            }
+            if (alreadyCached || !seenRealtimeMessageIds.add(incomingId)) return
+            if (seenRealtimeMessageIds.size > 4096) {
+                seenRealtimeMessageIds.clear()
+                seenRealtimeMessageIds.add(incomingId)
+            }
+        }
         viewModelScope.launch {
             if (msg.id.isNotBlank()) {
                 runCatching { chatRepository.markMessageDelivered(msg.id) }
