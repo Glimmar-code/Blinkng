@@ -51,6 +51,8 @@ class BlinkChatAttachmentUploadWorker(
                 inputData.getInt("albumSize", 1))
         }.getOrDefault(BlinkChatPhotoAlbum.single()) else BlinkChatPhotoAlbum.single()
 
+        val store = OfflineContentStore(applicationContext)
+        if (store.cachedOwnerUsername().isBlank()) return Result.retry()
         val result = MessageMediaService.sendAttachment(
             applicationContext, partner, Uri.fromFile(file), kind, durationMs,
             UUID.fromString(messageId).toString(),
@@ -63,8 +65,7 @@ class BlinkChatAttachmentUploadWorker(
         return result.fold(
             onSuccess = { remote ->
                 val persisted = runCatching {
-                    OfflineContentStore(applicationContext)
-                        .acknowledgeOutboxMessage("temp_attachment_$messageId", partner, remote)
+                    store.acknowledgeOutboxMessage("temp_attachment_$messageId", partner, remote)
                 }.isSuccess
                 if (!persisted) return@fold Result.retry()
                 file.delete()
