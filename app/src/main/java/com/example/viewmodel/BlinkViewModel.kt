@@ -5765,6 +5765,35 @@ private suspend fun restoreSupabaseSession() {
         }
     }
 
+    /** Restore durable non-image attachment metadata so cancel/retry still works after restart. */
+    private fun restoreDurableAttachmentDrafts() {
+        val currentUserId = supabaseService.getCurrentUserId().orEmpty()
+        if (currentUserId.isBlank()) return
+        val directory = java.io.File(appContext.filesDir, "blink-chat-attachment-outbox")
+        directory.listFiles()?.filter { it.name.endsWith(".pending") }?.forEach { marker ->
+            runCatching {
+                val obj = JSONObject(marker.readText())
+                val owner = obj.optString("ownerId")
+                if (owner != currentUserId) return@runCatching
+                val id = UUID.fromString(obj.getString("messageId")).toString()
+                val file = java.io.File(directory, obj.getString("filename"))
+                if (file.canonicalFile.parentFile != directory.canonicalFile ||
+                    !file.isFile || !file.name.startsWith("$id.")) return@runCatching
+                val kind = BlinkChatAttachmentKind.valueOf(obj.getString("kind"))
+                if (kind == BlinkChatAttachmentKind.IMAGE) return@runCatching
+                val album = runCatching {
+                    val albumId = obj.optString("albumId")
+                    if (albumId.isBlank()) BlinkChatPhotoAlbum.single()
+                    else BlinkChatPhotoAlbum.of(albumId, obj.optInt("albumPosition"), obj.optInt("albumSize"))
+                }.getOrDefault(BlinkChatPhotoAlbum.single())
+                pendingAttachments["temp_attachment_$id"] = PendingAttachment(
+                    Uri.fromFile(file), kind, obj.optLong("durationMs"), owner,
+                    obj.optString("caption").take(1024), BlinkChatImageQuality.STANDARD, album
+                )
+            }.onFailure { Log.w(TAG, "Skipped invalid local attachment draft", it) }
+        }
+    }
+
     /**
      * Images are staged in app-private durable storage, then delivered through
      * WorkManager only when the device has internet. Unique names plus the
@@ -5931,6 +5960,21 @@ private suspend fun restoreSupabaseSession() {
                     })
                     persistConversations()
                 }
+                val record = java.io.File(outbox, "$messageId.pending")
+                val json = JSONObject()
+                    .put("messageId", messageId)
+                    .put("ownerId", pending.ownerId)
+                    .put("partner", partner)
+                    .put("filename", durableFile.name)
+                    .put("kind", pending.kind.name)
+                    .put("durationMs", pending.durationMs)
+                    .put("caption", pending.caption)
+                    .put("albumId", pending.album.id ?: "")
+                    .put("albumPosition", pending.album.position)
+                    .put("albumSize", pending.album.size)
+                val writing = java.io.File(outbox, "$messageId.pending.tmp")
+                writing.writeText(json.toString())
+                check(writing.renameTo(record)) { "Could not persist attachment upload." }
                 val request = OneTimeWorkRequestBuilder<BlinkChatAttachmentUploadWorker>()
                     .setConstraints(Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -6039,6 +6083,8 @@ private suspend fun restoreSupabaseSession() {
                 .listFiles()?.filter { it.name.startsWith("$messageId.") }
                 ?.forEach { runCatching { it.delete() } }
         } else {
+            java.io.File(appContext.filesDir, "blink-chat-attachment-outbox")
+                .resolve("$messageId.pending").delete()
             WorkManager.getInstance(appContext).cancelUniqueWork("blink_chat_attachment_$messageId")
             java.io.File(appContext.filesDir, "blink-chat-attachment-outbox")
                 .listFiles()?.filter { it.name.startsWith("$messageId.") }
