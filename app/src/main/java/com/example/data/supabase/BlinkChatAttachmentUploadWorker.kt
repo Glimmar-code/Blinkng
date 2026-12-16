@@ -37,8 +37,13 @@ class BlinkChatAttachmentUploadWorker(
         if (kind == BlinkChatAttachmentKind.IMAGE) return Result.failure()
 
         val service = com.example.data.supabase.SupabaseService()
-        if (!service.restoreSession()) return Result.retry()
-        val token = SupabaseService.accessToken() ?: return Result.retry()
+        if (!service.restoreSession()) {
+            return if (runAttemptCount < 3) Result.retry()
+            else Result.failure(workDataOf("error" to "Sign in again to send this attachment."))
+        }
+        val token = SupabaseService.accessToken()
+            ?: return if (runAttemptCount < 3) Result.retry()
+                else Result.failure(workDataOf("error" to "Sign in again to send this attachment."))
         val actualUser = runCatching {
             val payload = token.split('.').getOrNull(1) ?: return@runCatching ""
             val decoded = Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
