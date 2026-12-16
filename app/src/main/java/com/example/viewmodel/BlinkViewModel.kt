@@ -6030,14 +6030,17 @@ private suspend fun restoreSupabaseSession() {
                 }?.delete()
             }
         }
+        val messageId = tempId.removePrefix("temp_attachment_")
         if (pending.kind == BlinkChatAttachmentKind.IMAGE) {
             java.io.File(appContext.filesDir, "blink-chat-image-outbox")
-                .resolve("${tempId.removePrefix("temp_attachment_")}.pending").delete()
-            WorkManager.getInstance(appContext).cancelUniqueWork(
-                "blink_chat_image_${tempId.removePrefix("temp_attachment_")}"
-            )
-            val messageId = tempId.removePrefix("temp_attachment_")
+                .resolve("$messageId.pending").delete()
+            WorkManager.getInstance(appContext).cancelUniqueWork("blink_chat_image_$messageId")
             java.io.File(appContext.filesDir, "blink-chat-image-outbox")
+                .listFiles()?.filter { it.name.startsWith("$messageId.") }
+                ?.forEach { runCatching { it.delete() } }
+        } else {
+            WorkManager.getInstance(appContext).cancelUniqueWork("blink_chat_attachment_$messageId")
+            java.io.File(appContext.filesDir, "blink-chat-attachment-outbox")
                 .listFiles()?.filter { it.name.startsWith("$messageId.") }
                 ?.forEach { runCatching { it.delete() } }
         }
@@ -8382,6 +8385,7 @@ private suspend fun restoreSupabaseSession() {
         // Account-scoped, queued private picture drafts must never be sent by the
         // next user who signs in on this device.
         WorkManager.getInstance(appContext).cancelAllWorkByTag("blink_chat_picture")
+        WorkManager.getInstance(appContext).cancelAllWorkByTag("blink_chat_attachment")
         BlinkPostOutbox.cancelAll(appContext)
         pendingAttachments.values.forEach { attachment ->
             cleanupPrivatePictureSource(attachment.uri)
