@@ -267,6 +267,57 @@ class OfflineContentStore(context: Context) {
         )
     }
 
+    /**
+     * Persist the server acknowledgement into the account-scoped timeline before
+     * removing its durable outbox row. If the process dies after the RPC succeeds,
+     * the stable client UUID makes the retry idempotent and this cache write repeats.
+     */
+    suspend fun acknowledgeOutboxMessage(
+        localId: String,
+        receiverUsername: String,
+        remote: ChatMessage
+    ) {
+        val owner = cachedOwnerUsername()
+        if (owner.isBlank()) return
+        val current = conversations.first()
+        val canonicalId = remote.conversationId?.takeIf(String::isNotBlank)
+            ?: current.firstOrNull { it.partnerUsername.equals(receiverUsername, true) }?.id
+            ?: "local_${receiverUsername.trim().removePrefix("@").lowercase()}"
+        val index = current.indexOfFirst {
+            it.id == canonicalId || it.partnerUsername.equals(receiverUsername, true)
+        }
+        val base = current.getOrNull(index) ?: ChatConversation(
+            id = canonicalId,
+            partnerUsername = receiverUsername.trim().removePrefix("@"),
+            partnerName = receiverUsername.trim().removePrefix("@"),
+            partnerAvatar = "",
+            isGroup = com.blinkng.shared.BlinkGroupRoute.conversationId(receiverUsername) != null
+        )
+        val confirmed = remote.copy(
+            conversationId = canonicalId,
+            receiverUsername = receiverUsername.trim().removePrefix("@"),
+            isFromMe = true,
+            status = MessageStatus.SENT
+        )
+        val mergedMessages = (base.messages.filterNot { it.id == localId || it.id == confirmed.id } +
+            confirmed).sortedWith(compareBy<ChatMessage> { message ->
+                runCatching { java.time.OffsetDateTime.parse(message.rawTimestamp).toInstant() }
+                    .getOrNull() ?: java.time.Instant.EPOCH
+            }.thenBy { it.id }).toMutableList()
+        val newest = mergedMessages.lastOrNull() ?: confirmed
+        val updated = base.copy(
+            id = canonicalId,
+            lastMessage = newest.text,
+            lastMessageTime = newest.timestamp,
+            lastMessageRawTime = newest.rawTimestamp,
+            messages = mergedMessages,
+            lastOutgoingStatus = newest.status,
+            lastReceiptMessageId = newest.id
+        )
+        val next = current.filterNot { it.id == base.id || it.id == canonicalId } + updated
+        replaceConversations(next, owner)
+    }
+
     suspend fun enqueueMessage(
         localId: String, receiverUsername: String, content: String,
         replyToMessageId: String? = null
