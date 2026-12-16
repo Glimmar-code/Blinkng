@@ -6064,6 +6064,8 @@ private suspend fun restoreSupabaseSession() {
     /** Best effort cancellation: remove only the pending local picture and stop its unique job.
      * Never delete or change a confirmed server message from this control. */
     fun cancelAttachmentMessage(partnerUsername: String, message: ChatMessage) {
+        restoreDurablePictureDrafts()
+        restoreDurableAttachmentDrafts()
         val tempId = message.id
         if (!tempId.startsWith("temp_attachment_") || !message.isFromMe ||
             message.status != MessageStatus.SENDING) return
@@ -8449,6 +8451,8 @@ private suspend fun restoreSupabaseSession() {
         pendingAttachments.clear()
         cancelledImageUploads.clear()
         java.io.File(appContext.filesDir, "blink-chat-image-outbox")
+            .listFiles()?.forEach { runCatching { it.delete() } }
+        java.io.File(appContext.filesDir, "blink-chat-attachment-outbox")
             .listFiles()?.forEach { runCatching { it.delete() } }
         startupPreparedUserIds.clear()
         realtimeManager.disconnect()
