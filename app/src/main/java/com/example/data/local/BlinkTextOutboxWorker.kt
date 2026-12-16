@@ -51,7 +51,10 @@ class BlinkTextOutboxWorker(
                     // Replace the optimistic row and persist the confirmed server message
                     // before deleting the queue. If this write fails, retrying the same
                     // client UUID is safe and the server returns the original message.
-                    store.acknowledgeOutboxMessage(item.localId, item.receiverUsername, remote)
+                    val cached = runCatching {
+                        store.acknowledgeOutboxMessage(item.localId, item.receiverUsername, remote)
+                    }.isSuccess
+                    if (!cached) return Result.retry()
                     store.deleteOutbox(item.localId)
                     runCatching { chat.triggerMessagePushBestEffort(remote.id) }
                 },
