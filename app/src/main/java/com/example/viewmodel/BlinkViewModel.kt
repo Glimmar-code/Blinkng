@@ -5921,9 +5921,14 @@ private suspend fun restoreSupabaseSession() {
                     },
                     caption = pending.caption,
                     imageQuality = pending.imageQuality,
-                    album = pending.album
+                    album = pending.album,
+                    shouldCancel = { cancelledImageUploads.contains(tempId) }
                 ).fold(
                     onSuccess = { message ->
+                        if (cancelledImageUploads.remove(tempId)) {
+                            pendingAttachments.remove(tempId)
+                            return@fold
+                        }
                         pendingAttachments.remove(tempId)
                         // Recorded notes are app-owned temporary cache files.
                         if (pending.kind == BlinkChatAttachmentKind.VOICE &&
@@ -5944,10 +5949,14 @@ private suspend fun restoreSupabaseSession() {
                         withContext(Dispatchers.Main) { fetchSupabaseData() }
                     },
                     onFailure = { error ->
+                        val wasCancelled = cancelledImageUploads.remove(tempId)
                         withContext(Dispatchers.Main) {
                             if (supabaseService.getCurrentUserId() == pending.ownerId) {
-                                updateMessageStatusInState(partner, tempId, MessageStatus.FAILED)
-                                showToast(error.message ?: "Attachment could not be sent. Tap to retry.")
+                                if (wasCancelled) removePendingAttachmentFromState(partner, tempId)
+                                else {
+                                    updateMessageStatusInState(partner, tempId, MessageStatus.FAILED)
+                                    showToast(error.message ?: "Attachment could not be sent. Tap to retry.")
+                                }
                             }
                         }
                     }
@@ -5965,20 +5974,34 @@ private suspend fun restoreSupabaseSession() {
         if (!tempId.startsWith("temp_attachment_") || !message.isFromMe ||
             message.status != MessageStatus.SENDING) return
         val pending = pendingAttachments[tempId] ?: return
-        if (pending.kind != BlinkChatAttachmentKind.IMAGE ||
-            pending.ownerId != supabaseService.getCurrentUserId()) return
+        if (pending.ownerId != supabaseService.getCurrentUserId()) return
+        // The media uploader polls this cancellation flag between transfer stages;
+        // image work additionally has a durable WorkManager request to stop.
         cancelledImageUploads.add(tempId)
         pendingAttachments.remove(tempId)
         cleanupPrivatePictureSource(pending.uri)
-        java.io.File(appContext.filesDir, "blink-chat-image-outbox")
-            .resolve("${tempId.removePrefix("temp_attachment_")}.pending").delete()
-        WorkManager.getInstance(appContext).cancelUniqueWork(
-            "blink_chat_image_${tempId.removePrefix("temp_attachment_")}"
-        )
-        val messageId = tempId.removePrefix("temp_attachment_")
-        java.io.File(appContext.filesDir, "blink-chat-image-outbox")
-            .listFiles()?.filter { it.name.startsWith("$messageId.") }
-            ?.forEach { runCatching { it.delete() } }
+        if (pending.kind == BlinkChatAttachmentKind.VOICE && pending.uri.scheme == "file") {
+            runCatching {
+                java.io.File(pending.uri.path.orEmpty()).takeIf {
+                    it.parentFile == appContext.cacheDir && it.name.startsWith("blink-voice-")
+                }?.delete()
+            }
+        }
+        if (pending.kind == BlinkChatAttachmentKind.IMAGE) {
+            java.io.File(appContext.filesDir, "blink-chat-image-outbox")
+                .resolve("${tempId.removePrefix("temp_attachment_")}.pending").delete()
+            WorkManager.getInstance(appContext).cancelUniqueWork(
+                "blink_chat_image_${tempId.removePrefix("temp_attachment_")}"
+            )
+            val messageId = tempId.removePrefix("temp_attachment_")
+            java.io.File(appContext.filesDir, "blink-chat-image-outbox")
+                .listFiles()?.filter { it.name.startsWith("$messageId.") }
+                ?.forEach { runCatching { it.delete() } }
+        }
+        removePendingAttachmentFromState(partnerUsername, tempId)
+    }
+
+    private fun removePendingAttachmentFromState(partnerUsername: String, tempId: String) {
         val state = _uiState.value
         _uiState.value = state.copy(conversations = state.conversations.map { conversation ->
             if (!conversation.partnerUsername.equals(partnerUsername, true)) conversation
