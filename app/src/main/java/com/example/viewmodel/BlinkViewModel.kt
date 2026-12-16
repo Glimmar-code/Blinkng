@@ -5925,10 +5925,9 @@ private suspend fun restoreSupabaseSession() {
                     shouldCancel = { cancelledImageUploads.contains(tempId) }
                 ).fold(
                     onSuccess = { message ->
-                        if (cancelledImageUploads.remove(tempId)) {
-                            pendingAttachments.remove(tempId)
-                            return@fold
-                        }
+                        // If cancellation raced the final server insert, the server
+                        // acknowledgement wins: keep the confirmed message visible.
+                        cancelledImageUploads.remove(tempId)
                         pendingAttachments.remove(tempId)
                         // Recorded notes are app-owned temporary cache files.
                         if (pending.kind == BlinkChatAttachmentKind.VOICE &&
