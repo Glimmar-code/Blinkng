@@ -5459,11 +5459,11 @@ private suspend fun restoreSupabaseSession() {
         val request = OneTimeWorkRequestBuilder<BlinkTextOutboxWorker>()
             .setConstraints(Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30L, TimeUnit.SECONDS)
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30L, TimeUnit.SECONDS)
             .setInputData(workDataOf("ownerId" to ownerId, "ownerUsername" to username))
             .addTag("blink_text_outbox").build()
         WorkManager.getInstance(appContext).enqueueUniqueWork(
-            "blink_text_outbox_$ownerId", ExistingWorkPolicy.KEEP, request
+            "blink_text_outbox_$ownerId", ExistingWorkPolicy.APPEND_OR_REPLACE, request
         )
     }
 
