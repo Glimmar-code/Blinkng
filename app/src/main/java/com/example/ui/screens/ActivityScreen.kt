@@ -487,6 +487,7 @@ fun ActivityScreen(
                                     item = item,
                                     profile = actorProfiles[item.user],
                                     onProfileClick = onProfileClick,
+                                    // Legacy activity rows have no canonical notification row to archive.
                                     onArchive = {
                                         if (item.id.startsWith("notification:")) {
                                             scope.launch {
