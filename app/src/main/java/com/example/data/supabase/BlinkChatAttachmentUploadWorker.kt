@@ -68,6 +68,7 @@ class BlinkChatAttachmentUploadWorker(
                 }.isSuccess
                 if (!persisted) return@fold Result.retry()
                 file.delete()
+                File(outbox, "$messageId.pending").delete()
                 Result.success(workDataOf("serverMessageId" to remote.id))
             },
             onFailure = { failure ->
