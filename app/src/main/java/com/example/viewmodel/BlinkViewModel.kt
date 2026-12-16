@@ -6017,6 +6017,13 @@ private suspend fun restoreSupabaseSession() {
                             pendingAttachments.remove(tempId)
                             if (info.state == WorkInfo.State.SUCCEEDED) {
                                 cleanupPrivatePictureSource(pending.uri)
+                                if (pending.kind == BlinkChatAttachmentKind.VOICE && pending.uri.scheme == "file") {
+                                    runCatching {
+                                        java.io.File(pending.uri.path.orEmpty()).takeIf {
+                                            it.parentFile == appContext.cacheDir && it.name.startsWith("blink-voice-")
+                                        }?.delete()
+                                    }
+                                }
                                 updateMessageStatusInState(partner, tempId, MessageStatus.SENT)
                                 viewModelScope.launch(Dispatchers.IO) {
                                     runCatching { fetchSupabaseData() }
@@ -6063,7 +6070,7 @@ private suspend fun restoreSupabaseSession() {
         val pending = pendingAttachments[tempId] ?: return
         if (pending.ownerId != supabaseService.getCurrentUserId()) return
         // The media uploader polls this cancellation flag between transfer stages;
-        // image work additionally has a durable WorkManager request to stop.
+        // durable image and non-image WorkManager jobs are also cancelled below.
         cancelledImageUploads.add(tempId)
         pendingAttachments.remove(tempId)
         cleanupPrivatePictureSource(pending.uri)
@@ -6259,7 +6266,10 @@ private suspend fun restoreSupabaseSession() {
             return
         }
         if (failedMessage.id.startsWith("temp_attachment_")) {
-            if (!pendingAttachments.containsKey(failedMessage.id)) restoreDurablePictureDrafts()
+            if (!pendingAttachments.containsKey(failedMessage.id)) {
+                restoreDurablePictureDrafts()
+                restoreDurableAttachmentDrafts()
+            }
             if (pendingAttachments.containsKey(failedMessage.id)) {
                 updateMessageStatusInState(
                     partnerUsername, failedMessage.id, MessageStatus.SENDING
