@@ -9,6 +9,7 @@ import com.blinkng.shared.BlinkChatImageQuality
 import com.blinkng.shared.BlinkChatAttachmentKind
 import com.example.data.supabase.BoundedMessageAttachment
 import com.example.data.supabase.BlinkChatImageUploadWorker
+import com.example.data.supabase.BlinkChatAttachmentUploadWorker
 import androidx.lifecycle.Observer
 import androidx.work.WorkInfo
 import androidx.work.NetworkType
@@ -5891,6 +5892,110 @@ private suspend fun restoreSupabaseSession() {
         }
     }
 
+    private fun enqueueDurableNonImageAttachment(
+        partner: String, tempId: String, pending: PendingAttachment
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val messageId = tempId.removePrefix("temp_attachment_")
+            try {
+                val outbox = java.io.File(appContext.filesDir, "blink-chat-attachment-outbox")
+                    .apply { mkdirs() }
+                val durableFile = BoundedMessageAttachment.open(
+                    appContext, pending.uri, pending.kind
+                ).use { staged ->
+                    java.io.File(outbox, "$messageId.${staged.extension}").also { file ->
+                        staged.file.copyTo(file, overwrite = true)
+                    }
+                }
+                if (cancelledImageUploads.contains(tempId)) {
+                    durableFile.delete()
+                    return@launch
+                }
+                withContext(Dispatchers.Main) {
+                    val current = _uiState.value
+                    _uiState.value = current.copy(conversations = current.conversations.map { conversation ->
+                        if (!conversation.partnerUsername.equals(partner, true)) conversation
+                        else conversation.copy(messages = conversation.messages.map { message ->
+                            if (message.id == tempId && message.status == MessageStatus.SENDING) {
+                                message.copy(
+                                    localAttachmentUri = Uri.fromFile(durableFile).toString(),
+                                    attachedVideoUrl = Uri.fromFile(durableFile).toString()
+                                        .takeIf { pending.kind == BlinkChatAttachmentKind.VIDEO },
+                                    attachedAudioUrl = Uri.fromFile(durableFile).toString()
+                                        .takeIf { pending.kind == BlinkChatAttachmentKind.AUDIO || pending.kind == BlinkChatAttachmentKind.VOICE },
+                                    attachedDocumentUrl = Uri.fromFile(durableFile).toString()
+                                        .takeIf { pending.kind == BlinkChatAttachmentKind.DOCUMENT }
+                                )
+                            } else message
+                        }.toMutableList())
+                    })
+                    persistConversations()
+                }
+                val request = OneTimeWorkRequestBuilder<BlinkChatAttachmentUploadWorker>()
+                    .setConstraints(Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30L, TimeUnit.SECONDS)
+                    .setInputData(workDataOf(
+                        "ownerId" to pending.ownerId,
+                        "partner" to partner,
+                        "messageId" to messageId,
+                        "filename" to durableFile.name,
+                        "kind" to pending.kind.name,
+                        "durationMs" to pending.durationMs,
+                        "caption" to pending.caption,
+                        "albumId" to (pending.album.id ?: ""),
+                        "albumPosition" to pending.album.position,
+                        "albumSize" to pending.album.size
+                    ))
+                    .addTag("blink_chat_attachment").build()
+                WorkManager.getInstance(appContext).enqueueUniqueWork(
+                    "blink_chat_attachment_$messageId", ExistingWorkPolicy.KEEP, request
+                )
+                withContext(Dispatchers.Main) {
+                    val workManager = WorkManager.getInstance(appContext)
+                    val source = workManager.getWorkInfoByIdLiveData(request.id)
+                    val observer = object : Observer<WorkInfo?> {
+                        override fun onChanged(info: WorkInfo?) {
+                            if (info == null) return
+                            if (supabaseService.getCurrentUserId() != pending.ownerId) {
+                                source.removeObserver(this)
+                                chatImageObservers.removeAll { it.first === source && it.second === this }
+                                return
+                            }
+                            if (info.progress.getInt("progress", 0) > 0) {
+                                updateAttachmentProgressInState(
+                                    partner, tempId, info.progress.getInt("progress", 0)
+                                )
+                            }
+                            if (!info.state.isFinished) return
+                            source.removeObserver(this)
+                            chatImageObservers.removeAll { it.first === source && it.second === this }
+                            pendingAttachments.remove(tempId)
+                            if (info.state == WorkInfo.State.SUCCEEDED) {
+                                cleanupPrivatePictureSource(pending.uri)
+                                updateMessageStatusInState(partner, tempId, MessageStatus.SENT)
+                                viewModelScope.launch(Dispatchers.IO) {
+                                    runCatching { fetchSupabaseData() }
+                                }
+                            } else {
+                                updateMessageStatusInState(partner, tempId, MessageStatus.FAILED)
+                                showToast(info.outputData.getString("error")
+                                    ?: "Attachment wasn't sent. Tap to retry.")
+                            }
+                        }
+                    }
+                    chatImageObservers.add(source to observer)
+                    source.observeForever(observer)
+                }
+            } catch (failure: Exception) {
+                withContext(Dispatchers.Main) {
+                    updateMessageStatusInState(partner, tempId, MessageStatus.FAILED)
+                    showToast(failure.message ?: "Could not queue attachment. Tap to retry.")
+                }
+            }
+        }
+    }
+
     private fun dispatchAttachment(partner: String, tempId: String) {
         val pending = pendingAttachments[tempId] ?: return
         if (pending.ownerId != supabaseService.getCurrentUserId()) {
@@ -5902,68 +6007,7 @@ private suspend fun restoreSupabaseSession() {
             enqueueImageAttachment(partner, tempId, pending)
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            if (!activeOutboxIds.add(tempId)) return@launch
-            try {
-                var reportedProgress = -5
-                MessageMediaService.sendAttachment(
-                    appContext, partner, pending.uri, pending.kind, pending.durationMs,
-                    tempId.removePrefix("temp_attachment_"),
-                    onUploadProgress = { percent ->
-                        if (percent == 100 || percent >= reportedProgress + 5) {
-                            reportedProgress = percent
-                            viewModelScope.launch(Dispatchers.Main) {
-                                if (supabaseService.getCurrentUserId() == pending.ownerId) {
-                                    updateAttachmentProgressInState(partner, tempId, percent)
-                                }
-                            }
-                        }
-                    },
-                    caption = pending.caption,
-                    imageQuality = pending.imageQuality,
-                    album = pending.album,
-                    shouldCancel = { cancelledImageUploads.contains(tempId) }
-                ).fold(
-                    onSuccess = { message ->
-                        // If cancellation raced the final server insert, the server
-                        // acknowledgement wins: keep the confirmed message visible.
-                        cancelledImageUploads.remove(tempId)
-                        pendingAttachments.remove(tempId)
-                        // Recorded notes are app-owned temporary cache files.
-                        if (pending.kind == BlinkChatAttachmentKind.VOICE &&
-                            pending.uri.scheme == "file") {
-                            runCatching {
-                                java.io.File(pending.uri.path.orEmpty()).takeIf {
-                                    it.parentFile == appContext.cacheDir &&
-                                        it.name.startsWith("blink-voice-")
-                                }?.delete()
-                            }
-                        }
-                        withContext(Dispatchers.Main) {
-                            if (supabaseService.getCurrentUserId() == pending.ownerId) {
-                                replaceMessageInState(partner, tempId, message.copy(status = MessageStatus.SENT))
-                            }
-                        }
-                        persistConversationsNow()
-                        withContext(Dispatchers.Main) { fetchSupabaseData() }
-                    },
-                    onFailure = { error ->
-                        val wasCancelled = cancelledImageUploads.remove(tempId)
-                        withContext(Dispatchers.Main) {
-                            if (supabaseService.getCurrentUserId() == pending.ownerId) {
-                                if (wasCancelled) removePendingAttachmentFromState(partner, tempId)
-                                else {
-                                    updateMessageStatusInState(partner, tempId, MessageStatus.FAILED)
-                                    showToast(error.message ?: "Attachment could not be sent. Tap to retry.")
-                                }
-                            }
-                        }
-                    }
-                )
-            } finally {
-                activeOutboxIds.remove(tempId)
-            }
-        }
+        enqueueDurableNonImageAttachment(partner, tempId, pending)
     }
 
     /** Best effort cancellation: remove only the pending local picture and stop its unique job.
