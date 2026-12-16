@@ -313,8 +313,8 @@ class OfflineContentStore(context: Context) {
             lastMessageTime = newest.timestamp,
             lastMessageRawTime = newest.rawTimestamp,
             messages = mergedMessages,
-            lastOutgoingStatus = newest.status,
-            lastReceiptMessageId = newest.id
+            lastOutgoingStatus = if (newest.isFromMe) newest.status else base.lastOutgoingStatus,
+            lastReceiptMessageId = if (newest.isFromMe) newest.id else base.lastReceiptMessageId
         )
         val next = current.filterNot { it.id == base.id || it.id == canonicalId } + updated
         replaceConversations(next, owner)
