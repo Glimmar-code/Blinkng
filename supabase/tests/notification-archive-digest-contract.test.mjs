@@ -23,3 +23,23 @@ assert.match(migration, /digest_consent_at timestamptz/);
 assert.match(migration, /delivery remains disabled/);
 assert.doesNotMatch(migration, /net\.http_post|send-email|brevo|cron\.schedule/);
 console.log('PASS notification archive ownership and digest consent contracts');
+
+const service = fs.readFileSync(
+  new URL('../../app/src/main/java/com/example/data/supabase/SupabaseService.kt', import.meta.url),
+  'utf8',
+);
+assert.match(service, /suspend fun archiveNotification\(activityId: String\)/);
+assert.match(service, /suspend fun restoreNotification\(activityId: String\)/);
+assert.match(service, /rpc\/blink_archive_notification/);
+assert.match(service, /rpc\/blink_restore_notification/);
+assert.match(service, /archived_at=is\.null/);
+
+const inbox = fs.readFileSync(
+  new URL('../../app/src/main/java/com/example/ui/screens/ActivityScreen.kt', import.meta.url),
+  'utf8',
+);
+assert.match(inbox, /Text\("Archive"/);
+assert.match(inbox, /showSnackbar\([\s\S]*actionLabel = "Undo"/);
+assert.match(inbox, /profileService\.restoreNotification\(item\.id\)/);
+assert.match(inbox, /locallyArchivedIds/);
+console.log('PASS Android notification archive, inbox filtering and undo contracts');
