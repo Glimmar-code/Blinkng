@@ -5951,7 +5951,7 @@ private suspend fun restoreSupabaseSession() {
                                     attachedVideoUrl = Uri.fromFile(durableFile).toString()
                                         .takeIf { pending.kind == BlinkChatAttachmentKind.VIDEO },
                                     attachedAudioUrl = Uri.fromFile(durableFile).toString()
-                                        .takeIf { pending.kind == BlinkChatAttachmentKind.AUDIO || pending.kind == BlinkChatAttachmentKind.VOICE },
+                                        .takeIf { pending.kind == BlinkChatAttachmentKind.VOICE },
                                     attachedDocumentUrl = Uri.fromFile(durableFile).toString()
                                         .takeIf { pending.kind == BlinkChatAttachmentKind.DOCUMENT }
                                 )
