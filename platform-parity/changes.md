@@ -2010,3 +2010,9 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 - **PARITY-EXCEPTION: android-notification-quick-reply-idempotency-20261211** — This change persists a stable client message UUID in Android RemoteInput/WorkManager work so retries of the same OS notification reply cannot create duplicate chat messages. It changes only Android's native notification receiver and worker; the shared chat send/RPC contract is unchanged.
 - **Windows equivalent:** Windows continues to send chat messages through the desktop conversation composer and its existing message-send path. This PR does not add a Windows toast/notification inline-reply surface or change desktop message semantics; native Windows notification actions require a separate desktop UX and retry-lifecycle implementation.
 - **Scope:** This exception covers Android notification-action identity and retry handling only. It does not waive shared chat correctness, authorization, or backend checks.
+
+## 2026-12-11 — Android chat reliability and reaction updates (PR #721)
+
+- **PARITY-EXCEPTION: android-chat-reliability-reactions-20261211** — This PR hardens the Android Compose messaging surface, Android media/voice-note handoff, message ordering in the Android ViewModel, and Supabase realtime reaction refresh. It preserves the existing message and reaction server contracts; it does not introduce a new cross-platform user capability or change authorization.
+- **Windows equivalent:** Windows retains its native desktop messaging, media, ordering and reaction presentation paths against the same message/reaction backend contract. Android Compose, Android URI/voice capture and Android lifecycle details have no direct Windows UI equivalent and are not claimed as desktop changes.
+- **Scope:** This exception is limited to Android-native implementation details. Shared backend and security checks remain required.
