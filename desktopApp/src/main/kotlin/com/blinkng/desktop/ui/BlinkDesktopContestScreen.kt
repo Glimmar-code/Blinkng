@@ -198,7 +198,10 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
                         }
                     }
                     item { Text("Contest editions", style = MaterialTheme.typography.titleLarge) }
-                    items(topicContests, key = { it.optString("id") }) { contest ->
+                    val safeTopicContests = topicContests
+                        .filter { it.optString("id").trim().isNotEmpty() }
+                        .distinctBy { it.optString("id").trim() }
+                    items(safeTopicContests, key = { "topic-contest:${it.optString("id").trim()}" }) { contest ->
                         Surface(Modifier.fillMaxWidth().clickable { selected = contest.optString("id") },
                             color = Color(0xFF0B1626), shape = RoundedCornerShape(14.dp)) {
                             Column(Modifier.padding(12.dp)) {
@@ -235,8 +238,12 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
             Text("Explore all topics", style = MaterialTheme.typography.titleLarge)
             LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(topics.filter { it.optString("name").contains(topicQuery, true) ||
-                    it.optString("category").contains(topicQuery, true) }, key = { it.optString("id") }) { topic ->
+                val safeTopics = topics.filter { topic ->
+                    topic.optString("id").trim().isNotEmpty() &&
+                        (topic.optString("name").contains(topicQuery, true) ||
+                            topic.optString("category").contains(topicQuery, true))
+                }.distinctBy { it.optString("id").trim() }
+                items(safeTopics, key = { "topic:${it.optString("id").trim()}" }) { topic ->
                     Surface(Modifier.fillMaxWidth().clickable { selectedTopic = topic.optString("id") },
                         color = Color(0xFF111C2B), shape = RoundedCornerShape(12.dp)) {
                         Column(Modifier.padding(10.dp)) {
@@ -253,9 +260,11 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
                 }
             }
             val rows = contests.filter { BlinkContestPolicy.section(it.optString("status")) == tab }
+                .filter { it.optString("id").trim().isNotEmpty() }
+                .distinctBy { it.optString("id").trim() }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (rows.isEmpty()) item { Text("No contests in this section yet.") }
-                items(rows, key = { it.optString("id") }) { c ->
+                items(rows, key = { "contest:${it.optString("id").trim()}" }) { c ->
                     Surface(
                         color = Color(0xFF0B1626), shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth().clickable {
@@ -521,7 +530,10 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
                                 TextButton(onClick = { revision++ }) { Text("Retry search") }
                             }
                         }
-                        items(searchResults, key = { "directory-" + it.optString("id") }) { candidate ->
+                        val safeSearchResults = searchResults
+                            .filter { it.optString("id").trim().isNotEmpty() }
+                            .distinctBy { it.optString("id").trim() }
+                        items(safeSearchResults, key = { "directory:${it.optString("id").trim()}" }) { candidate ->
                             ElevatedCard {
                                 Row(Modifier.fillMaxWidth().padding(12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -585,7 +597,10 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
                     item { Text("Top 20 · " + d.optInt("total_ranked") + " ranked contestants",
                         style = MaterialTheme.typography.titleLarge) }
                     if (leaders.isEmpty()) item { Text("No approved contestants yet.") }
-                    items(leaders, key = { it.optString("id") }) { entry ->
+                    val safeLeaders = leaders
+                        .filter { it.optString("id").trim().isNotEmpty() }
+                        .distinctBy { it.optString("id").trim() }
+                    items(safeLeaders, key = { "leaderboard:${it.optString("id").trim()}" }) { entry ->
                         ElevatedCard {
                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("#" + entry.optInt("rank"), fontWeight = FontWeight.Bold)
