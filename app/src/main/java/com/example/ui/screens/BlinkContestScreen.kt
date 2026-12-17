@@ -1013,8 +1013,12 @@ fun BlinkContestScreen(
                             candidate.optString("username"), 70.dp)
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text("@" + candidate.optString("username"),
+                            Text(candidate.optString("name").takeIf { it.isNotBlank() && it != "null" }
+                                ?: ("@" + candidate.optString("username")),
                                 fontWeight = FontWeight.Bold)
+                            Text("@" + candidate.optString("username"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp)
                             Text("Rank #" + candidate.optInt("rank") + " · " +
                                 votes + " votes", color = MaterialTheme.colorScheme.primary)
                         }
