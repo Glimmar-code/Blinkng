@@ -85,15 +85,22 @@ object MessageMediaService {
                 if (!response.isSuccessful) throw IllegalStateException(error(raw, "Could not open private media."))
                 val obj = JSONObject(raw)
                 val signed = obj.optString("signedURL").ifBlank { obj.optString("signedUrl") }
-                when {
+                val base = java.net.URI(SupabaseConfig.url.trimEnd('/') + "/")
+                val candidate = when {
                     signed.isBlank() -> null
-                    signed.startsWith("https://") &&
-                        signed.startsWith(SupabaseConfig.url.trimEnd('/')) -> signed
-                    signed.startsWith("/storage/v1/") ->
-                        SupabaseConfig.url.trimEnd('/') + signed
-                    signed.startsWith("/object/") ->
-                        SupabaseConfig.url.trimEnd('/') + "/storage/v1" + signed
+                    signed.startsWith("https://") -> signed
+                    signed.startsWith("/storage/v1/") -> base.resolve(signed).toString()
+                    signed.startsWith("/object/") -> base.resolve("/storage/v1" + signed).toString()
                     else -> null
+                }
+                candidate?.takeIf { value ->
+                    runCatching {
+                        val parsed = java.net.URI(value)
+                        parsed.scheme == "https" &&
+                            parsed.host.equals(base.host, ignoreCase = true) &&
+                            parsed.port == base.port &&
+                            parsed.userInfo == null
+                    }.getOrDefault(false)
                 }
             }
         }.getOrNull()
@@ -649,14 +656,19 @@ object MessageMediaService {
                 JSONArray(raw.ifBlank { "[]" }).optJSONObject(0)
             }
             if (previous != null) {
-                check(previous.optString("sender_id") == senderId &&
-                    previous.optString("conversation_id") == conversationId) {
-                    "Attachment message ID belongs to a different conversation."
-                }
                 val stored = previous.optString("media_url")
-                val url = if (stored.startsWith("$PRIVATE_BUCKET:conversations/$conversationId/users/")) {
-                    signedUrl(stored.removePrefix("$PRIVATE_BUCKET:"))
-                } else null
+                val expectedObjectPrefix =
+                    "conversations/$conversationId/users/$senderId/${normalized}s/$stableMessageId."
+                check(
+                    previous.optString("sender_id") == senderId &&
+                        previous.optString("conversation_id") == conversationId &&
+                        previous.optString("message_type").equals(normalized, ignoreCase = true) &&
+                        stored.startsWith("$PRIVATE_BUCKET:$expectedObjectPrefix")
+                ) {
+                    "Attachment message ID is already used by a different message or file type."
+                }
+                val objectPath = stored.removePrefix("$PRIVATE_BUCKET:")
+                val url = signedUrl(objectPath)
                 return@withContext Result.success(
                     ChatMessage(
                         id = stableMessageId, conversationId = conversationId,
@@ -668,6 +680,7 @@ object MessageMediaService {
                         attachedImageUrl = url.takeIf { normalized == "image" },
                         attachedVideoUrl = url.takeIf { normalized == "video" },
                         attachedAudioUrl = url.takeIf { normalized == "voice" || normalized == "audio" },
+                        voiceAudioUrl = url.takeIf { normalized == "voice" },
                         attachedDocumentUrl = url.takeIf { normalized == "document" },
                         attachmentName = previous.optString("content")
                     )
@@ -736,6 +749,7 @@ object MessageMediaService {
                         attachedImageUrl = url.takeIf { normalized == "image" },
                         attachedVideoUrl = url.takeIf { normalized == "video" },
                         attachedAudioUrl = url.takeIf { normalized == "audio" || normalized == "voice" },
+                        voiceAudioUrl = url.takeIf { normalized == "voice" },
                         attachedDocumentUrl = url.takeIf { normalized == "document" },
                         attachmentName = name,
                         attachmentMimeType = staged.mime
@@ -775,6 +789,7 @@ object MessageMediaService {
                 attachedImageUrl = resolve(message.attachedImageUrl),
                 attachedVideoUrl = resolve(message.attachedVideoUrl),
                 attachedAudioUrl = resolve(message.attachedAudioUrl),
+                voiceAudioUrl = resolve(message.voiceAudioUrl),
                 attachedDocumentUrl = resolve(message.attachedDocumentUrl)
             )
         }
@@ -827,6 +842,7 @@ object MessageMediaService {
                             attachedImageUrl = playable.takeIf { media.kind == "image" } ?: message.attachedImageUrl,
                             attachedVideoUrl = playable.takeIf { media.kind == "video" } ?: message.attachedVideoUrl,
                             attachedAudioUrl = playable.takeIf { media.kind == "audio" || media.kind == "voice" } ?: message.attachedAudioUrl,
+                            voiceAudioUrl = playable.takeIf { media.kind == "voice" } ?: message.voiceAudioUrl,
                             attachedDocumentUrl = playable.takeIf { media.kind == "document" } ?: message.attachedDocumentUrl,
                             attachmentName = message.attachmentName ?: media.name.takeIf { media.kind == "document" }
                         )

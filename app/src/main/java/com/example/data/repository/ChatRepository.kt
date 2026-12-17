@@ -116,8 +116,9 @@ class ChatRepository(
         val merged = LinkedHashMap<String, ChatConversation>()
         // Group RLS rows must override the legacy summary RPC's per-member
         // pseudodirect rows; only active participant IDs are considered.
-        val groupConversations = runCatching { fetchActiveGroupConversations() }
-            .getOrDefault(emptyList())
+        // Do not silently turn a failed group-membership request into an empty inbox.
+        // Surface the failure so the caller can retain its cached conversations and retry.
+        val groupConversations = fetchActiveGroupConversations()
         var beforeAt: String? = null
         var beforeId: String? = null
         var pageNumber = 0
@@ -177,13 +178,26 @@ class ChatRepository(
                 return org.json.JSONArray(response.body?.string().orEmpty().ifBlank { "[]" })
             }
         }
-        val membershipRows = fetch(
-            "conversation_participants?select=conversation_id" +
-                "&user_id=eq.$owner&left_at=is.null&limit=1000"
-        )
-        val groupIds = (0 until membershipRows.length()).mapNotNull { index ->
-            membershipRows.optJSONObject(index)?.optString("conversation_id")
-                ?.takeIf { runCatching { java.util.UUID.fromString(it) }.isSuccess }
+        // PostgREST caps a single response; page until the server returns a short page.
+        // Offset advances by the actual number received to avoid dropping memberships
+        // when the account has more than 1,000 active conversations.
+        val membershipRows = mutableListOf<org.json.JSONObject>()
+        var membershipOffset = 0
+        while (true) {
+            val page = fetch(
+                "conversation_participants?select=conversation_id" +
+                    "&user_id=eq.$owner&left_at=is.null&order=conversation_id.asc" +
+                    "&limit=1000&offset=$membershipOffset"
+            )
+            repeat(page.length()) { index ->
+                page.optJSONObject(index)?.let(membershipRows::add)
+            }
+            if (page.length() < 1000) break
+            membershipOffset += page.length()
+        }
+        val groupIds = membershipRows.mapNotNull { row ->
+            row.optString("conversation_id")
+                .takeIf { runCatching { java.util.UUID.fromString(it) }.isSuccess }
         }.distinct()
         if (groupIds.isEmpty()) return emptyList()
 
@@ -451,6 +465,9 @@ class ChatRepository(
         val uid = supabaseService.getCurrentUserId()
             ?: return@withContext Result.failure(Exception("Please sign in again."))
 
+        val validReplyId = replyToMessageId
+            ?.takeIf { id -> runCatching { java.util.UUID.fromString(id) }.isSuccess }
+
         suspend fun request(): okhttp3.Response {
             val token = SupabaseService.accessToken()
                 ?: throw IllegalStateException("Your session has expired. Please sign in again.")
@@ -458,10 +475,11 @@ class ChatRepository(
                 put("p_receiver_username", receiver)
                 put("p_content", cleanText)
                 put("p_client_message_id", java.util.UUID.fromString(clientMessageId).toString())
+                put("p_reply_to_message_id", validReplyId ?: JSONObject.NULL)
             }
             return client.newCall(
                 Request.Builder()
-                     .url("${SupabaseConfig.url.trimEnd('/')}/rest/v1/rpc/blink_send_direct_text_idempotent")
+                     .url("${SupabaseConfig.url.trimEnd('/')}/rest/v1/rpc/send_message_v3")
                     .addHeader("apikey", SupabaseConfig.anonKey)
                     .addHeader("Authorization", "Bearer $token")
                     .addHeader("Content-Type", "application/json")
@@ -499,12 +517,6 @@ class ChatRepository(
                 } ?: Instant.now().toString()
                 if (messageId.isBlank() || conversationId.isBlank()) {
                     return@withContext Result.failure(Exception("Message confirmation was incomplete."))
-                }
-
-                val validReplyId = replyToMessageId
-                    ?.takeIf { id -> runCatching { java.util.UUID.fromString(id) }.isSuccess }
-                if (validReplyId != null) {
-                    runCatching { setMessageReply(messageId, validReplyId) }
                 }
 
                 Result.success(
