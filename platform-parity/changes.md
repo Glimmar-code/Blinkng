@@ -10,6 +10,7 @@
 - **PARITY-EXCEPTION: android-notification-archive-undo-20261216** — Android adds a native Compose Archive action and Undo snackbar to the notification inbox, backed by authenticated owner-scoped Supabase archive/restore RPCs. The archived timestamp and RPC authorization contract are shared backend behavior; this PR does not implement a Windows archive control.
 - **Windows equivalent:** The Windows desktop inbox retains its existing notification display and read/unread actions. Archive/restore is not yet exposed in the desktop UI; a separate desktop implementation can use the same authenticated RPC contract. No existing Windows notification capability is removed.
 - **Scope:** This exception is limited to the Android inbox action and client adapter. It does not waive migration safety, backend authorization, or Windows quality checks.
+
 ## 2026-12-11 — Android media lifecycle and shake-sensor overhead (PR #722)
 
 - **PARITY-EXCEPTION: android-media-lifecycle-shake-sensor-20261211** — This PR avoids registering Android's accelerometer when shake-to-report is disabled and manages Android ExoPlayer/voice-player lifecycle while the app backgrounds. These are platform resource-lifecycle optimizations; they do not alter shared media, notification, reporting or playback contracts.
@@ -2005,12 +2006,22 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 
 
 ## 2026-12-11 — Android notification quick-reply retry identity (PR #724)
+
 - **PARITY-EXCEPTION: android-notification-quick-reply-idempotency-20261211** — This change persists a stable client message UUID in Android RemoteInput/WorkManager work so retries of the same OS notification reply cannot create duplicate chat messages. It changes only Android's native notification receiver and worker; the shared chat send/RPC contract is unchanged.
 - **Windows equivalent:** Windows continues to send chat messages through the desktop conversation composer and its existing message-send path. This PR does not add a Windows toast/notification inline-reply surface or change desktop message semantics; native Windows notification actions require a separate desktop UX and retry-lifecycle implementation.
 - **Scope:** This exception covers Android notification-action identity and retry handling only. It does not waive shared chat correctness, authorization, or backend checks.
+
+
+## 2026-12-13 — Android unread-message notification recovery pagination (PR #725)
+
+- **PARITY-EXCEPTION: android-unread-notification-recovery-pagination-20261213** — This change paginates the Android WorkManager background recovery of unread-message notification candidates and baselines all historical rows on a fresh install. It changes the Android background notification adapter plus a backward-compatible RPC overload; it does not change unread state, message visibility, or the shared conversation contract.
+- **Windows equivalent:** Windows continues to use its desktop notification and conversation-loading flows; it does not run Android WorkManager or Android heads-up notification recovery. The desktop unread conversation list remains the user-facing history, and any desktop background notification-recovery enhancement requires a separate native implementation.
+- **Scope:** This exception covers Android-only background notification delivery/recovery. It does not waive RPC authorization, pagination correctness, migration safety, or shared unread-message behavior.
+
 ## 2026-12-06 — Android Market contact-intent wiring (PR #711)
 - **PARITY-EXCEPTION: android-market-contact-intent-wiring-20261206** — This PR wires Android product-detail contact taps to the existing `record_market_contact` RPC through the Android Supabase service. The server-side deduplication, authorization and channel contract remain unchanged, and the Android UI continues to launch the existing chat/WhatsApp/phone actions.
 - **Windows equivalent:** Windows retains its existing desktop Market contact affordances and shared channel policy; separate desktop event wiring can be validated in a follow-up Windows-native change. This PR does not claim new Windows analytics or contact UI.
+
 ## 2026-12-08 — Market Phase 1 seller contact insights (Testlab)
 - **Shared contract:** Android and Windows use `MarketContactChannel`, `MarketContactPolicy`, the existing `record_market_contact` RPC and owner-only `market_contact_summary` RPC. New listings default to private in-app Blink chat; sellers must explicitly opt into listing-level phone or WhatsApp contact and supply a valid number. Profile/enrollment contact details are not copied into a listing by default.
 - **Android:** Listing creation now captures channel choices and opt-in phone/WhatsApp numbers; product detail renders only enabled and reachable channels, starts calls through the system dialer, records contact intent best-effort, and presents animated seller counts with loading, empty and unavailable states.
