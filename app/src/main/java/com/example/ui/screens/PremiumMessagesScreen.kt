@@ -3464,11 +3464,13 @@ private fun ChatHeader(
             palette = palette,
             size = 42.dp,
             emphasizeRing = false,
-            modifier = Modifier.clickable(onClick = onProfileClick)
+            modifier = if (conversation.isGroup) Modifier else Modifier.clickable(onClick = onProfileClick)
         )
         Spacer(Modifier.width(9.dp))
         Column(
-            modifier = Modifier.weight(1f).clickable(onClick = onProfileClick),
+            modifier = Modifier.weight(1f).then(
+                if (conversation.isGroup) Modifier else Modifier.clickable(onClick = onProfileClick)
+            ),
             verticalArrangement = Arrangement.Center
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
