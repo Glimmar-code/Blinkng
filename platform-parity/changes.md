@@ -2003,3 +2003,10 @@ The Android composer accepts an optional trending-tag loader so native and Robol
 The PR adds the native Android Compose spin-entry and welcome-offer presentation, plus its Android-side service wiring. This is an Android-specific UI and lifecycle surface; it does not change the shared reward eligibility or server-authoritative redemption contract.
 
 **Windows equivalent:** Windows retains its native desktop navigation and existing reward presentation. It does not claim pixel-identical Android spin-entry or Compose welcome-offer UI; any future desktop entry will use the same server-side reward contract and native desktop UX. This exception does not waive shared backend, migration-safety, or Windows build checks.
+
+
+## 2026-12-11 — Android notification quick-reply retry identity (PR #724)
+
+- **PARITY-EXCEPTION: android-notification-quick-reply-idempotency-20261211** — This change persists a stable client message UUID in Android RemoteInput/WorkManager work so retries of the same OS notification reply cannot create duplicate chat messages. It changes only Android's native notification receiver and worker; the shared chat send/RPC contract is unchanged.
+- **Windows equivalent:** Windows continues to send chat messages through the desktop conversation composer and its existing message-send path. This PR does not add a Windows toast/notification inline-reply surface or change desktop message semantics; native Windows notification actions require a separate desktop UX and retry-lifecycle implementation.
+- **Scope:** This exception covers Android notification-action identity and retry handling only. It does not waive shared chat correctness, authorization, or backend checks.
