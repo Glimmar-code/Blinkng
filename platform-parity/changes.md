@@ -1999,14 +1999,13 @@ The Android composer accepts an optional trending-tag loader so native and Robol
 ## 2026-12-13 — Android spin and welcome offer presentation (PR #720)
 
 ### PARITY-EXCEPTION: android-blink-spin-entry-and-welcome-offer-20261213
-
 The PR adds the native Android Compose spin-entry and welcome-offer presentation, plus its Android-side service wiring. This is an Android-specific UI and lifecycle surface; it does not change the shared reward eligibility or server-authoritative redemption contract.
-
 **Windows equivalent:** Windows retains its native desktop navigation and existing reward presentation. It does not claim pixel-identical Android spin-entry or Compose welcome-offer UI; any future desktop entry will use the same server-side reward contract and native desktop UX. This exception does not waive shared backend, migration-safety, or Windows build checks.
-
-
 ## 2026-12-11 — Android notification quick-reply retry identity (PR #724)
-
 - **PARITY-EXCEPTION: android-notification-quick-reply-idempotency-20261211** — This change persists a stable client message UUID in Android RemoteInput/WorkManager work so retries of the same OS notification reply cannot create duplicate chat messages. It changes only Android's native notification receiver and worker; the shared chat send/RPC contract is unchanged.
 - **Windows equivalent:** Windows continues to send chat messages through the desktop conversation composer and its existing message-send path. This PR does not add a Windows toast/notification inline-reply surface or change desktop message semantics; native Windows notification actions require a separate desktop UX and retry-lifecycle implementation.
 - **Scope:** This exception covers Android notification-action identity and retry handling only. It does not waive shared chat correctness, authorization, or backend checks.
+## 2026-12-06 — Broadcast UI parity boundary for PR #707
+- **PARITY-EXCEPTION: pr-707-broadcast-android-native-ui-20261206** — PR #707 carries the existing Android broadcast repository/ViewModel/service files while repairing the feed backend client. These Android-native files are the already-reviewed broadcast UI/backend adapter surface; the repair does not add a new user capability beyond that feature branch.
+- **Windows equivalent:** Windows retains the existing native Announcements/broadcast presentation and shared broadcast contract from the originating feature work. Android Compose/service implementation details are not duplicated in desktop code; Windows parity and build checks remain required.
+- **Scope:** This exception covers only `SupabaseBroadcastRepository.kt`, `SupabaseService.kt`, and `BlinkBroadcastViewModel.kt` for the PR #707 repair branch. It does not waive Android compilation, runtime, release, or Windows build validation.
