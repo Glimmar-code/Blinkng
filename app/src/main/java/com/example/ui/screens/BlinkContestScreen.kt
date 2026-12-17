@@ -371,8 +371,9 @@ fun BlinkContestScreen(
                 val filteredTopics = topicRows.filter {
                     it.optString("name").contains(topicQuery, true) ||
                         it.optString("category").contains(topicQuery, true)
-                }
-                items(filteredTopics, key = { it.optString("id") }) { topic ->
+                }.filter { it.optString("id").trim().isNotEmpty() }
+                    .distinctBy { it.optString("id").trim() }
+                items(filteredTopics, key = { "contest-topic:${it.optString("id").trim()}" }) { topic ->
                     ElevatedCard(
                         modifier = Modifier.fillMaxWidth().clickable {
                             selectedTopicId = topic.optString("id")
@@ -443,7 +444,9 @@ fun BlinkContestScreen(
                             }
                         }
                     }
-                    itemsIndexed(rows, key = { _, row -> row.optString("id") }) { index, contest ->
+                    val safeContestRows = rows.filter { it.optString("id").trim().isNotEmpty() }
+                        .distinctBy { it.optString("id").trim() }
+                    itemsIndexed(safeContestRows, key = { _, row -> "contest:${row.optString("id").trim()}" }) { index, contest ->
                         Box(Modifier.contestEntrance(index)) {
                             BlinkContestHeroCard(contest) {
                                 invitedEntryId = null
@@ -532,7 +535,9 @@ fun BlinkContestScreen(
                         }
                     }
                     item { Text("Contest editions", fontWeight = FontWeight.Bold, fontSize = 18.sp) }
-                    items(topicContests, key = { it.optString("id") }) { contest ->
+                    val safeTopicContests = topicContests.filter { it.optString("id").trim().isNotEmpty() }
+                        .distinctBy { it.optString("id").trim() }
+                    items(safeTopicContests, key = { "topic-contest:${it.optString("id").trim()}" }) { contest ->
                         ElevatedCard(Modifier.fillMaxWidth().clickable {
                             selectedId = contest.optString("id")
                         }) {
@@ -891,7 +896,10 @@ fun BlinkContestScreen(
                                 TextButton(onClick = { revision++ }) { Text("Retry search") }
                             }
                         }
-                        items(searchCandidates, key = { "search-" + it.optString("id") }) { candidate ->
+                        val safeSearchCandidates = searchCandidates
+                            .filter { it.optString("id").trim().isNotEmpty() }
+                            .distinctBy { it.optString("id").trim() }
+                        items(safeSearchCandidates, key = { "search-candidate:${it.optString("id").trim()}" }) { candidate ->
                             ElevatedCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -965,8 +973,12 @@ fun BlinkContestScreen(
                         if (myVote.isNotBlank()) Text("You've already voted in this contest.", fontSize = 12.sp)
                     }
                     if (top.isEmpty()) item { Text("No approved contestants yet.") }
-                    itemsIndexed(top.filterNot { it.optString("id") == invitedEntryId && invitedCandidate != null },
-                        key = { _, row -> row.optString("id") }) { index, candidate ->
+                    val safeLeaderboard = top.filterNot {
+                        it.optString("id") == invitedEntryId && invitedCandidate != null
+                    }.filter { it.optString("id").trim().isNotEmpty() }
+                        .distinctBy { it.optString("id").trim() }
+                    itemsIndexed(safeLeaderboard,
+                        key = { _, row -> "leaderboard:${row.optString("id").trim()}" }) { index, candidate ->
                         BlinkContestLeaderboardRow(
                             candidate = candidate,
                             index = index,
@@ -1013,9 +1025,13 @@ fun BlinkContestScreen(
                             candidate.optString("username"), 70.dp)
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text("@" + candidate.optString("username"),
+                            Text(candidate.optString("name").takeIf { it.isNotBlank() && it != "null" }
+                                ?: ("@" + candidate.optString("username")),
                                 fontWeight = FontWeight.Bold)
-                            Text("Rank #" + candidate.optInt("rank") + " · " +
+                            Text("@" + candidate.optString("username"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp)
+                            Text("Rank #" + candidate.optInt("rank") + " · "
                                 votes + " votes", color = MaterialTheme.colorScheme.primary)
                         }
                     }
