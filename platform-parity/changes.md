@@ -1,3 +1,11 @@
+## 2026-12-16 — Android chat delivery and recovery reliability (PR #730)
+
+- **PARITY-EXCEPTION: android-chat-outbox-realtime-media-lifecycle-20261216** — This change hardens Android-native chat delivery adapters: Room-backed offline text outbox reconciliation, WorkManager scheduling/retry, app-private media staging, Android upload cancellation, and Supabase Realtime WebSocket reconnect lifecycle. It also corrects Android attachment URL hydration and inbox state reconciliation. These are Android persistence, background-execution, local-file and socket-lifecycle implementations; the shared message/reply, membership, notification and private-media contracts remain server-authoritative and are not being changed into Android-only backend behavior.
+- **Windows equivalent:** Windows continues to use its native desktop chat repository, local persistence and desktop lifecycle/network handling against the same Supabase message, conversation, membership and private-storage contracts. Windows does not use Android Room, WorkManager, Android content URIs, Android app-private file staging or Android WebSocket lifecycle callbacks. Existing desktop message/attachment actions and backend contracts remain unchanged; no new desktop capability is claimed by this Android-only reliability repair.
+- **Scope:** This exception covers only Android-native chat delivery, cache, media-staging and realtime lifecycle adapters. It does not waive shared SQL safety, server authorization, or Windows build/parity checks.
+- **Verification boundary:** Android build, unit/instrumentation/runtime checks and isolated SQL safety checks remain required for this PR. No Windows implementation change is intended by the Android-only project scope.
+
+
 ## 2026-12-11 — Android media lifecycle and shake-sensor overhead (PR #722)
 
 - **PARITY-EXCEPTION: android-media-lifecycle-shake-sensor-20261211** — This PR avoids registering Android's accelerometer when shake-to-report is disabled and manages Android ExoPlayer/voice-player lifecycle while the app backgrounds. These are platform resource-lifecycle optimizations; they do not alter shared media, notification, reporting or playback contracts.
@@ -1982,6 +1990,14 @@ The Android composer accepts an optional trending-tag loader so native and Robol
 - **Backend and parity boundary:** No Supabase schema, RLS, Edge Function, Realtime, Storage bucket, push sender, or backend adapter was changed or verified. The Supabase implementation must provide the shared repository contract—including image storage—and be tested against an isolated/free staging environment before production promotion. Windows admin authoring and live content are not enabled until that same adapter exists.
 - **Verification:** Added shared tests for audience-wide confirmation, campaign/promo rule validation and deep-link fallbacks. Local Android compilation is unavailable because this checkout has no Android SDK. The desktop Gradle run timed out before producing test results; the offline attempt could not resolve the repository's Gradle plugin. CI results and backend integration remain pending.
 - **Release hold:** Do not merge to `main` or publish the Android APK until Android/Windows CI and the required server-authoritative backend behavior pass on the same candidate commit. Do not incur paid Supabase staging costs without owner approval.
+
+## 2026-12-13 — Android spin and welcome offer presentation (PR #720)
+
+### PARITY-EXCEPTION: android-blink-spin-entry-and-welcome-offer-20261213
+
+The PR adds the native Android Compose spin-entry and welcome-offer presentation, plus its Android-side service wiring. This is an Android-specific UI and lifecycle surface; it does not change the shared reward eligibility or server-authoritative redemption contract.
+
+**Windows equivalent:** Windows retains its native desktop navigation and existing reward presentation. It does not claim pixel-identical Android spin-entry or Compose welcome-offer UI; any future desktop entry will use the same server-side reward contract and native desktop UX. This exception does not waive shared backend, migration-safety, or Windows build checks.
 
 ## 2026-12-11 — Android chat reliability and reaction updates (PR #721)
 
