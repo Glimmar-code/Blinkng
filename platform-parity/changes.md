@@ -2012,6 +2012,12 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 - **Scope:** This exception covers Android notification-action identity and retry handling only. It does not waive shared chat correctness, authorization, or backend checks.
 
 
+## 2026-12-13 — Android unread-message notification recovery pagination (PR #725)
+
+- **PARITY-EXCEPTION: android-unread-notification-recovery-pagination-20261213** — This change paginates the Android WorkManager background recovery of unread-message notification candidates and baselines all historical rows on a fresh install. It changes the Android background notification adapter plus a backward-compatible RPC overload; it does not change unread state, message visibility, or the shared conversation contract.
+- **Windows equivalent:** Windows continues to use its desktop notification and conversation-loading flows; it does not run Android WorkManager or Android heads-up notification recovery. The desktop unread conversation list remains the user-facing history, and any desktop background notification-recovery enhancement requires a separate native implementation.
+- **Scope:** This exception covers Android-only background notification delivery/recovery. It does not waive RPC authorization, pagination correctness, migration safety, or shared unread-message behavior.
+
 ## 2026-12-17 — Group and message lazy-list hardening (validation PR)
 - Added a shared stable-key policy and regression tests for missing and duplicated IDs.
 - Applied collision-safe message, conversation, member, and group-picker list keys on Android and Windows.
