@@ -12,6 +12,7 @@ import com.example.data.models.ChatConversation
 import com.example.data.models.ChatMessage
 import com.example.data.models.Story
 import com.example.ui.screens.ChatInteractionActions
+import kotlinx.coroutines.delay
 
 /**
  * Startup-hydration adapter for the canonical premium Messages experience.
@@ -23,7 +24,9 @@ import com.example.ui.screens.ChatInteractionActions
  *
  * The adapter never delays real data: cached conversations render immediately,
  * offline users can see a genuine empty inbox, and an online empty inbox becomes
- * final as soon as the existing conversation load starts and completes.
+ * final as soon as the existing conversation load starts and completes. As a
+ * safety net, an online empty inbox is also treated as final after a short
+ * timeout so a load that never flips `isLoading` can't leave the skeleton forever.
  */
 @Composable
 fun PremiumMessagesScreen(
@@ -67,6 +70,10 @@ fun PremiumMessagesScreen(
             (sawConversationLoad && !isLoading)
         ) {
             initialHydrationResolved = true
+        } else if (!isLoading) {
+            // Online, empty and not loading: if no load ever starts, stop showing the skeleton.
+            delay(EMPTY_INBOX_HYDRATION_TIMEOUT_MILLIS)
+            initialHydrationResolved = true
         }
     }
 
@@ -101,3 +108,5 @@ fun PremiumMessagesScreen(
         isDark = isDark
     )
 }
+
+private const val EMPTY_INBOX_HYDRATION_TIMEOUT_MILLIS = 4_000L
