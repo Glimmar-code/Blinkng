@@ -31,6 +31,33 @@ class BlinkNotificationTimelinePolicyTest {
         assertFalse(newestPredicate == olderPredicate)
     }
 
+    @Test fun repeatableCommentEventsAreNotCollapsedBySameSecondTimestamp() {
+        val first = BlinkNotificationTimelinePolicy.isSameSocialEvent(
+            "author", "author", "COMMENT", "comment",
+            "2026-10-27T12:34:56.111Z", "2026-10-27T12:34:56.222Z",
+            "post-1", "post-1", "post"
+        )
+        assertFalse(first)
+    }
+
+    @Test fun exactCommentMirrorStillDeduplicates() {
+        val mirrored = BlinkNotificationTimelinePolicy.isSameSocialEvent(
+            "author", "author", "COMMENT", "comment",
+            "2026-10-27T12:34:56.111Z", "2026-10-27T12:34:56.111Z",
+            "post-1", "post-1", "post"
+        )
+        assertTrue(mirrored)
+    }
+
+    @Test fun idempotentLikeMirrorsAllowSmallTimestampDrift() {
+        val mirrored = BlinkNotificationTimelinePolicy.isSameSocialEvent(
+            "author", "author", "LIKES", "like",
+            "2026-10-27T12:34:56.111Z", "2026-10-27T12:34:56.222Z",
+            "post-1", "post-1", "post"
+        )
+        assertTrue(mirrored)
+    }
+
     @Test fun socialMirrorRequiresSameActorPostTypeAndTime() {
         fun matches(actor: String, post: String) =
             BlinkNotificationTimelinePolicy.isSameSocialEvent(

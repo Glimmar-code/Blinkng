@@ -33,6 +33,7 @@ try {
       values (${keys.join(',')},'sending','${next}')`),
       /duplicate key|unique constraint/i, `${table} must reject double first claim`);
   }
+
   const activitySource = fs.readFileSync(
     new URL('../functions/send-activity-notification/index.ts', import.meta.url), 'utf8',
   );
@@ -52,8 +53,6 @@ try {
   assert.ok(rewardDrainPosition >= 0 && rewardDrainPosition < channelClaimPosition,
     'the minute worker must drain message Rank Point rewards independently before channel push work');
 
-  // Source-level contract: these are the same PostgREST filters used in each
-  // dispatcher; no unconditional upsert may silently override a newer claim.
   for (const name of ['send-activity-notification','send-push-notification','send-call-notification']) {
     const src = fs.readFileSync(new URL(`../functions/${name}/index.ts`, import.meta.url),'utf8');
     assert.match(src, /\.eq\("updated_at", (existing|prior)\.updated_at\)/,
@@ -63,7 +62,55 @@ try {
     assert.ok(!/from\("(notification|call)_push_dispatches"\)\.upsert\(/.test(src),
       `${name} must not use unconditional upsert for push claims`);
   }
-  console.log('PASS three SQL delivery ledgers: atomic claims, unique initial inserts and matching TypeScript filters');
+
+  const deviceMigration = fs.readFileSync(
+    new URL('../migrations/20261214190000_notification_device_dispatch_ledger.sql', import.meta.url), 'utf8',
+  ).toLowerCase();
+  assert.ok(deviceMigration.includes('create table if not exists public.notification_push_device_dispatches'));
+  assert.ok(deviceMigration.includes("token_hash text not null check (token_hash ~ '^[0-9a-f]{64}$')"));
+  assert.ok(deviceMigration.includes("'sending', 'sent', 'failed', 'invalid'"));
+  assert.ok(deviceMigration.includes('revoke all on table public.notification_push_device_dispatches from public, anon, authenticated'));
+  assert.ok(deviceMigration.includes('grant all on table public.notification_push_device_dispatches to service_role'));
+  assert.doesNotMatch(deviceMigration, /fcm_token|device_token|raw_token/);
+
+  assert.match(activitySource, /tokenFingerprint\(token\)/);
+  assert.match(activitySource, /claimDeviceDispatch\(admin, notificationId, tokenHash\)/);
+  assert.match(activitySource, /finishDeviceDispatch\(admin, notificationId, tokenHash, "sent"\)/);
+  assert.match(activitySource, /finishDeviceDispatch\(admin, notificationId, tokenHash, "failed"/);
+  assert.match(activitySource, /finishDeviceDispatch\(admin, notificationId, tokenHash, "invalid"/);
+  assert.match(activitySource, /const allSettled = failed === 0/);
+  assert.match(activitySource, /failed > 0 \? 503 : 200/);
+  assert.match(activitySource, /\.eq\("token_hash", tokenHash\)/);
+
+  assert.match(channelWorkerSource, /const fullySettled = output\.ok === true && Number\(output\.failed \?\? 0\) === 0/);
+  assert.ok(channelWorkerSource.includes('else if (fullySettled && delivered) {'));
+  assert.ok(channelWorkerSource.includes('else if (fullySettled) {'));
+  const retryMigration = fs.readFileSync(
+    new URL('../migrations/20261214193000_activity_push_retry_worker.sql', import.meta.url), 'utf8',
+  ).toLowerCase();
+  assert.ok(retryMigration.includes('create or replace function public.blink_claim_failed_activity_push_notifications'));
+  assert.ok(retryMigration.includes("d.status = 'failed'"));
+  assert.ok(retryMigration.includes("d.status = 'sending'"));
+  assert.ok(retryMigration.includes("n.created_at >= now() - interval '7 days'"));
+  assert.ok(retryMigration.includes("d.attempts < 8"));
+  assert.ok(retryMigration.includes("coalesce(n.metadata->>'kind', '') not in ('blink_channel_update', 'blink_contest_launch')"));
+  assert.ok(retryMigration.includes("coalesce(n.text, '') ilike '% sent you a message%'"));
+  assert.match(retryMigration, /grant execute on function public\.blink_claim_failed_activity_push_notifications\(integer\)\s+to service_role/);
+  assert.ok(retryMigration.includes('not exists(select 1 from public.blink_claim_failed_activity_push_notifications(1))'));
+
+  assert.ok(activitySource.indexOf('const claim = await claimDispatch(admin, notificationId)') <
+    activitySource.indexOf('admin.rpc("notification_push_allowed"'),
+    'the parent dispatch must be claimed before preference checks so dependency failures are retryable');
+  assert.ok(activitySource.includes('finishDispatch(admin, notificationId, claim.tracked, false, "notification_preferences_unavailable")'));
+  assert.ok(activitySource.includes('finishDispatch(admin, notificationId, claim.tracked, true, "recipient_preferences")'));
+  assert.ok(channelWorkerSource.includes('"blink_claim_channel_push_notifications"'));
+  assert.ok(channelWorkerSource.includes('"blink_claim_failed_activity_push_notifications"'));
+  assert.ok(channelWorkerSource.includes('"recipient_has_no_push_token"'));
+  assert.ok(activitySource.includes('Server retry is not backed by a failed verified dispatch'));
+  assert.ok(activitySource.includes('priorDispatch.status === "failed" || staleSending'));
+  assert.ok(channelWorkerSource.includes('blink_claim_failed_activity_push_notifications'));
+  assert.ok(channelWorkerSource.includes('const pending = [...channelBacklog.data, ...activityBacklog.data]'));
+  console.log('PASS dispatch atomicity and per-device push ledger source contracts');
 } finally {
   await db.close();
 }

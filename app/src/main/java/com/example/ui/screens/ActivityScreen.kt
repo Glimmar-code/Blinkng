@@ -150,6 +150,8 @@ fun ActivityScreen(
     var selectedAdminMessage by remember(accountId) { mutableStateOf<AdminAnnouncementDetail?>(null) }
     var adminMessageLoading by remember { mutableStateOf(false) }
     var adminMessageError by remember { mutableStateOf<String?>(null) }
+    var locallyArchivedIds by remember(accountId) { mutableStateOf<Set<String>>(emptySet()) }
+    val notificationSnackbar = remember { SnackbarHostState() }
 
     selectedAdminMessage?.let { detail ->
         AdminMessageDetailScreen(
@@ -187,8 +189,11 @@ fun ActivityScreen(
             }
     }
 
-    val timelineActivities = remember(activities) {
-        activities.filter { com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.belongsInActivityTimeline(it.targetType) }
+    val timelineActivities = remember(activities, locallyArchivedIds) {
+        activities.filter {
+            com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.belongsInActivityTimeline(it.targetType) &&
+                it.id !in locallyArchivedIds
+        }
     }
     val unread = timelineActivities.count { it.isUnread }
     val compactToolbar = BlinkAdaptiveLayoutPolicy.compactToolbar(
@@ -218,8 +223,9 @@ fun ActivityScreen(
         }
     }
     val sortedNotifications = remember(filtered, newestFirst) {
-        if (newestFirst) filtered.sortedByDescending { it.rawTimestamp }
-        else filtered.sortedBy { it.rawTimestamp }
+        val chronological = compareBy<ActivityItem> { it.rawTimestamp }.thenBy { it.id }
+        if (newestFirst) filtered.sortedWith(chronological.reversed())
+        else filtered.sortedWith(chronological)
     }
     val sections = remember(sortedNotifications, viewMode, newestFirst) {
         buildNotificationSections(sortedNotifications, viewMode, newestFirst)
@@ -237,6 +243,7 @@ fun ActivityScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(notificationSnackbar) },
         topBar = {
             Column {
                 TopAppBar(
@@ -480,6 +487,30 @@ fun ActivityScreen(
                                     item = item,
                                     profile = actorProfiles[item.user],
                                     onProfileClick = onProfileClick,
+                                    // Legacy activity rows have no canonical notification row to archive.
+                                    onArchive = {
+                                        if (item.id.startsWith("notification:")) {
+                                            scope.launch {
+                                                if (profileService.archiveNotification(item.id)) {
+                                                    locallyArchivedIds = locallyArchivedIds + item.id
+                                                    val result = notificationSnackbar.showSnackbar(
+                                                        message = "Notification archived",
+                                                        actionLabel = "Undo",
+                                                        withDismissAction = true
+                                                    )
+                                                    if (result == SnackbarResult.ActionPerformed) {
+                                                        if (profileService.restoreNotification(item.id)) {
+                                                            locallyArchivedIds = locallyArchivedIds - item.id
+                                                        } else {
+                                                            notificationSnackbar.showSnackbar("Could not restore notification")
+                                                        }
+                                                    }
+                                                } else {
+                                                    notificationSnackbar.showSnackbar("Could not archive notification")
+                                                }
+                                            }
+                                        }
+                                    },
                                     onNotificationClick = { tapped ->
                                         if (!com.blinkng.shared.notification.BlinkNotificationPresentation.isOfficial(
                                                 tapped.targetType, tapped.eventType, tapped.action
@@ -888,6 +919,7 @@ private fun NotificationCard(
     item: ActivityItem,
     profile: UserProfile?,
     onProfileClick: (String) -> Unit,
+    onArchive: () -> Unit,
     onNotificationClick: (ActivityItem) -> Unit
 ) {
     val isContactMatch = item.action.contains("possible contact", ignoreCase = true)
@@ -1076,6 +1108,15 @@ private fun NotificationCard(
                         color = if (item.isUnread) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (item.isUnread) FontWeight.SemiBold else FontWeight.Normal
                     )
+                    if (item.id.startsWith("notification:")) {
+                        Spacer(Modifier.width(10.dp))
+                        TextButton(
+                            onClick = onArchive,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text("Archive", fontSize = 11.sp)
+                        }
+                    }
                 }
             }
 
