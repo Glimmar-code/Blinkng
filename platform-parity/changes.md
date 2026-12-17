@@ -2005,6 +2005,13 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 **Windows equivalent:** Windows retains its native desktop navigation and existing reward presentation. It does not claim pixel-identical Android spin-entry or Compose welcome-offer UI; any future desktop entry will use the same server-side reward contract and native desktop UX. This exception does not waive shared backend, migration-safety, or Windows build checks.
 
 
+## 2026-12-11 — Android notification quick-reply retry identity (PR #724)
+
+- **PARITY-EXCEPTION: android-notification-quick-reply-idempotency-20261211** — This change persists a stable client message UUID in Android RemoteInput/WorkManager work so retries of the same OS notification reply cannot create duplicate chat messages. It changes only Android's native notification receiver and worker; the shared chat send/RPC contract is unchanged.
+- **Windows equivalent:** Windows continues to send chat messages through the desktop conversation composer and its existing message-send path. This PR does not add a Windows toast/notification inline-reply surface or change desktop message semantics; native Windows notification actions require a separate desktop UX and retry-lifecycle implementation.
+- **Scope:** This exception covers Android notification-action identity and retry handling only. It does not waive shared chat correctness, authorization, or backend checks.
+
+
 ## 2026-12-13 — Android unread-message notification recovery pagination (PR #725)
 
 - **PARITY-EXCEPTION: android-unread-notification-recovery-pagination-20261213** — This change paginates the Android WorkManager background recovery of unread-message notification candidates and baselines all historical rows on a fresh install. It changes the Android background notification adapter plus a backward-compatible RPC overload; it does not change unread state, message visibility, or the shared conversation contract.
