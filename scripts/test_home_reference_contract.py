@@ -16,6 +16,7 @@ NAV = (ROOT / "app/src/main/java/com/example/ui/components/FloatingBottomBar.kt"
 ITEMS = (ROOT / "app/src/main/java/com/example/ui/screens/BlinkItemsScreen.kt").read_text()
 MAIN = (ROOT / "app/src/main/java/com/example/MainActivity.kt").read_text()
 DESKTOP = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt").read_text()
+MESSAGES = (ROOT / "app/src/main/java/com/example/ui/screens/PremiumMessagesScreen.kt").read_text()
 
 
 def method_body(code: str, start: str, end: str) -> str:
@@ -131,6 +132,22 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn('val needsTwoRows = maxWidth < 316.dp', header)
         self.assertIn('if (needsTwoRows)', header)
         self.assertIn('compact = compactToolbar,', header)
+
+    def test_chat_pin_and_search_icons_are_not_announced_as_images(self):
+        pinned = method_body(
+            MESSAGES,
+            '.testTag("chat_reference_pinned_banner")',
+            'if (conversation.inboxCategory == "requests")'
+        )
+        search = method_body(
+            MESSAGES,
+            'if (searchVisible) {',
+            'if (searchVisible && searchQuery.isNotBlank())'
+        )
+        self.assertNotIn('contentDescription = "Image"', pinned)
+        self.assertIn('contentDescription = null', pinned)
+        self.assertNotIn('contentDescription = "Image"', search)
+        self.assertIn('contentDescription = null', search)
 
     def test_profile_to_chat_keeps_reverse_navigation_history(self):
         # Direct Message must push the current profile route once, not first

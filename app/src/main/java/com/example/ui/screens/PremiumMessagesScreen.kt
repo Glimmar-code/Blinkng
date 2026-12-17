@@ -2164,7 +2164,7 @@ private fun PremiumChatDetail(
                     ) {
                         Icon(
                             Icons.Default.PushPin,
-                            contentDescription = "Image",
+                            contentDescription = null,
                             tint = palette.accent,
                             modifier = Modifier.size(19.dp)
                         )
@@ -2178,7 +2178,7 @@ private fun PremiumChatDetail(
                         )
                         Icon(
                             Icons.Default.ChevronRight,
-                            contentDescription = "Image",
+                            contentDescription = null,
                             tint = palette.textSecondary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -2284,7 +2284,7 @@ private fun PremiumChatDetail(
                     onValueChange = { searchQuery = it },
                     placeholder = { Text("Search this chat", color = palette.textMuted) },
                     singleLine = true,
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Image", tint = palette.textSecondary) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary) },
                     trailingIcon = {
                         IconButton(onClick = { searchVisible = false; searchQuery = "" }) {
                             Icon(Icons.Default.Close, contentDescription = "Close search", tint = palette.textSecondary)
