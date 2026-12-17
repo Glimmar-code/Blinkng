@@ -1,3 +1,10 @@
+## 2026-12-16 — Android chat delivery and recovery reliability (PR #730)
+
+- **PARITY-EXCEPTION: android-chat-outbox-realtime-media-lifecycle-20261216** — This change hardens Android-native chat delivery adapters: Room-backed offline text outbox reconciliation, WorkManager scheduling/retry, app-private media staging, Android upload cancellation, and Supabase Realtime WebSocket reconnect lifecycle. It also corrects Android attachment URL hydration and inbox state reconciliation. These are Android persistence, background-execution, local-file and socket-lifecycle implementations; the shared message/reply, membership, notification and private-media contracts remain server-authoritative and are not being changed into Android-only backend behavior.
+- **Windows equivalent:** Windows continues to use its native desktop chat repository, local persistence and desktop lifecycle/network handling against the same Supabase message, conversation, membership and private-storage contracts. Windows does not use Android Room, WorkManager, Android content URIs, Android app-private file staging or Android WebSocket lifecycle callbacks. Existing desktop message/attachment actions and backend contracts remain unchanged; no new desktop capability is claimed by this Android-only reliability repair.
+- **Scope:** This exception covers only Android-native chat delivery, cache, media-staging and realtime lifecycle adapters. It does not waive shared SQL safety, server authorization, or Windows build/parity checks.
+- **Verification boundary:** Android build, unit/instrumentation/runtime checks and isolated SQL safety checks remain required for this PR. No Windows implementation change is intended by the Android-only project scope.
+
 ## 2026-12-16 — Android notification archive and undo
 
 - **PARITY-EXCEPTION: android-notification-archive-undo-20261216** — Android adds a native Compose Archive action and Undo snackbar to the notification inbox, backed by authenticated owner-scoped Supabase archive/restore RPCs. The archived timestamp and RPC authorization contract are shared backend behavior; this PR does not implement a Windows archive control.
