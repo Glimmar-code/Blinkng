@@ -2011,6 +2011,13 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 - **Windows equivalent:** Windows continues to send chat messages through the desktop conversation composer and its existing message-send path. This PR does not add a Windows toast/notification inline-reply surface or change desktop message semantics; native Windows notification actions require a separate desktop UX and retry-lifecycle implementation.
 - **Scope:** This exception covers Android notification-action identity and retry handling only. It does not waive shared chat correctness, authorization, or backend checks.
 
+
+## 2026-12-13 — Android unread-message notification recovery pagination (PR #725)
+
+- **PARITY-EXCEPTION: android-unread-notification-recovery-pagination-20261213** — This change paginates the Android WorkManager background recovery of unread-message notification candidates and baselines all historical rows on a fresh install. It changes the Android background notification adapter plus a backward-compatible RPC overload; it does not change unread state, message visibility, or the shared conversation contract.
+- **Windows equivalent:** Windows continues to use its desktop notification and conversation-loading flows; it does not run Android WorkManager or Android heads-up notification recovery. The desktop unread conversation list remains the user-facing history, and any desktop background notification-recovery enhancement requires a separate native implementation.
+- **Scope:** This exception covers Android-only background notification delivery/recovery. It does not waive RPC authorization, pagination correctness, migration safety, or shared unread-message behavior.
+
 ### 2026-12-17 — Android contest participant profiles and entry chat (PR #726)
 
 - **PARITY-EXCEPTION: android-contest-participant-profile-chat-20261217** — This first delivery adds Android Compose participant-profile and contest-entry chat surfaces, with Supabase-backed participant/administrator access. The BLINK delivery scope for this phase is Android-first; the Android-specific presentation and lifecycle are not claimed as completed Windows UI.
