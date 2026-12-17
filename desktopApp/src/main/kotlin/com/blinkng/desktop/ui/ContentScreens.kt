@@ -3,13 +3,17 @@ package com.blinkng.desktop.ui
 import com.blinkng.shared.BlinkDesignTokens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
@@ -76,6 +81,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,6 +91,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -102,6 +109,7 @@ import com.blinkng.desktop.data.recordReelEngagement
 import com.blinkng.desktop.data.DesktopInventoryItem
 import com.blinkng.desktop.data.DesktopLeaderboardEntry
 import com.blinkng.desktop.data.DesktopMarketItem
+import com.blinkng.desktop.data.DesktopMarketContactStat
 import com.blinkng.desktop.data.DesktopProfile
 import com.blinkng.desktop.data.DesktopRpcActions
 import com.blinkng.desktop.data.DesktopNotification
@@ -111,6 +119,8 @@ import com.blinkng.desktop.data.DesktopUserSettings
 import com.blinkng.desktop.sharing.DesktopShareLinkManager
 import com.blinkng.shared.BlinkSmartTags
 import com.blinkng.shared.BlinkPostGrowthTips
+import com.blinkng.shared.MarketContactChannel
+import com.blinkng.shared.MarketContactPolicy
 import com.blinkng.shared.ConnectDiscoveryPolicy
 import com.blinkng.shared.ConnectDiscoverySignals
 import com.blinkng.shared.BlinkActivityPulseDefaults
@@ -1719,6 +1729,10 @@ fun MarketplaceScreen(state: DesktopAppState) {
     var marketImagePath by remember { mutableStateOf("") }
     var marketImageToEdit by remember { mutableStateOf<java.io.File?>(null) }
     var marketVideoPath by remember { mutableStateOf("") }
+    val listingContactOptions = remember { mutableStateListOf(MarketContactChannel.BLINK_CHAT) }
+    var listingContactPhone by remember { mutableStateOf("") }
+    var listingContactWhatsapp by remember { mutableStateOf("") }
+    var marketContactNotice by remember { mutableStateOf<String?>(null) }
     var showListingPreview by remember { mutableStateOf(false) }
     var description by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("") }
@@ -2171,6 +2185,59 @@ fun MarketplaceScreen(state: DesktopAppState) {
                             OutlinedTextField(price, { price = it.filter(Char::isDigit) }, label = { Text("Price (NGN)") })
                             OutlinedTextField(category, { category = it }, label = { Text("Category") })
                         }
+                        Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text("How can buyers contact you?", fontWeight = FontWeight.Bold)
+                                Text("Phone and WhatsApp details are shared only when enabled for this listing.",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                listOf(
+                                    MarketContactChannel.BLINK_CHAT to "Chat on Blink",
+                                    MarketContactChannel.WHATSAPP to "Chat on WhatsApp",
+                                    MarketContactChannel.PHONE to "Phone call"
+                                ).forEach { (channel, label) ->
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(label, modifier = Modifier.weight(1f))
+                                        Switch(
+                                            checked = channel in listingContactOptions,
+                                            onCheckedChange = { enabled ->
+                                                if (enabled && channel !in listingContactOptions) listingContactOptions.add(channel)
+                                                if (!enabled) listingContactOptions.remove(channel)
+                                            }
+                                        )
+                                    }
+                                    AnimatedVisibility(
+                                        visible = channel == MarketContactChannel.WHATSAPP && channel in listingContactOptions,
+                                        enter = fadeIn() + androidx.compose.animation.expandVertically(),
+                                        exit = fadeOut() + androidx.compose.animation.shrinkVertically()
+                                    ) {
+                                        OutlinedTextField(
+                                            value = listingContactWhatsapp,
+                                            onValueChange = { listingContactWhatsapp = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' }.take(20) },
+                                            label = { Text("WhatsApp number") },
+                                            placeholder = { Text("08012345678") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    AnimatedVisibility(
+                                        visible = channel == MarketContactChannel.PHONE && channel in listingContactOptions,
+                                        enter = fadeIn() + androidx.compose.animation.expandVertically(),
+                                        exit = fadeOut() + androidx.compose.animation.shrinkVertically()
+                                    ) {
+                                        OutlinedTextField(
+                                            value = listingContactPhone,
+                                            onValueChange = { listingContactPhone = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' }.take(20) },
+                                            label = { Text("Phone number · use +country code internationally") },
+                                            placeholder = { Text("08012345678") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                                Text("Choose at least one contact option. Numbers are private until you publish this listing.",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         OutlinedButton(onClick = {
                             val chooser = javax.swing.JFileChooser()
                             chooser.dialogTitle = "Choose a product photo"
@@ -2209,6 +2276,14 @@ fun MarketplaceScreen(state: DesktopAppState) {
                                         Text(description.take(500))
                                         if (marketImagePath.isNotBlank()) Text("Photo: " + java.io.File(marketImagePath).name)
                                         if (marketVideoPath.isNotBlank()) Text("Video: " + java.io.File(marketVideoPath).name)
+                                        Text("Buyer contact: " + listingContactOptions.joinToString { channel ->
+                                            when (channel) {
+                                                MarketContactChannel.BLINK_CHAT -> "Blink chat"
+                                                MarketContactChannel.WHATSAPP -> "WhatsApp"
+                                                MarketContactChannel.PHONE -> "Phone"
+                                                else -> channel
+                                            }
+                                        })
                                     }
                                 },
                                 confirmButton = {
@@ -2226,16 +2301,28 @@ fun MarketplaceScreen(state: DesktopAppState) {
                                         state.client.uploadMarketAttachment(it,true)
                                     }
                                     state.client.createMarketplaceItem(
-                                        title,description,price.toLongOrNull() ?: 0L,category,image,video,digest
+                                        title, description, price.toLongOrNull() ?: 0L, category,
+                                        image, video, digest,
+                                        contactOptions = listingContactOptions.toList(),
+                                        sellerPhone = listingContactPhone,
+                                        sellerWhatsapp = listingContactWhatsapp
                                     )
                                 }.onSuccess {
                                     title = ""; description = ""; price = "";
                                     marketImagePath = ""; marketVideoPath = "";
+                                    listingContactOptions.clear()
+                                    listingContactOptions.add(MarketContactChannel.BLINK_CHAT)
+                                    listingContactPhone = ""; listingContactWhatsapp = ""
                                     showCreate = false; refreshRevision++
                                 }.onFailure { error = it.message }
                             }
                         }, enabled = title.trim().length >= 3 && description.trim().length >= 10 &&
-                            (price.toLongOrNull() ?: 0L) > 0L && marketImagePath.isNotBlank()
+                            (price.toLongOrNull() ?: 0L) > 0L && marketImagePath.isNotBlank() &&
+                            listingContactOptions.isNotEmpty() &&
+                            (MarketContactChannel.PHONE !in listingContactOptions ||
+                                MarketContactPolicy.normalizePhoneForDial(listingContactPhone).isNotBlank()) &&
+                            (MarketContactChannel.WHATSAPP !in listingContactOptions ||
+                                MarketContactPolicy.normalizeNigerianWhatsapp(listingContactWhatsapp).isNotBlank())
                         ) { Text("Publish listing • Free") }
                     }
                 }
@@ -2273,6 +2360,49 @@ fun MarketplaceScreen(state: DesktopAppState) {
                     VerifiedName(market.sellerName, market.sellerVerified)
                     Text("${market.university} • ${market.location} • ${market.condition}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("${market.viewCount ?: 0L} views", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DesktopMarketSellerInsights(state, market)
+                    marketContactNotice?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                    val visibleContactChannels = MarketContactPolicy.visibleChannels(
+                        enabled = market.contactOptions,
+                        hasUsername = market.sellerUsername.isNotBlank(),
+                        hasWhatsapp = market.sellerWhatsapp.isNotBlank(),
+                        hasPhone = MarketContactPolicy.normalizePhoneForDial(market.sellerPhone).isNotBlank()
+                    )
+                    AnimatedVisibility(
+                        visible = !market.isSold && market.sellerId != state.profile?.id &&
+                            market.sellerId != null && visibleContactChannels.isNotEmpty(),
+                        enter = fadeIn() + androidx.compose.animation.expandVertically(),
+                        exit = fadeOut() + androidx.compose.animation.shrinkVertically()
+                    ) {
+                        DesktopMarketContactActions(visibleContactChannels) { channel ->
+                            marketContactNotice = null
+                            // Never make opening a chat or external contact depend on analytics availability.
+                            state.recordMarketContactBestEffort(market.id, channel)
+                            when (channel) {
+                                MarketContactChannel.BLINK_CHAT -> {
+                                    state.pendingMarketChatUsername = market.sellerUsername
+                                    state.selectedRoute = "messages"
+                                }
+                                MarketContactChannel.WHATSAPP -> {
+                                    val url = MarketContactPolicy.whatsappUrl(
+                                        market.sellerWhatsapp, market.title, market.price,
+                                        "https://www.blink.com.ng"
+                                    )
+                                    runCatching {
+                                        require(url.isNotBlank()) { "This seller's WhatsApp number is unavailable." }
+                                        Desktop.getDesktop().browse(URI(url))
+                                    }.onFailure { marketContactNotice = it.message ?: "Couldn't open WhatsApp." }
+                                }
+                                MarketContactChannel.PHONE -> {
+                                    val number = MarketContactPolicy.normalizePhoneForDial(market.sellerPhone)
+                                    runCatching {
+                                        require(number.isNotBlank()) { "This seller's phone number is unavailable." }
+                                        Desktop.getDesktop().browse(URI("tel:$number"))
+                                    }.onFailure { marketContactNotice = it.message ?: "Couldn't open a calling app." }
+                                }
+                            }
+                        }
+                    }
                     if (market.isFeatured) Text("Featured", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     if (!market.isSold && market.sellerId != state.profile?.id && market.sellerId != null) {
                         OutlinedTextField(
@@ -2323,6 +2453,121 @@ fun MarketplaceScreen(state: DesktopAppState) {
                     }
                     if (!market.videoUrl.isNullOrBlank()) {
                         Text("Product video available",color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun DesktopMarketContactActions(
+    channels: List<String>,
+    onContact: (String) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        channels.forEach { channel -> DesktopMarketContactActionButton(channel, onContact) }
+    }
+}
+
+@Composable
+private fun DesktopMarketContactActionButton(channel: String, onContact: (String) -> Unit) {
+    val interaction = remember(channel) { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(120),
+        label = "market-contact-press-$channel"
+    )
+    var opening by remember(channel) { mutableStateOf(false) }
+    LaunchedEffect(opening) {
+        if (opening) {
+            delay(850L)
+            opening = false
+        }
+    }
+    val label = when (channel) {
+        MarketContactChannel.BLINK_CHAT -> "Chat seller"
+        MarketContactChannel.WHATSAPP -> "WhatsApp"
+        MarketContactChannel.PHONE -> "Call"
+        else -> return
+    }
+    OutlinedButton(
+        onClick = { opening = true; onContact(channel) },
+        interactionSource = interaction,
+        modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (channel == MarketContactChannel.BLINK_CHAT) {
+                Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(5.dp))
+            } else if (channel == MarketContactChannel.PHONE) {
+                Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(5.dp))
+            }
+            AnimatedContent(targetState = opening, label = "market-contact-open-$channel") { isOpening ->
+                Text(if (isOpening) "Opening…" else label)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopMarketSellerInsights(
+    state: DesktopAppState,
+    market: DesktopMarketItem,
+) {
+    val isOwner = market.sellerId != null && market.sellerId == state.profile?.id
+    var stats by remember(market.id, isOwner) { mutableStateOf<List<DesktopMarketContactStat>?>(null) }
+    var loading by remember(market.id, isOwner) { mutableStateOf(true) }
+    var unavailable by remember(market.id, isOwner) { mutableStateOf(false) }
+
+    LaunchedEffect(state.client, market.id, isOwner) {
+        if (!isOwner) return@LaunchedEffect
+        loading = true
+        unavailable = false
+        runCatching { state.client.fetchMarketContactSummary(market.id, 30) }
+            .onSuccess { stats = it }
+            .onFailure { unavailable = true }
+        loading = false
+    }
+
+    AnimatedVisibility(
+        visible = isOwner,
+        enter = fadeIn() + androidx.compose.animation.expandVertically(),
+        exit = fadeOut() + androidx.compose.animation.shrinkVertically()
+    ) {
+        Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("Seller contact insights · 30 days", fontWeight = FontWeight.Bold)
+                when {
+                    loading -> {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("Loading buyer interest…", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    unavailable -> Text("Contact insights are temporarily unavailable. Refresh the listing later.",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    stats.isNullOrEmpty() -> Text("No buyer contact activity recorded in the last 30 days.",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> stats.orEmpty().forEach { stat ->
+                        val label = when (stat.channel) {
+                            MarketContactChannel.BLINK_CHAT -> "Blink chats"
+                            MarketContactChannel.WHATSAPP -> "WhatsApp contacts"
+                            MarketContactChannel.PHONE -> "Phone calls"
+                            else -> stat.channel
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, Modifier.weight(1f), fontSize = 13.sp)
+                            AnimatedContent(targetState = stat.contacts, label = "market-contact-count") { count ->
+                                Text(count.toString(), fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text("contacts · ${stat.uniqueBuyers} unique buyers", fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
