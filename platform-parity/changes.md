@@ -5,6 +5,11 @@
 - **Scope:** This exception covers only Android-native chat delivery, cache, media-staging and realtime lifecycle adapters. It does not waive shared SQL safety, server authorization, or Windows build/parity checks.
 - **Verification boundary:** Android build, unit/instrumentation/runtime checks and isolated SQL safety checks remain required for this PR. No Windows implementation change is intended by the Android-only project scope.
 
+## 2026-12-16 — Android notification archive and undo
+
+- **PARITY-EXCEPTION: android-notification-archive-undo-20261216** — Android adds a native Compose Archive action and Undo snackbar to the notification inbox, backed by authenticated owner-scoped Supabase archive/restore RPCs. The archived timestamp and RPC authorization contract are shared backend behavior; this PR does not implement a Windows archive control.
+- **Windows equivalent:** The Windows desktop inbox retains its existing notification display and read/unread actions. Archive/restore is not yet exposed in the desktop UI; a separate desktop implementation can use the same authenticated RPC contract. No existing Windows notification capability is removed.
+- **Scope:** This exception is limited to the Android inbox action and client adapter. It does not waive migration safety, backend authorization, or Windows quality checks.
 
 ## 2026-12-11 — Android media lifecycle and shake-sensor overhead (PR #722)
 
