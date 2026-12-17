@@ -4,19 +4,14 @@
 - **Windows equivalent:** Windows continues to use its native desktop chat repository, local persistence and desktop lifecycle/network handling against the same Supabase message, conversation, membership and private-storage contracts. Windows does not use Android Room, WorkManager, Android content URIs, Android app-private file staging or Android WebSocket lifecycle callbacks. Existing desktop message/attachment actions and backend contracts remain unchanged; no new desktop capability is claimed by this Android-only reliability repair.
 - **Scope:** This exception covers only Android-native chat delivery, cache, media-staging and realtime lifecycle adapters. It does not waive shared SQL safety, server authorization, or Windows build/parity checks.
 - **Verification boundary:** Android build, unit/instrumentation/runtime checks and isolated SQL safety checks remain required for this PR. No Windows implementation change is intended by the Android-only project scope.
-
 ## 2026-12-16 — Android notification archive and undo
-
 - **PARITY-EXCEPTION: android-notification-archive-undo-20261216** — Android adds a native Compose Archive action and Undo snackbar to the notification inbox, backed by authenticated owner-scoped Supabase archive/restore RPCs. The archived timestamp and RPC authorization contract are shared backend behavior; this PR does not implement a Windows archive control.
 - **Windows equivalent:** The Windows desktop inbox retains its existing notification display and read/unread actions. Archive/restore is not yet exposed in the desktop UI; a separate desktop implementation can use the same authenticated RPC contract. No existing Windows notification capability is removed.
 - **Scope:** This exception is limited to the Android inbox action and client adapter. It does not waive migration safety, backend authorization, or Windows quality checks.
-
 ## 2026-12-11 — Android media lifecycle and shake-sensor overhead (PR #722)
-
 - **PARITY-EXCEPTION: android-media-lifecycle-shake-sensor-20261211** — This PR avoids registering Android's accelerometer when shake-to-report is disabled and manages Android ExoPlayer/voice-player lifecycle while the app backgrounds. These are platform resource-lifecycle optimizations; they do not alter shared media, notification, reporting or playback contracts.
 - **Windows equivalent:** Windows continues to use its native app lifecycle and desktop media-player/resource management. The Android accelerometer listener and Android lifecycle observer have no direct Windows implementation in this change.
 - **Scope:** This exception covers Android-only lifecycle/resource handling, not shared media behavior.
-
 ## 2026-12-06 — Contest topic rail presentation (PR #713)
 
 - **PARITY-EXCEPTION: android-contest-topic-rail-20261206** — This PR changes only the Android Compose contest-topic browsing rail, search field and compact topic cards. It does not change contest data, RPCs, permissions, ranking, or shared business rules.
@@ -1999,14 +1994,13 @@ The Android composer accepts an optional trending-tag loader so native and Robol
 ## 2026-12-13 — Android spin and welcome offer presentation (PR #720)
 
 ### PARITY-EXCEPTION: android-blink-spin-entry-and-welcome-offer-20261213
-
 The PR adds the native Android Compose spin-entry and welcome-offer presentation, plus its Android-side service wiring. This is an Android-specific UI and lifecycle surface; it does not change the shared reward eligibility or server-authoritative redemption contract.
-
 **Windows equivalent:** Windows retains its native desktop navigation and existing reward presentation. It does not claim pixel-identical Android spin-entry or Compose welcome-offer UI; any future desktop entry will use the same server-side reward contract and native desktop UX. This exception does not waive shared backend, migration-safety, or Windows build checks.
-
-
 ## 2026-12-11 — Android notification quick-reply retry identity (PR #724)
-
 - **PARITY-EXCEPTION: android-notification-quick-reply-idempotency-20261211** — This change persists a stable client message UUID in Android RemoteInput/WorkManager work so retries of the same OS notification reply cannot create duplicate chat messages. It changes only Android's native notification receiver and worker; the shared chat send/RPC contract is unchanged.
 - **Windows equivalent:** Windows continues to send chat messages through the desktop conversation composer and its existing message-send path. This PR does not add a Windows toast/notification inline-reply surface or change desktop message semantics; native Windows notification actions require a separate desktop UX and retry-lifecycle implementation.
 - **Scope:** This exception covers Android notification-action identity and retry handling only. It does not waive shared chat correctness, authorization, or backend checks.
+## 2026-12-06 — Android chat hydration and voice-recorder hardening (PR #705)
+- **PARITY-EXCEPTION: android-chat-hydration-and-voice-recorder-20261206** — This PR is limited to Android lifecycle/platform behavior: a bounded Compose empty-inbox hydration timeout and Android `MediaRecorder` construction, minimum-duration handling and cache-file cleanup. No shared message contract, server RPC, storage bucket or permission semantics change.
+- **PARITY-EXCEPTION: android-chat-messaging-fixes-20261208** — The applied chat fixes are Android-native Compose interaction, media-picker, photo-review, voice-recording and message-list behavior. They preserve the existing message, attachment and backend contracts; Windows keeps its native desktop messaging implementation and equivalent user actions without requiring Android-specific UI or media APIs.
+- **Windows equivalent:** Windows retains its existing desktop inbox loading behavior and native audio-input/voice-message path; Android `MediaRecorder`, cache files and Compose hydration timing have no direct desktop implementation. This PR does not claim a Windows voice-recorder rewrite.
