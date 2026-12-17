@@ -2010,3 +2010,8 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 - **PARITY-EXCEPTION: android-notification-quick-reply-idempotency-20261211** — This change persists a stable client message UUID in Android RemoteInput/WorkManager work so retries of the same OS notification reply cannot create duplicate chat messages. It changes only Android's native notification receiver and worker; the shared chat send/RPC contract is unchanged.
 - **Windows equivalent:** Windows continues to send chat messages through the desktop conversation composer and its existing message-send path. This PR does not add a Windows toast/notification inline-reply surface or change desktop message semantics; native Windows notification actions require a separate desktop UX and retry-lifecycle implementation.
 - **Scope:** This exception covers Android notification-action identity and retry handling only. It does not waive shared chat correctness, authorization, or backend checks.
+
+## 2026-12-06 — Market seller-registration form cleanup (PR #709)
+
+- **PARITY-EXCEPTION: android-market-seller-registration-cleanup-20261206** — This PR changes Android Compose seller-registration presentation and local form validation: clearer missing-field feedback, university canonicalization and phone prefill. It adds no seller role, approval, payment, privacy, RPC or backend contract.
+- **Windows equivalent:** Windows retains its existing desktop seller-registration flow and the same seller/profile contract; the Android form layout, dropdowns and touch feedback require separate native desktop UX validation and are not claimed as Windows parity here.
