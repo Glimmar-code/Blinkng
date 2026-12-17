@@ -5233,6 +5233,63 @@ private suspend fun restoreSupabaseSession() {
             }
         }
     }
+    /** Refreshes the authenticated inbox and opens a newly created group only after the
+     * server confirms that the current account is an active group participant.
+     */
+    fun openGroupConversation(conversationId: String) {
+        val groupRoute = runCatching { com.blinkng.shared.BlinkGroupRoute.key(conversationId) }
+            .getOrElse {
+                showToast("The new group could not be opened. Refresh Messages and try again.")
+                return
+            }
+        val accountId = _uiState.value.myProfile.id
+        if (!_uiState.value.isOnline) {
+            showToast("Connect to the internet to open this group.")
+            return
+        }
+        viewModelScope.launch {
+            val fresh = try {
+                chatRepository.fetchConversations()
+            } catch (cause: Exception) {
+                Log.w(TAG, "New group refresh failed", cause)
+                showToast("The group was created, but Messages could not refresh. Pull to refresh.")
+                return@launch
+            }
+            if (_uiState.value.myProfile.id != accountId) return@launch
+            val current = _uiState.value
+            val merged = mergeConversationSummaries(fresh, current.conversations)
+            val group = merged.firstOrNull { it.id == conversationId && it.isGroup }
+            if (group == null || !group.partnerUsername.equals(groupRoute, true)) {
+                _uiState.value = current.copy(
+                    conversations = merged,
+                    isConversationsLoading = false
+                )
+                persistConversations()
+                showToast("Group created. It will appear after membership sync completes.")
+                return@launch
+            }
+            val destination = navigationEntry(current).copy(
+                selectedTab = MainTab.MESSAGES,
+                viewingProfile = null,
+                viewingProduct = null,
+                activeConversationPartner = group.partnerUsername,
+                isConversationFullScreen = false
+            )
+            _uiState.value = current.copy(
+                navigationHistory = pushRoute(current, destination),
+                selectedTab = MainTab.MESSAGES,
+                viewingProfile = null,
+                viewingProduct = null,
+                conversations = merged,
+                activeConversationPartner = group.partnerUsername,
+                isConversationFullScreen = false
+            )
+            persistUiPreferences()
+            persistConversations()
+            loadConversationHistory(group.id, group.partnerUsername, older = false)
+        }
+    }
+
     fun loadOlderMessages(partnerUsername: String) {
         val conversation = _uiState.value.conversations.firstOrNull {
             it.partnerUsername.equals(partnerUsername, true)

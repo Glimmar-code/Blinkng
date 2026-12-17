@@ -2010,3 +2010,12 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 - **PARITY-EXCEPTION: android-notification-quick-reply-idempotency-20261211** — This change persists a stable client message UUID in Android RemoteInput/WorkManager work so retries of the same OS notification reply cannot create duplicate chat messages. It changes only Android's native notification receiver and worker; the shared chat send/RPC contract is unchanged.
 - **Windows equivalent:** Windows continues to send chat messages through the desktop conversation composer and its existing message-send path. This PR does not add a Windows toast/notification inline-reply surface or change desktop message semantics; native Windows notification actions require a separate desktop UX and retry-lifecycle implementation.
 - **Scope:** This exception covers Android notification-action identity and retry handling only. It does not waive shared chat correctness, authorization, or backend checks.
+
+
+## 2026-12-17 — Group and message lazy-list hardening (validation PR)
+- Added a shared stable-key policy and regression tests for missing and duplicated IDs.
+- Applied collision-safe message, conversation, member, and group-picker list keys on Android and Windows.
+- Android group creation now passes the server-confirmed group ID to the ViewModel, refreshes authenticated group membership, and opens the new conversation only after it is returned as an active group.
+- Hid group audio/video call controls until real group-call signalling is implemented; these controls previously displayed an unavailable message instead of starting a call.
+- No Supabase schema, RPC, payment, or security-policy changes are included.
+- Build, unit, instrumentation, and Windows validation remain pending on this branch.

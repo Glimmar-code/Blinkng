@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,6 +30,7 @@ import com.blinkng.desktop.data.DesktopConversation
 import com.blinkng.desktop.data.DesktopGroupMember
 import com.blinkng.desktop.data.DesktopProfile
 import com.blinkng.shared.BlinkUserSuggestionPolicy
+import com.blinkng.shared.BlinkLazyItemKeyPolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -116,9 +118,12 @@ fun DesktopGroupManagementDialog(
                         }) { Text(person.fullName.ifBlank { person.username } + " @" + person.username) }
                     }
                 }
+                val memberKeys = remember(members) {
+                    BlinkLazyItemKeyPolicy.uniqueKeys("group-member", members.map { it.id })
+                }
                 LazyColumn(modifier = Modifier.heightIn(max = 290.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    items(members, key = { it.id }) { member ->
+                    itemsIndexed(members, key = { index, _ -> memberKeys[index] }) { _, member ->
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text(member.displayName + "  @" + member.username)
                             Text(if (member.isAdmin) "Group admin" else "Member",
