@@ -2017,3 +2017,8 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 - **PARITY-EXCEPTION: android-unread-notification-recovery-pagination-20261213** — This change paginates the Android WorkManager background recovery of unread-message notification candidates and baselines all historical rows on a fresh install. It changes the Android background notification adapter plus a backward-compatible RPC overload; it does not change unread state, message visibility, or the shared conversation contract.
 - **Windows equivalent:** Windows continues to use its desktop notification and conversation-loading flows; it does not run Android WorkManager or Android heads-up notification recovery. The desktop unread conversation list remains the user-facing history, and any desktop background notification-recovery enhancement requires a separate native implementation.
 - **Scope:** This exception covers Android-only background notification delivery/recovery. It does not waive RPC authorization, pagination correctness, migration safety, or shared unread-message behavior.
+
+## 2026-12-06 — Market seller-registration form cleanup (PR #709)
+
+- **PARITY-EXCEPTION: android-market-seller-registration-cleanup-20261206** — This PR changes Android Compose seller-registration presentation and local form validation: clearer missing-field feedback, university canonicalization and phone prefill. It adds no seller role, approval, payment, privacy, RPC or backend contract.
+- **Windows equivalent:** Windows retains its existing desktop seller-registration flow and the same seller/profile contract; the Android form layout, dropdowns and touch feedback require separate native desktop UX validation and are not claimed as Windows parity here.

@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,15 +7,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -27,9 +22,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.models.kNigerianStatesList
 import com.example.data.models.kNigerianUniversitiesList
-import com.example.ui.theme.BlinkGold
 import com.example.ui.theme.BlinkPink
-import com.blinkng.shared.BlinkDesignTokens
+
+/** Case/punctuation-insensitive key so a profile's "Federal University of Technology Akure" matches the list entry with a comma. */
+private fun universityKey(value: String): String = value.lowercase().filter { it.isLetterOrDigit() }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,33 +59,37 @@ fun BecomeSellerScreen(
 
     val phoneDigits = phone.filter(Char::isDigit)
     val whatsappDigits = whatsapp.filter(Char::isDigit)
-    val detailsValid = storeName.trim().length >= 2 &&
-        phoneDigits.length in 10..15 &&
-        whatsappDigits.length in 10..15 &&
-        selectedState.isNotBlank() &&
-        city.trim().length >= 2 &&
-        university.trim().length >= 3 &&
-        kNigerianUniversitiesList.any { it.equals(university.trim(), ignoreCase = true) } &&
-        businessDescription.trim().length in 20..1000 &&
-        productCategory.isNotBlank() &&
-        (offersDelivery || offersPickup) &&
-        agreedToTerms
-    val canSubmit = detailsValid && isVerified && !isSubmitting
+    val canonicalUniversity = remember(university) {
+        val key = universityKey(university)
+        if (key.length < 3) null else kNigerianUniversitiesList.firstOrNull { universityKey(it) == key }
+    }
+
+    // Everything that still blocks registration, in the order the form shows it.
+    val missing = buildList {
+        if (storeName.trim().length < 2) add("store name")
+        if (phoneDigits.length !in 10..15) add("phone number")
+        if (whatsappDigits.length !in 10..15) add("WhatsApp number")
+        if (selectedState.isBlank()) add("state")
+        if (canonicalUniversity == null) add("university (pick it from the list)")
+        if (city.trim().length < 2) add("campus or area")
+        if (businessDescription.trim().length !in 20..1000) add("store description (20+ characters)")
+        if (productCategory.isBlank()) add("category")
+        if (!offersDelivery && !offersPickup) add("pickup or delivery")
+        if (!agreedToTerms) add("policy agreement")
+    }
+    val canSubmit = missing.isEmpty() && isVerified && !isSubmitting
 
     if (showSellerIntro) {
         AlertDialog(
             onDismissRequest = onBack,
-            title = { Text("Before you open a Market store") },
+            title = { Text("Open a Market store") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Sell campus essentials from a trusted BLINK storefront.")
-                    Text("Seller benefits", fontWeight = FontWeight.Bold, color = BlinkPink)
-                    Text("• Add photos, stock, pricing and delivery or campus pickup options.")
-                    Text("• Let buyers message you privately through BLINK.")
-                    Text("• Approved sellers receive a separate Market seller badge.")
-                    Text("Eligibility and approval", fontWeight = FontWeight.Bold, color = BlinkGold)
-                    Text("An active Blue or Gold verification badge is required to register as a Market seller. Seller registration is free, but every seller profile must pass a separate BLINK review before listings can be published.")
-                    Text("If your badge has expired, renew it before registering. Seller approval does not replace Blue/Gold verification, and verification alone does not automatically approve a seller profile.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Registration is free. You need an active Blue or Gold verification badge.")
+                    Text(
+                        "BLINK reviews every store before listings go live. Verification alone does not approve a store.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             },
             confirmButton = {
@@ -122,77 +122,21 @@ fun BecomeSellerScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    if (isDark) {
-                                         listOf(Color(BlinkDesignTokens.Dark.SurfaceElevated), Color(BlinkDesignTokens.Dark.Background))
-                                     } else {
-                                         // Retain the promotional hero's contrast in Light Mode.
-                                         listOf(Color(0xFF171717), Color(0xFF050505))
-                                     }
-                                )
-                            )
-                            .padding(20.dp)
-                    ) {
-                        Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Default.Storefront, contentDescription = null, tint = Color.White)
-                                Text(
-                                    "BLINK MARKET SELLER",
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = Color.White
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                "Create a trusted storefront, upload real listing photos, manage stock and receive purchase requests from students.",
-                                fontSize = 13.sp,
-                                color = Color.White.copy(alpha = 0.82f),
-                                lineHeight = 19.sp
-                            )
-                        }
-                    }
-                }
+                Text("Storefront details", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
 
-            item {
-                MarketSectionHeader("Set up your storefront", "A few details help students shop with confidence")
-                LinearProgressIndicator(
-                    progress = { if (detailsValid) 1f else 0.55f },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-            }
-            item {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(MarketTokens.ButtonRadius),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+            if (!isVerified) {
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(MarketTokens.ButtonRadius),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Text(
-                            if (isVerified) "Verified account • Free seller registration"
-                            else "An active blue or gold verification badge is required",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                        Text(
-                            if (isVerified) "No seller activation fee. Complete your campus details to start listing."
-                            else "Get verified or renew an expired badge before enrolling as a seller.",
+                            "An active Blue or Gold badge is required. Get verified or renew your badge, then come back to register.",
                             fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(14.dp)
                         )
                     }
                 }
@@ -225,6 +169,9 @@ fun BecomeSellerScreen(
                     ),
                     singleLine = true,
                     isError = phone.isNotBlank() && phoneDigits.length !in 10..15,
+                    supportingText = if (phone.isNotBlank() && phoneDigits.length !in 10..15) {
+                        { Text("Enter 10 to 15 digits") }
+                    } else null,
                     shape = RoundedCornerShape(MarketTokens.ButtonRadius),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -241,9 +188,15 @@ fun BecomeSellerScreen(
                     ),
                     singleLine = true,
                     isError = whatsapp.isNotBlank() && whatsappDigits.length !in 10..15,
+                    supportingText = if (whatsapp.isNotBlank() && whatsappDigits.length !in 10..15) {
+                        { Text("Enter 10 to 15 digits") }
+                    } else null,
                     shape = RoundedCornerShape(MarketTokens.ButtonRadius),
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (whatsapp.isBlank() && phoneDigits.length in 10..15) {
+                    TextButton(onClick = { whatsapp = phone }) { Text("Use my phone number") }
+                }
             }
 
             item {
@@ -298,18 +251,23 @@ fun BecomeSellerScreen(
                         it.contains(cleanSearch, ignoreCase = true) ||
                         (canonical != null && it.equals(canonical, ignoreCase = true))
                 }.take(40)
+                val universityInvalid = !universityDropdownOpen && university.isNotBlank() && canonicalUniversity == null
                 ExposedDropdownMenuBox(
                     expanded = universityDropdownOpen,
                     onExpandedChange = { universityDropdownOpen = !universityDropdownOpen }
                 ) {
                     OutlinedTextField(
-                        value = if (universityDropdownOpen) universitySearch else university,
+                        value = if (universityDropdownOpen) universitySearch else (canonicalUniversity ?: university),
                         onValueChange = {
                             universitySearch = it.take(80)
                             universityDropdownOpen = true
                         },
                         label = { Text("University") },
-                        placeholder = { Text("Search university name or acronym, e.g. FUTA") },
+                        placeholder = { Text("Search by name or acronym, e.g. FUTA") },
+                        isError = universityInvalid,
+                        supportingText = if (universityInvalid) {
+                            { Text("Pick your university from the list") }
+                        } else null,
                         trailingIcon = {
                             ExposedDropdownMenuDefaults.TrailingIcon(expanded = universityDropdownOpen)
                         },
@@ -339,11 +297,6 @@ fun BecomeSellerScreen(
                         }
                     }
                 }
-                Text(
-                    "Choose a university from the results to keep seller details consistent.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
             item {
@@ -391,7 +344,6 @@ fun BecomeSellerScreen(
             }
 
             item {
-                Text("Main product category", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 var categoryMenuExpanded by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(
                     expanded = categoryMenuExpanded,
@@ -401,7 +353,7 @@ fun BecomeSellerScreen(
                         value = productCategory,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("What will you sell?") },
+                        label = { Text("Main product category") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryMenuExpanded) },
                         modifier = Modifier.fillMaxWidth().menuAnchor()
                     )
@@ -428,22 +380,13 @@ fun BecomeSellerScreen(
                     Text("Delivery available", modifier = Modifier.weight(1f), fontSize = 15.sp)
                     Switch(checked = offersDelivery, onCheckedChange = { offersDelivery = it })
                 }
-            }
-
-            item {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(MarketTokens.ButtonRadius),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        "Privacy: the phone and WhatsApp contact details you provide for a shop may be displayed to signed-in buyers on your public Market listings. Use business contact details you are comfortable sharing.",
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
+                Text(
+                    "Your phone and WhatsApp numbers may be visible to signed-in buyers on your listings.",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
             }
 
             item {
@@ -461,7 +404,7 @@ fun BecomeSellerScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        "I agree to BLINK Market seller, prohibited-item, trust and safety policies.",
+                        "I agree to the Market seller, prohibited-item and safety policies.",
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = 12.dp)
@@ -470,46 +413,59 @@ fun BecomeSellerScreen(
             }
 
             item {
-                Button(
-                    onClick = {
-                        onSuccess(
-                            storeName.trim(),
-                            phone.trim(),
-                            whatsapp.trim(),
-                            selectedState,
-                            city.trim(),
-                            university.trim(),
-                            sellerKind,
-                            businessDescription.trim(),
-                            productCategory,
-                            offersDelivery,
-                            offersPickup
-                        )
-                    },
-                    enabled = canSubmit,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color.Black
-                    ),
-                    shape = RoundedCornerShape(MarketTokens.PillRadius),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("become_seller_register_btn")
-                ) {
-                    if (isSubmitting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.Black
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Registering seller…", fontWeight = FontWeight.Black)
-                    } else {
+                Column {
+                    Button(
+                        onClick = {
+                            onSuccess(
+                                storeName.trim(),
+                                phone.trim(),
+                                whatsapp.trim(),
+                                selectedState,
+                                city.trim(),
+                                (canonicalUniversity ?: university).trim(),
+                                sellerKind,
+                                businessDescription.trim(),
+                                productCategory,
+                                offersDelivery,
+                                offersPickup
+                            )
+                        },
+                        enabled = canSubmit,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color.Black
+                        ),
+                        shape = RoundedCornerShape(MarketTokens.PillRadius),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("become_seller_register_btn")
+                    ) {
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.Black
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Registering…", fontWeight = FontWeight.Black)
+                        } else {
+                            Text(
+                                if (isVerified) "Register as seller" else "Verify your account to continue",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    }
+                    if (isVerified && !isSubmitting && missing.isNotEmpty()) {
                         Text(
-                            if (isVerified) "Register as Seller — Free" else "Verify Your Account to Continue",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Black
+                            "Still needed: " + missing.joinToString(", "),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .testTag("become_seller_missing_hint")
                         )
                     }
                 }
