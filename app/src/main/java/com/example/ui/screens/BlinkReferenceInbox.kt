@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import com.blinkng.shared.BlinkAdaptiveLayoutPolicy
+import com.blinkng.shared.BlinkLazyItemKeyPolicy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -253,11 +255,14 @@ internal fun BlinkReferenceInbox(
                 }
             }
         } else {
+            val conversationKeys = remember(conversations) {
+                BlinkLazyItemKeyPolicy.uniqueKeys("inbox-conversation", conversations.map { it.id })
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("inbox_conversation_list"),
                 contentPadding = PaddingValues(bottom = 100.dp)
             ) {
-                items(conversations, key = { "inbox_${it.id}" }) { conversation ->
+                itemsIndexed(conversations, key = { index, _ -> conversationKeys[index] }) { _, conversation ->
                     BlinkInboxConversationRow(
                         conversation = conversation,
                         isDark = isDark,

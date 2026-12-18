@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -103,6 +104,7 @@ import com.blinkng.shared.BlinkConversationSearchPolicy
 import com.blinkng.shared.BlinkMessageScrollAction
 import com.blinkng.shared.BlinkMessageDatePolicy
 import com.blinkng.shared.BlinkMessageScrollPolicy
+import com.blinkng.shared.BlinkLazyItemKeyPolicy
 import com.blinkng.shared.BlinkMessageInbox
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
@@ -434,6 +436,9 @@ fun MessagesScreen(state: DesktopAppState) {
         if (chatQuery.isBlank()) messages
         else messages.filter { it.content.contains(chatQuery, ignoreCase = true) }
     }
+    val visibleMessageKeys = remember(visibleMessages) {
+        BlinkLazyItemKeyPolicy.uniqueKeys("desktop-chat-message", visibleMessages.map { it.id })
+    }
     val messageDates = remember(visibleMessages) {
         BlinkMessageDatePolicy.labels(visibleMessages.map {
             BlinkMessageDatePolicy.Entry(it.id, it.createdAt)
@@ -625,7 +630,7 @@ fun MessagesScreen(state: DesktopAppState) {
                 contentPadding = PaddingValues(18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(visibleMessages, key = { it.id }) { message ->
+                itemsIndexed(visibleMessages, key = { index, _ -> visibleMessageKeys[index] }) { _, message ->
                     val mine = message.senderId == myUserId
                     Column {
                         messageDates[message.id]?.let { date ->
@@ -1883,6 +1888,12 @@ private fun DesktopInboxPanel(
                 .thenByDescending { it.lastMessageAt.orEmpty() }
         ).take(6)
     }
+    val importantConversationKeys = remember(important) {
+        BlinkLazyItemKeyPolicy.uniqueKeys("desktop-important-conversation", important.map { it.id })
+    }
+    val filteredConversationKeys = remember(filtered) {
+        BlinkLazyItemKeyPolicy.uniqueKeys("desktop-filtered-conversation", filtered.map { it.id })
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -1936,7 +1947,7 @@ private fun DesktopInboxPanel(
                 contentPadding = PaddingValues(horizontal = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(important, key = { "important_${it.id}" }) { conversation ->
+                itemsIndexed(important, key = { index, _ -> importantConversationKeys[index] }) { _, conversation ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.width(76.dp).clickable {
@@ -2007,7 +2018,7 @@ private fun DesktopInboxPanel(
                     )
                 }
             }
-            items(filtered, key = { it.id }) { conversation ->
+            itemsIndexed(filtered, key = { index, _ -> filteredConversationKeys[index] }) { _, conversation ->
                 LaunchedEffect(conversation.id, conversation.lastMessageAt, myUserId, receiptRefreshEpoch) {
                     val owner = myUserId
                     if (owner.isNotBlank()) {
