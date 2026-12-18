@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -59,6 +60,7 @@ fun MarketContactButtons(
     channels: List<String>,
     onChat: () -> Unit,
     onWhatsapp: () -> Unit,
+    onPhone: () -> Unit,
     onContact: (channel: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -70,8 +72,8 @@ fun MarketContactButtons(
     ) {
         if (MarketContactChannel.BLINK_CHAT in channels) {
             ContactButton(
-                label = "Chat on Blink",
-                sentLabel = "Opening chat",
+                label = "Chat",
+                sentLabel = "Opening…",
                 icon = { Icon(Icons.Default.Chat, null, modifier = Modifier.size(17.dp)) },
                 reduceMotion = reduceMotion,
                 modifier = Modifier.weight(1f),
@@ -82,14 +84,26 @@ fun MarketContactButtons(
         }
         if (MarketContactChannel.WHATSAPP in channels) {
             ContactButton(
-                label = "Chat on WhatsApp",
-                sentLabel = "Opening WhatsApp",
+                label = "WhatsApp",
+                sentLabel = "Opening…",
                 icon = { Icon(Icons.Default.Call, null, modifier = Modifier.size(17.dp)) },
                 reduceMotion = reduceMotion,
                 modifier = Modifier.weight(1f),
             ) {
                 onContact(MarketContactChannel.WHATSAPP)
                 onWhatsapp()
+            }
+        }
+        if (MarketContactChannel.PHONE in channels) {
+            ContactButton(
+                label = "Call",
+                sentLabel = "Opening…",
+                icon = { Icon(Icons.Default.Phone, null, modifier = Modifier.size(17.dp)) },
+                reduceMotion = reduceMotion,
+                modifier = Modifier.weight(1f),
+            ) {
+                onContact(MarketContactChannel.PHONE)
+                onPhone()
             }
         }
     }
