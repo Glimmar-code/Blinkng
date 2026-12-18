@@ -2022,3 +2022,9 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 
 - **PARITY-EXCEPTION: android-market-seller-registration-cleanup-20261206** — This PR changes Android Compose seller-registration presentation and local form validation: clearer missing-field feedback, university canonicalization and phone prefill. It adds no seller role, approval, payment, privacy, RPC or backend contract.
 - **Windows equivalent:** Windows retains its existing desktop seller-registration flow and the same seller/profile contract; the Android form layout, dropdowns and touch feedback require separate native desktop UX validation and are not claimed as Windows parity here.
+
+## 2026-12-11 — Android chat reliability and reaction updates (PR #721)
+
+- **PARITY-EXCEPTION: android-chat-reliability-reactions-20261211** — This PR hardens the Android Compose messaging surface, Android media/voice-note handoff, message ordering in the Android ViewModel, and Supabase realtime reaction refresh. It preserves the existing message and reaction server contracts; it does not introduce a new cross-platform user capability or change authorization.
+- **Windows equivalent:** Windows retains its native desktop messaging, media, ordering and reaction presentation paths against the same message/reaction backend contract. Android Compose, Android URI/voice capture and Android lifecycle details have no direct Windows UI equivalent and are not claimed as desktop changes.
+- **Scope:** This exception is limited to Android-native implementation details. Shared backend and security checks remain required.
