@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.getValue
 import com.blinkng.shared.broadcast.*
-import com.example.data.repository.BlinkBroadcastUnavailableRepository
+import com.example.data.repository.SupabaseBroadcastRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +37,11 @@ data class BlinkCampaignDetails(
 )
 
 class BlinkBroadcastViewModel(
-    val repository: BlinkBroadcastRepository = BlinkBroadcastUnavailableRepository(),
+    // Real Supabase-backed repository: get_active_broadcasts, get_broadcast_inbox,
+    // dismiss/track/prefs RPCs all exist in production. Admin authoring, campaign
+    // join/leaderboard and promo claim still fall back to the adapter's
+    // "unavailable" default inside this repository until those are wired too.
+    val repository: BlinkBroadcastRepository = SupabaseBroadcastRepository(),
 ) : ViewModel() {
     var draft by androidx.compose.runtime.mutableStateOf(BroadcastDraft())
         private set
