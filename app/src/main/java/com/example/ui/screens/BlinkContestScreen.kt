@@ -1032,7 +1032,7 @@ fun BlinkContestScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp)
                             Text("Rank #" + candidate.optInt("rank") + " · "
-                                votes + " votes", color = MaterialTheme.colorScheme.primary)
+                                + votes + " votes", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     Text(candidate.optString("statement"), maxLines = 6)
