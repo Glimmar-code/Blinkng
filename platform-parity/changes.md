@@ -2022,3 +2022,8 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 
 - **PARITY-EXCEPTION: android-market-seller-registration-cleanup-20261206** — This PR changes Android Compose seller-registration presentation and local form validation: clearer missing-field feedback, university canonicalization and phone prefill. It adds no seller role, approval, payment, privacy, RPC or backend contract.
 - **Windows equivalent:** Windows retains its existing desktop seller-registration flow and the same seller/profile contract; the Android form layout, dropdowns and touch feedback require separate native desktop UX validation and are not claimed as Windows parity here.
+
+## 2026-12-06 — Broadcast UI parity boundary for PR #707
+- **PARITY-EXCEPTION: pr-707-broadcast-android-native-ui-20261206** — PR #707 carries the existing Android broadcast repository/ViewModel/service files while repairing the feed backend client. These Android-native files are the already-reviewed broadcast UI/backend adapter surface; the repair does not add a new user capability beyond that feature branch.
+- **Windows equivalent:** Windows retains the existing native Announcements/broadcast presentation and shared broadcast contract from the originating feature work. Android Compose/service implementation details are not duplicated in desktop code; Windows parity and build checks remain required.
+- **Scope:** This exception covers only `SupabaseBroadcastRepository.kt`, `SupabaseService.kt`, and `BlinkBroadcastViewModel.kt` for the PR #707 repair branch. It does not waive Android compilation, runtime, release, or Windows build validation.
