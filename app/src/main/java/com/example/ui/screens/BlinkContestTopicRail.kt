@@ -75,9 +75,7 @@ internal fun BlinkContestTopicRail(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val safeTopics = filtered.filter { it.optString("id").trim().isNotEmpty() }
-                    .distinctBy { it.optString("id").trim() }
-                items(safeTopics, key = { "topic-rail:${it.optString("id").trim()}" }) { topic ->
+                items(filtered, key = { it.optString("id") }) { topic ->
                     val contests = topic.optInt("contests_total")
                     Column(
                         modifier = Modifier

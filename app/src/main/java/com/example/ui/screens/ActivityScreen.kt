@@ -187,8 +187,14 @@ fun ActivityScreen(
             }
     }
 
-    val timelineActivities = remember(activities) {
-        activities.filter { com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.belongsInActivityTimeline(it.targetType) }
+    var locallyArchivedIds by remember(accountId) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    val snackbarHostState = remember(accountId) { SnackbarHostState() }
+    val timelineActivities = remember(activities, locallyArchivedIds) {
+        activities.filter {
+            com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.belongsInActivityTimeline(it.targetType)
+        }.filterNot { it.id in locallyArchivedIds }
     }
     val unread = timelineActivities.count { it.isUnread }
     val compactToolbar = BlinkAdaptiveLayoutPolicy.compactToolbar(
@@ -238,6 +244,7 @@ fun ActivityScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column {
                 TopAppBar(
@@ -481,6 +488,32 @@ fun ActivityScreen(
                                     item = item,
                                     profile = actorProfiles[item.user],
                                     onProfileClick = onProfileClick,
+                                    onArchive = if (item.id.startsWith("notification:")) {
+                                        {
+                                            scope.launch {
+                                                val archived = profileService.archiveNotification(item.id)
+                                                if (archived) {
+                                                    locallyArchivedIds = locallyArchivedIds + item.id
+                                                    val result = snackbarHostState.showSnackbar(
+                                                        message = "Notification archived",
+                                                        actionLabel = "Undo",
+                                                        withDismissAction = true,
+                                                        duration = SnackbarDuration.Short
+                                                    )
+                                                    if (result == SnackbarResult.ActionPerformed) {
+                                                        if (profileService.restoreNotification(item.id)) {
+                                                            locallyArchivedIds = locallyArchivedIds - item.id
+                                                            onRefresh()
+                                                        } else {
+                                                            snackbarHostState.showSnackbar(message = "Could not restore notification.")
+                                                        }
+                                                    } else onRefresh()
+                                                } else {
+                                                    snackbarHostState.showSnackbar(message = "Could not archive notification.")
+                                                }
+                                            }
+                                        }
+                                    } else null,
                                     onNotificationClick = { tapped ->
                                         if (!com.blinkng.shared.notification.BlinkNotificationPresentation.isOfficial(
                                                 tapped.targetType, tapped.eventType, tapped.action
@@ -889,7 +922,8 @@ private fun NotificationCard(
     item: ActivityItem,
     profile: UserProfile?,
     onProfileClick: (String) -> Unit,
-    onNotificationClick: (ActivityItem) -> Unit
+    onNotificationClick: (ActivityItem) -> Unit,
+    onArchive: (() -> Unit)? = null
 ) {
     val isContactMatch = item.action.contains("possible contact", ignoreCase = true)
     val isOfficial = com.blinkng.shared.notification.BlinkNotificationPresentation.isOfficial(
@@ -1077,6 +1111,11 @@ private fun NotificationCard(
                         color = if (item.isUnread) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (item.isUnread) FontWeight.SemiBold else FontWeight.Normal
                     )
+                }
+                onArchive?.let { archive ->
+                    TextButton(onClick = archive, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                        Text("Archive")
+                    }
                 }
             }
 
