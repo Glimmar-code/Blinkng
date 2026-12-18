@@ -24,6 +24,7 @@ fun MessagesScreen(
     onSendMessage: (String, String) -> Unit,
     onSendVideo: (String, Uri) -> Unit = { _, _ -> },
     onSendVideoAlbum: (String, List<Uri>) -> Unit = { _, _ -> },
+    onSendVoiceNote: (String, Uri, Long) -> Unit = { _, _, _ -> },
     onSendAttachment: (String, Uri, BlinkChatAttachmentKind, Long, String, BlinkChatImageQuality, BlinkChatPhotoAlbum) -> Unit = { _, _, _, _, _, _, _ -> },
     onSendViewOncePicture: (String, Uri, String, BlinkChatImageQuality) -> Unit = { _, _, _, _ -> },
     onRetryMessage: ((String, ChatMessage) -> Unit)? = null,
@@ -52,6 +53,7 @@ fun MessagesScreen(
         onSendMessage = { partner, text, _ -> onSendMessage(partner, text) },
         onSendVideo = onSendVideo,
         onSendVideoAlbum = onSendVideoAlbum,
+        onSendVoiceNote = onSendVoiceNote,
         onSendAttachment = { partner, uri, kind ->
             val attachment = BlinkChatAttachmentKind.fromWireType(kind)
                 ?: if (kind == "audio") BlinkChatAttachmentKind.VOICE else null
@@ -73,6 +75,7 @@ fun MessagesScreen(
             }
         },
         onRetryMessage = onRetryMessage,
+        onForwardPicture = onForwardPicture,
         onCancelAttachment = onCancelAttachment,
         hasMoreMessages = hasMoreMessages,
         isLoadingOlder = isLoadingOlder,
@@ -108,6 +111,7 @@ fun ChatConversationView(
     isLoadingMessages: Boolean = false,
     onSendVideo: (Uri) -> Unit = {},
     onSendVideoAlbum: (List<Uri>) -> Unit = {},
+    onSendVoiceNote: (Uri, Long) -> Unit = { _, _ -> },
     onSendAttachment: (Uri, BlinkChatAttachmentKind, Long, String, BlinkChatImageQuality, BlinkChatPhotoAlbum) -> Unit = { _, _, _, _, _, _ -> },
     onSendViewOncePicture: (Uri, String, BlinkChatImageQuality) -> Unit = { _, _, _ -> },
     onProfileClick: (String) -> Unit,
@@ -137,10 +141,12 @@ fun ChatConversationView(
             else onSendMessage(text)
         },
         onForwardMessage = onForwardMessage,
+        onForwardPicture = onForwardPicture,
         onPresenceChange = { _, state -> onPresenceChange(state) },
         chatPrivacySettings = chatPrivacySettings,
         onSendVideo = { _, uri -> onSendVideo(uri) },
         onSendVideoAlbum = { _, videos -> onSendVideoAlbum(videos) },
+        onSendVoiceNote = { _, uri, durationMs -> onSendVoiceNote(uri, durationMs) },
         onSendAttachment = { _, uri, kind ->
             val attachment = BlinkChatAttachmentKind.fromWireType(kind)
                 ?: if (kind == "audio") BlinkChatAttachmentKind.VOICE else null

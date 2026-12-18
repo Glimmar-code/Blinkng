@@ -5147,7 +5147,7 @@ suspend fun uploadPostMedia(
                 required = true
             ) else JSONArray()
             val notificationArray = if (includeNotifications) fetchArray(
-                "/rest/v1/notifications?user_id=eq.${encodeValue(uid)}${notificationFilter}&order=created_at.desc,id.desc&limit=100",
+                "/rest/v1/notifications?user_id=eq.${encodeValue(uid)}&archived_at=is.null${notificationFilter}&order=created_at.desc,id.desc&limit=100",
                 "Notification",
                 required = false
             ) else JSONArray()
@@ -5331,6 +5331,50 @@ suspend fun uploadPostMedia(
             }
         } catch (e: Exception) {
             Log.e(TAG, "recordActivity failed", e)
+            false
+        }
+    }
+
+    suspend fun archiveNotification(activityId: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (!activityId.startsWith("notification:")) return@withContext false
+            val rowId = activityId.removePrefix("notification:")
+            if (!isValidUuid(rowId)) return@withContext false
+            val body = JSONObject().put("p_notification_id", rowId)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/blink_archive_notification", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(
+                    parseSupabaseError(raw, "Could not archive notification.")
+                )
+                raw.trim().trim('"').equals("true", ignoreCase = true)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "archiveNotification failed", e)
+            false
+        }
+    }
+
+    suspend fun restoreNotification(activityId: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (!activityId.startsWith("notification:")) return@withContext false
+            val rowId = activityId.removePrefix("notification:")
+            if (!isValidUuid(rowId)) return@withContext false
+            val body = JSONObject().put("p_notification_id", rowId)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/blink_restore_notification", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(
+                    parseSupabaseError(raw, "Could not restore notification.")
+                )
+                raw.trim().trim('"').equals("true", ignoreCase = true)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "restoreNotification failed", e)
             false
         }
     }
