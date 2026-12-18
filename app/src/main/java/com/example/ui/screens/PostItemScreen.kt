@@ -37,6 +37,8 @@ import coil.compose.AsyncImage
 import com.example.data.local.rememberPersistentTextState
 import com.example.data.models.kMarketCategoriesList
 import com.example.ui.theme.BlinkPink
+import com.blinkng.shared.MarketContactChannel
+import com.blinkng.shared.MarketContactPolicy
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,7 +55,10 @@ fun PostItemScreen(
         negotiable: Boolean,
         deliveryMethod: String,
         pickupLocation: String,
-        videoSource: String?
+        videoSource: String?,
+        contactOptions: List<String>,
+        sellerPhone: String,
+        sellerWhatsapp: String
     ) -> Unit,
     isPublishing: Boolean = false,
     isDark: Boolean
@@ -67,6 +72,9 @@ fun PostItemScreen(
     var condition by remember { mutableStateOf("Brand New") }
     var negotiable by remember { mutableStateOf(false) }
     var deliveryMethod by remember { mutableStateOf("meetup") }
+    val contactOptions = remember { mutableStateListOf(MarketContactChannel.BLINK_CHAT) }
+    var sellerPhone by remember { mutableStateOf("") }
+    var sellerWhatsapp by remember { mutableStateOf("") }
     var categoryDropdownOpen by remember { mutableStateOf(false) }
     var selectedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var showBoostPreview by remember { mutableStateOf(false) }
@@ -93,11 +101,16 @@ fun PostItemScreen(
 
     val price = priceText.toLongOrNull() ?: 0L
     val quantity = quantityText.toIntOrNull()?.takeIf { it in 1..9999 } ?: 0
+    val hasValidPhone = MarketContactPolicy.normalizePhoneForDial(sellerPhone).isNotBlank()
+    val hasValidWhatsapp = MarketContactPolicy.normalizeNigerianWhatsapp(sellerWhatsapp).isNotBlank()
     val canSubmit = title.trim().length >= 3 &&
         price > 0L &&
         description.trim().length >= 10 &&
         selectedImages.isNotEmpty() &&
         quantity > 0 &&
+        contactOptions.isNotEmpty() &&
+        (MarketContactChannel.PHONE !in contactOptions || hasValidPhone) &&
+        (MarketContactChannel.WHATSAPP !in contactOptions || hasValidWhatsapp) &&
         (deliveryMethod == "delivery" || pickupLocation.trim().length >= 3) &&
         !isPublishing
 
@@ -366,6 +379,80 @@ fun PostItemScreen(
             }
 
             item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("How can buyers contact you?", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Your choices apply to this listing. Phone and WhatsApp details are shared only when you switch them on.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        listOf(
+                            MarketContactChannel.BLINK_CHAT to "Chat on Blink",
+                            MarketContactChannel.WHATSAPP to "Chat on WhatsApp",
+                            MarketContactChannel.PHONE to "Phone call"
+                        ).forEach { (channel, label) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(label, modifier = Modifier.weight(1f))
+                                Switch(
+                                    checked = channel in contactOptions,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled && channel !in contactOptions) contactOptions.add(channel)
+                                        if (!enabled) contactOptions.remove(channel)
+                                    }
+                                )
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = channel == MarketContactChannel.WHATSAPP && channel in contactOptions,
+                                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
+                            ) {
+                                OutlinedTextField(
+                                    value = sellerWhatsapp,
+                                    onValueChange = { sellerWhatsapp = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' }.take(20) },
+                                    label = { Text("WhatsApp number") },
+                                    placeholder = { Text("08012345678") },
+                                    isError = sellerWhatsapp.isNotBlank() && !hasValidWhatsapp,
+                                    supportingText = { if (sellerWhatsapp.isNotBlank() && !hasValidWhatsapp) Text("Enter a valid Nigerian WhatsApp number") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = channel == MarketContactChannel.PHONE && channel in contactOptions,
+                                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
+                            ) {
+                                OutlinedTextField(
+                                    value = sellerPhone,
+                                    onValueChange = { sellerPhone = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' }.take(20) },
+                                    label = { Text("Phone number") },
+                                    placeholder = { Text("08012345678") },
+                                    isError = sellerPhone.isNotBlank() && !hasValidPhone,
+                                    supportingText = { if (sellerPhone.isNotBlank() && !hasValidPhone) Text("Enter a phone number with 10–15 digits") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                        if (contactOptions.isEmpty()) {
+                            Text("Choose at least one contact option.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -505,7 +592,10 @@ fun PostItemScreen(
                             negotiable,
                             deliveryMethod,
                             pickupLocation.trim(),
-                            productVideo?.toString()
+                            productVideo?.toString(),
+                            contactOptions.toList(),
+                            sellerPhone.trim(),
+                            sellerWhatsapp.trim()
                         )
                     },
                     enabled = canSubmit,
