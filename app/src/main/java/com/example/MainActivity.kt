@@ -2226,7 +2226,11 @@ fun MainAppContent(
                     }
                     if (showGroupInvitations) {
                         BlinkGroupInvitationsDialog(
-                            onDismiss = { showGroupInvitations = false }
+                            onDismiss = { showGroupInvitations = false },
+                            onGroupCreated = { groupId ->
+                                showGroupInvitations = false
+                                viewModel.openGroupConversation(groupId)
+                            }
                         )
                     }
                 }

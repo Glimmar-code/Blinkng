@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.blinkng.shared.BlinkUserSuggestionPolicy
+import com.blinkng.shared.BlinkLazyItemKeyPolicy
 import com.example.data.models.UserProfile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -73,6 +75,12 @@ fun BlinkUserPickerSheet(
         )
     }
     val visible = ranked.take(pageVisible)
+    val selectedKeys = remember(selected) {
+        BlinkLazyItemKeyPolicy.uniqueKeys("user-picker-selected", selected.map { it.id })
+    }
+    val visibleKeys = remember(visible) {
+        BlinkLazyItemKeyPolicy.uniqueKeys("user-picker-results", visible.map { it.id })
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -99,7 +107,7 @@ fun BlinkUserPickerSheet(
             )
             if (multiSelect && selected.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(selected, key = { it.id }) { person ->
+                    itemsIndexed(selected, key = { index, _ -> selectedKeys[index] }) { _, person ->
                         InputChip(
                             selected = true,
                             onClick = { selected = selected.filterNot { it.id == person.id } },
@@ -124,7 +132,7 @@ fun BlinkUserPickerSheet(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        items(visible, key = { it.id }) { person ->
+                        itemsIndexed(visible, key = { index, _ -> visibleKeys[index] }) { _, person ->
                             val checked = selected.any { it.id == person.id }
                             Row(
                                 modifier = Modifier.fillMaxWidth()

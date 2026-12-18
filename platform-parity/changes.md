@@ -2022,3 +2022,11 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 
 - **PARITY-EXCEPTION: android-market-seller-registration-cleanup-20261206** — This PR changes Android Compose seller-registration presentation and local form validation: clearer missing-field feedback, university canonicalization and phone prefill. It adds no seller role, approval, payment, privacy, RPC or backend contract.
 - **Windows equivalent:** Windows retains its existing desktop seller-registration flow and the same seller/profile contract; the Android form layout, dropdowns and touch feedback require separate native desktop UX validation and are not claimed as Windows parity here.
+
+## 2026-12-17 — Group and message lazy-list hardening (validation PR)
+- Added a shared stable-key policy and regression tests for missing and duplicated IDs.
+- Applied collision-safe message, conversation, member, and group-picker list keys on Android and Windows.
+- Android group creation now passes the server-confirmed group ID to the ViewModel, refreshes authenticated group membership, and opens the new conversation only after it is returned as an active group.
+- Hid group audio/video call controls until real group-call signalling is implemented; these controls previously displayed an unavailable message instead of starting a call.
+- No Supabase schema, RPC, payment, or security-policy changes are included.
+- Build, unit, instrumentation, and Windows validation remain pending on this branch.
