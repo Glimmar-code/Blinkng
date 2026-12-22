@@ -25,7 +25,7 @@ test('seller lifecycle preserves distinct admin approval and retry-safe storage'
   assert.match(sql, /market_seller_application_status_sync/);
   assert.match(sql, /admin_mark_market_seller_application_under_review/);
   assert.match(sql, /admin_review_market_seller_appeal/);
-  assert.match(sql, /application_status IN\('draft','submitted','under_review','approved','rejected'\)/);
+  assert.match(sql, /application_status IN\\s*\\('draft','submitted','under_review','approved','rejected'\\)/);
 });
 
 test('university requests and seller contact preferences are access controlled', () => {
