@@ -251,7 +251,7 @@ fun AppMenuSheet(
                     Icons.Outlined.Verified,
                     "Campus verification",
                     "Manage your verification",
-                    trailingText = if (profile.verificationBadge != VerificationBadge.NONE) "Active" else null
+                    trailingText = if (profile.hasActiveMarketVerification()) "Active" else null
                 ) {
                     onDismiss(); onViewProfile()
                 }
