@@ -11,6 +11,8 @@ test('seller registration uses one atomic RPC instead of broad profile writes', 
   const end = vm.indexOf('fun dismissSellerCongratulations()', begin);
   assert.ok(begin >= 0 && end > begin);
   assert.match(vm.slice(begin, end), /saveMarketSellerApplication\(draft, submit\)/);
+  assert.match(vm, /sellerApplicationDraftFromJson/);
+  assert.match(repoFile('app/src/main/java/com/example/ui/screens/BecomeSellerScreen.kt'), /initialDraft/);
   assert.doesNotMatch(vm.slice(begin, end), /profileRepository\.updateProfile|registerVerifiedMarketSeller|completeMarketSellerProfile/);
   assert.match(service, /rpc\/save_market_seller_application/);
   assert.match(service, /parseSupabaseError\(raw,/);
@@ -25,7 +27,7 @@ test('seller lifecycle preserves distinct admin approval and retry-safe storage'
   assert.match(sql, /market_seller_application_status_sync/);
   assert.match(sql, /admin_mark_market_seller_application_under_review/);
   assert.match(sql, /admin_review_market_seller_appeal/);
-  assert.match(sql, /application_status IN\\s*\\('draft','submitted','under_review','approved','rejected'\\)/);
+  assert.match(sql, /application_status IN\s*\('draft','submitted','under_review','approved','rejected'\)/);
 });
 
 test('university requests and seller contact preferences are access controlled', () => {
