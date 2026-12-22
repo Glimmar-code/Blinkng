@@ -1293,6 +1293,20 @@ fun BlinkDesktopContestAdminScreen(state: DesktopAppState) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
+                val contestPrizes = insights?.optJSONArray("prizes")?.rows().orEmpty()
+                val contestClaims = payoutRows.filter { it.optString("contest_id") == inspectId }
+                val claimPrizeIds = payoutRows.map { it.optString("prize_id") }.toSet()
+                val pendingClaims = contestPrizes.count {
+                    it.optString("payment_status") !in listOf("paid", "processing") &&
+                        it.optString("id") !in claimPrizeIds
+                }
+                Text(
+                    "Pending claims: $pendingClaims · Verified: ${contestClaims.count { it.optString("claim_status") in listOf("verified", "approved") }} · " +
+                        "Processing: ${contestClaims.count { it.optString("claim_status") in listOf("submitted", "processing") }} · " +
+                        "Failed: ${contestClaims.count { it.optString("claim_status") == "failed" }} · " +
+                        "Paid: ${contestClaims.count { it.optString("claim_status") == "paid" }}",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 Text("Beneficiary details are masked. The full account number is never shown to Finance or stored by BLINK.",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
