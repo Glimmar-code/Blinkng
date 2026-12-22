@@ -79,7 +79,9 @@ test("official payout inbox is private and deduplicated by prize", () => {
 test("legacy payout webhook only settles contest transfers after signed provider verification", () => {
   assert.match(webhook, /validSignature\(req,raw\)/);
   assert.match(webhook, /\^blink-contest-/);
-  assert.match(webhook, /Number\(verified\.amount\)!==Number\(prize\.amount_ngn\)\*100/);
+  assert.match(migration, /amount_kobo bigint not null/);
+  assert.match(webhook, /get_blink_contest_payout_attempt/);
+  assert.match(webhook, /Number\(verified\.amount\)!==Number\(attempt\.amount_kobo\)/);
   assert.match(webhook, /verified\.currency!=="NGN"/);
   assert.match(webhook, /verified\.domain!==expectedMode/);
 });
