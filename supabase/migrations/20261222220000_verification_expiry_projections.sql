@@ -325,4 +325,110 @@ $function$;
 revoke all on function public.get_leaderboard_with_verification_expiry() from public, anon, authenticated;
 grant execute on function public.get_leaderboard_with_verification_expiry() to authenticated;
 
+
+-- Phase 3 discovery results are already audience-filtered by search_discovery.
+-- This invoker wrapper enriches only those returned records through the separately
+-- redacted profile projection; it does not read raw profile/contact columns.
+create or replace function public.search_discovery_with_verification(
+  p_query text,
+  p_types text[] default array['post','profile','market_item','connect_listing']::text[],
+  p_limit integer default 30,
+  p_cursor_score numeric default null,
+  p_cursor_type text default null,
+  p_cursor_id uuid default null,
+  p_as_of timestamptz default now()
+)
+returns table(
+  result_type text,
+  result_id uuid,
+  payload jsonb,
+  relevance_score numeric,
+  ranking_reason text,
+  as_of timestamptz
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $function$
+  with base as materialized (
+    select *
+    from public.search_discovery(
+      p_query, p_types, p_limit, p_cursor_score, p_cursor_type, p_cursor_id, p_as_of
+    )
+  ),
+  keyed as (
+    select
+      b.*,
+      case
+        when b.result_type in ('post','reel')
+          then coalesce(b.payload #>> '{author,id}', b.payload #>> '{author_profile,id}')
+        when b.result_type = 'profile'
+          then b.payload ->> 'id'
+        when b.result_type = 'market_item'
+          then b.payload ->> 'seller_id'
+        when b.result_type = 'connect_listing'
+          then b.payload #>> '{profile,id}'
+        else null
+      end as author_id_text
+    from base b
+  )
+  select
+    k.result_type,
+    k.result_id,
+    case
+      when profile_row.id is null then k.payload
+      when k.result_type in ('post','reel') then
+        k.payload || jsonb_build_object(
+          'author_profile',
+          coalesce(k.payload -> 'author','{}'::jsonb) ||
+          jsonb_build_object(
+            'verification_badge', profile_row.verification_badge,
+            'verification_tier', profile_row.verification_tier,
+            'verification_expires_at', profile_row.verification_expires_at
+          )
+        )
+      when k.result_type = 'profile' then
+        k.payload || jsonb_build_object(
+          'verification_badge', profile_row.verification_badge,
+          'verification_tier', profile_row.verification_tier,
+          'verification_expires_at', profile_row.verification_expires_at
+        )
+      when k.result_type = 'market_item' then
+        k.payload || jsonb_build_object(
+          'verification_badge', profile_row.verification_badge,
+          'verification_tier', profile_row.verification_tier,
+          'verification_expires_at', profile_row.verification_expires_at
+        )
+      when k.result_type = 'connect_listing' then
+        k.payload || jsonb_build_object(
+          'profile',
+          coalesce(k.payload -> 'profile','{}'::jsonb) ||
+          jsonb_build_object(
+            'verification_badge', profile_row.verification_badge,
+            'verification_tier', profile_row.verification_tier,
+            'verification_expires_at', profile_row.verification_expires_at
+          )
+        )
+      else k.payload
+    end,
+    k.relevance_score,
+    k.ranking_reason,
+    k.as_of
+  from keyed k
+  left join lateral (
+    select public_profile.*
+    from public.get_public_profiles_with_verification_by_ids(
+      case
+        when k.author_id_text ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
+          then array[k.author_id_text::uuid]
+        else array[]::uuid[]
+      end
+    ) public_profile
+    limit 1
+  ) profile_row on true;
+$function$;
+revoke all on function public.search_discovery_with_verification(text,text[],integer,numeric,text,uuid,timestamptz) from public, anon, authenticated;
+grant execute on function public.search_discovery_with_verification(text,text[],integer,numeric,text,uuid,timestamptz) to authenticated;
+
 commit;
