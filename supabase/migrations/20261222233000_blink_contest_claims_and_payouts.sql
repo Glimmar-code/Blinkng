@@ -170,15 +170,21 @@ stable
 security definer
 set search_path = ''
 as $fn$
+  with rows as (
+    select m.id,m.prize_id,m.contest_id,m.sender_label,m.sender_is_official,
+      m.title,m.body,m.message_kind,m.created_at,m.read_at
+    from public.blink_contest_payout_messages m
+    where m.user_id=(select auth.uid())
+    order by m.created_at desc
+    limit greatest(1,least(coalesce(p_limit,50),100))
+  )
   select coalesce(jsonb_agg(jsonb_build_object(
-    'id',m.id,'prize_id',m.prize_id,'contest_id',m.contest_id,
-    'sender_label',m.sender_label,'sender_is_official',m.sender_is_official,
-    'title',m.title,'body',m.body,'message_kind',m.message_kind,
-    'created_at',m.created_at,'read_at',m.read_at
-  ) order by m.created_at desc),'[]'::jsonb)
-  from public.blink_contest_payout_messages m
-  where m.user_id=(select auth.uid())
-  limit greatest(1,least(coalesce(p_limit,50),100));
+    'id',id,'prize_id',prize_id,'contest_id',contest_id,
+    'sender_label',sender_label,'sender_is_official',sender_is_official,
+    'title',title,'body',body,'message_kind',message_kind,
+    'created_at',created_at,'read_at',read_at
+  ) order by created_at desc),'[]'::jsonb)
+  from rows;
 $fn$;
 revoke all on function public.get_my_blink_contest_payout_messages(integer) from public, anon;
 grant execute on function public.get_my_blink_contest_payout_messages(integer) to authenticated;
