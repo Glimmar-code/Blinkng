@@ -206,24 +206,37 @@ object BlinkItemPreferences {
                 offset = p.safeLong(STEP_SENSOR_OFFSET, 0L).coerceAtLeast(0L)
             )
         }
+        val lastRecordedSteps = p.safeLong(LAST_STEP_COUNT, 0L)
         val update = BlinkItemsPolicy.updateStepCounter(
             date = date,
             cumulativeCounter = cumulativeCounter,
             previous = previous,
-            lastRecordedSteps = p.safeLong(LAST_STEP_COUNT, 0L)
+            lastRecordedSteps = lastRecordedSteps
         )
         val state = update.state
-        val history = BlinkItemsPolicy.updateStepHistory(readStepHistory(p), date, update.steps)
+        val existingHistory = readStepHistory(p)
+        val existingToday = existingHistory.firstOrNull { it.date == date }
+        val raw = cumulativeCounter.coerceAtLeast(0L)
+        val rebootedToday = sensorDate == date && previous != null && raw < previous.lastRaw
+        val shouldWriteHistory = existingToday == null ||
+            update.steps < existingToday.steps ||
+            update.steps - existingToday.steps >= 100L ||
+            sensorDate != date || rebootedToday
+        val history = if (shouldWriteHistory) {
+            BlinkItemsPolicy.updateStepHistory(existingHistory, date, update.steps)
+        } else {
+            existingHistory
+        }
 
-        p.edit()
+        val editor = p.edit()
             .putString(STEP_SENSOR_DATE, state.date)
             .putLong(STEP_SENSOR_BASE, state.base)
             .putLong(STEP_SENSOR_LAST_RAW, state.lastRaw)
             .putLong(STEP_SENSOR_OFFSET, state.offset)
             .putString(LAST_STEP_DATE, date)
             .putLong(LAST_STEP_COUNT, update.steps)
-            .putString(STEP_HISTORY_JSON, encodeStepHistory(history))
-            .apply()
+        if (shouldWriteHistory) editor.putString(STEP_HISTORY_JSON, encodeStepHistory(history))
+        editor.apply()
 
         return update.steps
     }
