@@ -86,7 +86,7 @@ class BlinkChatImageUploadWorker(
                 val networkFailure = generateSequence(it) { cause -> cause.cause }
                     .any { cause -> cause is java.io.IOException }
                 val detail = it.message.orEmpty()
-                val recoverableStatus = Regex("""\\b(408|429|500|502|503|504)\\b""")
+                val recoverableStatus = Regex("""\b(408|425|429|500|502|503|504)\b""")
                     .containsMatchIn(detail)
                 if (networkFailure || recoverableStatus) Result.retry()
                 else Result.failure(workDataOf("error" to "Picture could not be sent."))
