@@ -284,7 +284,8 @@ begin
       join public.blink_contests c on c.id=p.contest_id
       join public.profiles u on u.id=p.user_id
       left join public.blink_contest_prize_claims cl on cl.prize_id=p.id
-      where p_status is null or coalesce(cl.status,'claim_required')=p_status
+      where c.status='completed' and c.finalized_at is not null and c.results_at<=now()
+        and (p_status is null or coalesce(cl.status,'claim_required')=p_status)
       order by coalesce(cl.created_at,p.announced_at) asc
       limit greatest(1,least(coalesce(p_limit,100),200))
     )
@@ -312,13 +313,18 @@ security definer
 set search_path = ''
 as $fn$
 declare v_admin uuid := private.require_blink_contest_finance_admin();
-  cl public.blink_contest_prize_claims%rowtype; p public.blink_contest_prizes%rowtype;
+  cl public.blink_contest_prize_claims%rowtype;
+  p public.blink_contest_prizes%rowtype;
+  c public.blink_contests%rowtype;
 begin
   if length(trim(coalesce(p_reason,''))) not between 8 and 300
     then raise exception 'PAYOUT_APPROVAL_REASON_REQUIRED'; end if;
   select * into p from public.blink_contest_prizes where id=p_prize_id for update;
   if not found or p.payment_status not in ('pending','failed')
     then raise exception 'PRIZE_NOT_APPROVABLE'; end if;
+  select * into c from public.blink_contests where id=p.contest_id;
+  if not found or c.status<>'completed' or c.finalized_at is null or c.results_at>now()
+    then raise exception 'CONTEST_RESULTS_NOT_RELEASED'; end if;
   select * into cl from public.blink_contest_prize_claims where prize_id=p_prize_id for update;
   if not found or cl.status not in ('verified','failed')
     then raise exception 'VERIFIED_CLAIM_REQUIRED'; end if;
@@ -342,12 +348,17 @@ stable
 security definer
 set search_path = ''
 as $fn$
-declare cl public.blink_contest_prize_claims%rowtype; p public.blink_contest_prizes%rowtype;
+declare cl public.blink_contest_prize_claims%rowtype;
+  p public.blink_contest_prizes%rowtype;
+  c public.blink_contests%rowtype;
 begin
   perform private.require_blink_contest_finance_admin();
   select * into p from public.blink_contest_prizes where id=p_prize_id;
+  if not found then raise exception 'PAYOUT_NOT_APPROVED'; end if;
+  select * into c from public.blink_contests where id=p.contest_id;
   select * into cl from public.blink_contest_prize_claims where prize_id=p_prize_id;
-  if not found or cl.status<>'approved' or p.payment_status not in ('pending','failed')
+  if not found or cl.status<>'approved' or p.payment_status not in ('pending','failed') or
+    c.status<>'completed' or c.finalized_at is null or c.results_at>now()
     then raise exception 'PAYOUT_NOT_APPROVED'; end if;
   return jsonb_build_object('prize_id',p.id,'amount_kobo',p.amount_ngn::bigint*100,
     'recipient_code',cl.provider_recipient_code,'claim_status',cl.status);
@@ -708,12 +719,16 @@ set search_path = ''
 as $fn$
 declare v_admin uuid:=private.require_blink_contest_finance_admin();
   p public.blink_contest_prizes%rowtype;
+  c public.blink_contests%rowtype;
 begin
   if p_status not in ('processing','failed','paid') or
      length(coalesce(p_note,''))>400 or length(coalesce(p_reference,''))>150 then
     raise exception 'INVALID_PRIZE_STATUS'; end if;
   select * into p from public.blink_contest_prizes where id=p_prize_id for update;
   if not found then raise exception 'PRIZE_NOT_FOUND'; end if;
+  select * into c from public.blink_contests where id=p.contest_id;
+  if not found or c.status<>'completed' or c.finalized_at is null or c.results_at>now()
+    then raise exception 'CONTEST_RESULTS_NOT_RELEASED'; end if;
   if p.payment_status='paid' then raise exception 'PAID_PRIZE_LOCKED'; end if;
   if exists(select 1 from public.blink_contest_prize_claims cl
       where cl.prize_id=p_prize_id and cl.status in
