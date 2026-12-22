@@ -13,6 +13,7 @@ import com.blinkng.shared.BlinkDesignTokens
 import android.Manifest
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -86,6 +87,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import coil.compose.AsyncImage
 import com.example.data.models.UserProfile
 import com.example.data.repository.FollowStateStore
@@ -645,6 +647,7 @@ private fun BlinkStepsItem() {
             ongoingSteps = result.isSuccess
             message = result.exceptionOrNull()?.message
         } else {
+            BlinkStepNotificationService.stop(context)
             ongoingSteps = false
             message = "Allow BLINK notifications to show your steps in the notification panel."
         }
@@ -702,6 +705,21 @@ private fun BlinkStepsItem() {
                 !repository.isAvailable() -> message = "This device does not provide a hardware step counter."
                 !repository.hasReadPermission() -> message = "Physical activity access was removed. Grant access to resume step tracking."
                 else -> refresh()
+            }
+        }
+        if (enabled && ongoingSteps) {
+            val permissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (permissionGranted && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                val result = BlinkStepNotificationService.start(context)
+                ongoingSteps = result.isSuccess
+                if (!result.isSuccess) {
+                    BlinkItemPreferences.setStepNotificationEnabled(context, false)
+                    message = result.exceptionOrNull()?.message
+                }
+            } else {
+                message = "Notification access is off. Restore it to resume the notification-panel counter."
             }
         }
     }
@@ -866,6 +884,46 @@ private fun BlinkStepsItem() {
                     }
                 }
             )
+        }
+        if (enabled && ongoingSteps && (
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) ||
+                    !NotificationManagerCompat.from(context).areNotificationsEnabled()
+                )
+        ) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = .35f),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text("Notification access is off", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Your step totals continue to be saved when sensor readings are available, but the notification-panel counter is paused.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = {
+                            val permissionMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (permissionMissing) {
+                                ongoingPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                        }) { Text("Restore notification access") }
+                    }
+                }
+            }
         }
         item { BlinkStepHistoryCard(stepHistory) }
         item {
