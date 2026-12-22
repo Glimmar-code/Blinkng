@@ -5663,18 +5663,16 @@ suspend fun uploadPostMedia(
     suspend fun completeMarketSellerProfile(
         kind: String,
         description: String,
-        categories: List<String>,
+        category: String,
         delivery: Boolean,
-        pickup: Boolean,
-        policiesAccepted: Boolean
+        pickup: Boolean
     ): Boolean = withContext(Dispatchers.IO) {
         val payload = JSONObject()
             .put("p_kind", kind)
             .put("p_description", description)
-            .put("p_categories", JSONArray(categories.distinct().take(6)))
+            .put("p_categories", JSONArray().put(category))
             .put("p_delivery", delivery)
             .put("p_pickup", pickup)
-            .put("p_policies_accepted", policiesAccepted)
             .put("p_logo_url", JSONObject.NULL)
         executeRequest(
             newRequestBuilder("/rest/v1/rpc/complete_market_seller_profile", true)
@@ -5703,10 +5701,14 @@ suspend fun uploadPostMedia(
         university: String,
         kind: String,
         description: String,
-        category: String,
+        categories: List<String>,
         delivery: Boolean,
-        pickup: Boolean
+        pickup: Boolean,
+        policiesAccepted: Boolean
     ): Boolean = withContext(Dispatchers.IO) {
+        val cleanCategories = categories.map(String::trim).distinct().filter(String::isNotBlank).take(6)
+        require(cleanCategories.isNotEmpty()) { "Select at least one product category." }
+        require(policiesAccepted) { "Accept the Market seller and safety policies to continue." }
         val payload = JSONObject()
             .put("p_store_name", storeName.trim())
             .put("p_phone", phone.trim())
@@ -5716,9 +5718,10 @@ suspend fun uploadPostMedia(
             .put("p_university", university.trim())
             .put("p_kind", kind)
             .put("p_description", description.trim())
-            .put("p_categories", JSONArray().put(category))
+            .put("p_categories", JSONArray(cleanCategories))
             .put("p_delivery", delivery)
             .put("p_pickup", pickup)
+            .put("p_policies_accepted", policiesAccepted)
             .put("p_logo_url", JSONObject.NULL)
         executeRequest(
             newRequestBuilder("/rest/v1/rpc/submit_market_seller_application", true)
