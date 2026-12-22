@@ -491,52 +491,84 @@ language plpgsql
 security definer
 set search_path = ''
 as $fn$
-declare cl public.blink_contest_prize_claims%rowtype; p public.blink_contest_prizes%rowtype;
-  v_status text;
+declare a private.blink_contest_payout_transfer_attempts%rowtype;
+  cl public.blink_contest_prize_claims%rowtype;
+  p public.blink_contest_prizes%rowtype;
+  v_attempt_status text;
+  v_claim_status text;
+  v_current boolean := false;
 begin
   if coalesce(current_setting('request.jwt.claim.role',true),'') <> 'service_role'
     then raise exception 'SERVICE_ROLE_REQUIRED' using errcode='42501'; end if;
   if p_provider_status not in ('success','failed','reversed') then
     raise exception 'INVALID_PROVIDER_STATUS'; end if;
-  select * into cl from public.blink_contest_prize_claims
-  where provider_transfer_reference=p_reference for update;
+  select * into a from private.blink_contest_payout_transfer_attempts
+    where provider_reference=p_reference for update;
   if not found then raise exception 'PAYOUT_REFERENCE_NOT_FOUND'; end if;
-  select * into p from public.blink_contest_prizes where id=cl.prize_id for update;
-  if cl.status='paid' and p_provider_status='success'
+  select * into p from public.blink_contest_prizes where id=a.prize_id for update;
+  if a.status='paid' and p_provider_status='success'
     then return jsonb_build_object('status','paid','already_final',true); end if;
-  if cl.status='failed' and p_provider_status in ('failed','reversed')
-    then return jsonb_build_object('status','failed','already_final',true); end if;
-  v_status:=case when p_provider_status='success' then 'paid' else 'failed' end;
-  update public.blink_contest_prize_claims set status=v_status,
+  if a.status in ('failed','reversed') and p_provider_status in ('failed','reversed')
+    then return jsonb_build_object('status',a.status,'already_final',true); end if;
+  if a.status in ('failed','reversed') and p_provider_status='success'
+    then raise exception 'CONFLICTING_PROVIDER_STATUS'; end if;
+  if a.status='paid' and p_provider_status<>'reversed'
+    then raise exception 'CONFLICTING_PROVIDER_STATUS'; end if;
+
+  v_attempt_status:=case when p_provider_status='success' then 'paid'
+    when p_provider_status='reversed' then 'reversed' else 'failed' end;
+  v_claim_status:=case when p_provider_status='success' then 'paid' else 'failed' end;
+  update private.blink_contest_payout_transfer_attempts set status=v_attempt_status,
     provider_transfer_id=coalesce(left(p_transfer_id,100),provider_transfer_id),
-    paid_at=case when v_status='paid' then coalesce(paid_at,now()) else paid_at end,
-    failed_at=case when v_status='failed' then now() else failed_at end,
-    failure_code=case when v_status='failed' then p_provider_status else null end,
+    completed_at=now(),updated_at=now()
+  where id=a.id;
+
+  select * into cl from public.blink_contest_prize_claims
+    where prize_id=a.prize_id for update;
+  if not found then raise exception 'PAYOUT_CLAIM_NOT_FOUND'; end if;
+  v_current:=cl.provider_transfer_reference=p_reference;
+  insert into private.blink_contest_payout_audit(prize_id,contest_id,event,provider_reference,note)
+  values(p.id,p.contest_id,
+    case when p_provider_status='reversed' then 'reversed' when v_claim_status='paid' then 'paid' else 'failed' end,
+    p_reference,'Paystack transfer status independently verified for immutable attempt.');
+  if not v_current then
+    return jsonb_build_object('status',v_attempt_status,'prize_id',p.id,'attempt_only',true);
+  end if;
+
+  update public.blink_contest_prize_claims set status=v_claim_status,
+    provider_transfer_id=coalesce(left(p_transfer_id,100),provider_transfer_id),
+    paid_at=case when v_claim_status='paid' then coalesce(paid_at,now()) else paid_at end,
+    failed_at=case when v_claim_status='failed' then now() else failed_at end,
+    failure_code=case when v_claim_status='failed' then p_provider_status else null end,
     updated_at=now()
   where prize_id=cl.prize_id;
-  update public.blink_contest_prizes set payment_status=v_status,
+  update public.blink_contest_prizes set payment_status=v_claim_status,
     processed_at=now(),payment_reference=p_reference
   where id=cl.prize_id;
-  insert into private.blink_contest_payout_audit(prize_id,contest_id,event,provider_reference,note)
-  values(p.id,p.contest_id,case when p_provider_status='reversed' then 'reversed' when v_status='paid' then 'paid' else 'failed' end,
-    p_reference,'Paystack transfer status independently verified.');
   update public.blink_contest_payout_messages set
-    message_kind=case when v_status='paid' then 'payment_paid' else 'payment_failed' end,
-    title=case when v_status='paid' then 'Your prize has been paid' else 'Prize payment needs attention' end,
-    body=case when v_status='paid' then
+    message_kind=case when v_claim_status='paid' then 'payment_paid' else 'payment_failed' end,
+    title=case when p_provider_status='reversed' then 'Your prize transfer was reversed'
+      when v_claim_status='paid' then 'Your prize has been paid'
+      else 'Prize payment needs attention' end,
+    body=case when p_provider_status='reversed' then
+      'Paystack reported a reversal. BLINK Finance has been notified and will review the payout.'
+      when v_claim_status='paid' then
       'Paystack has confirmed your prize transfer. Keep this message as your payment confirmation.'
       else 'Your prize transfer did not complete. BLINK Finance has been notified and will review the payout.'
     end
   where prize_id=cl.prize_id;
   insert into public.notifications(user_id,actor_id,type,target_type,target_id,text,sub_text,is_read,metadata)
   values(p.user_id,null,'system'::public.notification_type_enum,'contest_prize_claim',p.id,
-    case when v_status='paid' then 'BLINK Payouts: Prize payment confirmed'
+    case when p_provider_status='reversed' then 'BLINK Payouts: Prize transfer reversed'
+      when v_claim_status='paid' then 'BLINK Payouts: Prize payment confirmed'
       else 'BLINK Payouts: Your transfer needs review' end,
-    case when v_status='paid' then 'Paystack confirmed your prize transfer.'
+    case when p_provider_status='reversed' then 'Paystack reported a reversal; BLINK Finance will review it.'
+      when v_claim_status='paid' then 'Paystack confirmed your prize transfer.'
       else 'BLINK Finance will review the failed transfer. Do not send bank details in chat.' end,
-    false,jsonb_build_object('kind',case when v_status='paid' then 'blink_contest_prize_paid'
+    false,jsonb_build_object('kind',case when p_provider_status='reversed' then 'blink_contest_prize_reversed'
+      when v_claim_status='paid' then 'blink_contest_prize_paid'
       else 'blink_contest_prize_payment_failed' end,'prize_id',p.id,'contest_id',p.contest_id));
-  return jsonb_build_object('status',v_status,'prize_id',p.id);
+  return jsonb_build_object('status',v_claim_status,'prize_id',p.id);
 end;
 $fn$;
 revoke all on function public.reconcile_blink_contest_payout(text,text,text) from public, anon, authenticated;
