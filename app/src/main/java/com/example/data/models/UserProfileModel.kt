@@ -100,12 +100,19 @@ data class UserProfile(
     var totalXp: Long = 0L,
     var xpLevel: Int = 1,
     var badges: List<AchievementBadge> = listOf(),
-    var profileTheme: String = "black"
+    var profileTheme: String = "black",
+    /** Server-computed active status for redacted public profile projections. */
+    var verificationActiveFromServer: Boolean? = null
 ) {
-    fun hasActiveMarketVerification(nowMillis: Long = System.currentTimeMillis()): Boolean =
-        verificationBadge != VerificationBadge.NONE &&
-            (verificationExpiresAtMillis > nowMillis ||
-                (verificationBadge == VerificationBadge.GOLD && verificationExpiresAtMillis == 0L))
+    fun hasActiveMarketVerification(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (verificationBadge == VerificationBadge.NONE) return false
+        return when {
+            verificationExpiresAtMillis > 0L -> verificationExpiresAtMillis > nowMillis
+            verificationBadge == VerificationBadge.GOLD -> true
+            verificationActiveFromServer != null -> verificationActiveFromServer == true
+            else -> false
+        }
+    }
 
     /** Only render this badge on surfaces that need an effective, expiry-aware status. */
     fun effectiveVerificationBadge(nowMillis: Long = System.currentTimeMillis()): VerificationBadge =

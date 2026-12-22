@@ -4414,7 +4414,14 @@ suspend fun uploadPostMedia(
             authorVerificationExpiresAtMillis = parseTimestampMillis(
                 obj.cleanString("author_verification_expires_at")
                     .ifBlank { obj.cleanString("verification_expires_at") }
-            )
+            ),
+            authorVerificationActiveFromServer = when {
+                obj.has("author_verification_active") && !obj.isNull("author_verification_active") ->
+                    obj.optBoolean("author_verification_active")
+                obj.has("verification_active") && !obj.isNull("verification_active") ->
+                    obj.optBoolean("verification_active")
+                else -> null
+            }
         )
     }
 
@@ -4439,7 +4446,9 @@ suspend fun uploadPostMedia(
             bestStreak = obj.optInt("best_streak", 0),
             verificationBadge = badge,
             userId = obj.cleanString("user_id"),
-            verificationExpiresAtMillis = parseTimestampMillis(obj.cleanString("verification_expires_at"))
+            verificationExpiresAtMillis = parseTimestampMillis(obj.cleanString("verification_expires_at")),
+            verificationActiveFromServer = if (obj.has("verification_active") && !obj.isNull("verification_active"))
+                obj.optBoolean("verification_active") else null
         )
     }
 
@@ -4667,6 +4676,8 @@ suspend fun uploadPostMedia(
             lastSeenAt = obj.cleanString("last_seen_at").ifBlank { obj.cleanString("last_seen") },
             verifiedAtMillis = verifiedAtMillis,
             verificationExpiresAtMillis = parseTimestampMillis(obj.cleanString("verification_expires_at")),
+            verificationActiveFromServer = if (obj.has("verification_active") && !obj.isNull("verification_active"))
+                obj.optBoolean("verification_active") else null,
             createdAt = obj.cleanString("created_at"),
             joinedLabel = obj.cleanString("joined_label"),
             isSellerActive = obj.optBoolean("is_seller_active", false),

@@ -97,12 +97,18 @@ data class FeedPost(
     /** Cursor RPC flag; null for legacy endpoints without explicit pagination metadata. */
     val hasMore: Boolean? = null,
     /** Author verification expiry supplied by the public profile projection. */
-    val authorVerificationExpiresAtMillis: Long = 0L
+    val authorVerificationExpiresAtMillis: Long = 0L,
+    val authorVerificationActiveFromServer: Boolean? = null
 ) {
-    fun hasActiveVerification(nowMillis: Long = System.currentTimeMillis()): Boolean =
-        verificationBadge != VerificationBadge.NONE &&
-            (authorVerificationExpiresAtMillis > nowMillis ||
-                (verificationBadge == VerificationBadge.GOLD && authorVerificationExpiresAtMillis == 0L))
+    fun hasActiveVerification(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (verificationBadge == VerificationBadge.NONE) return false
+        return when {
+            authorVerificationExpiresAtMillis > 0L -> authorVerificationExpiresAtMillis > nowMillis
+            verificationBadge == VerificationBadge.GOLD -> true
+            authorVerificationActiveFromServer != null -> authorVerificationActiveFromServer == true
+            else -> false
+        }
+    }
 }
 
 data class PostDraft(
@@ -238,12 +244,18 @@ data class LeaderboardUser(
     val verificationBadge: VerificationBadge = VerificationBadge.NONE,
     val isVip: Boolean = false,
     val userId: String = "",
-    val verificationExpiresAtMillis: Long = 0L
+    val verificationExpiresAtMillis: Long = 0L,
+    val verificationActiveFromServer: Boolean? = null
 ) {
-    fun hasActiveVerification(nowMillis: Long = System.currentTimeMillis()): Boolean =
-        verificationBadge != VerificationBadge.NONE &&
-            (verificationExpiresAtMillis > nowMillis ||
-                (verificationBadge == VerificationBadge.GOLD && verificationExpiresAtMillis == 0L))
+    fun hasActiveVerification(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (verificationBadge == VerificationBadge.NONE) return false
+        return when {
+            verificationExpiresAtMillis > 0L -> verificationExpiresAtMillis > nowMillis
+            verificationBadge == VerificationBadge.GOLD -> true
+            verificationActiveFromServer != null -> verificationActiveFromServer == true
+            else -> false
+        }
+    }
 }
 
 data class GameActionResult(
