@@ -435,15 +435,3 @@ revoke all on function public.search_discovery_with_verification(text,text[],int
 grant execute on function public.search_discovery_with_verification(text,text[],integer,numeric,text,uuid,timestamptz) to authenticated;
 
 commit;
-
-          then array[k.author_id_text::uuid]
-        else array[]::uuid[]
-      end
-    ) public_profile
-    limit 1
-  ) profile_row on true;
-$function$;
-revoke all on function public.search_discovery_with_verification(text,text[],integer,numeric,text,uuid,timestamptz) from public, anon, authenticated;
-grant execute on function public.search_discovery_with_verification(text,text[],integer,numeric,text,uuid,timestamptz) to authenticated;
-
-commit;
