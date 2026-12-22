@@ -229,7 +229,9 @@ data class LeaderboardUser(
     val coins: Int = 0,
     val bestStreak: Int = 0,
     val verificationBadge: VerificationBadge = VerificationBadge.NONE,
-    val isVip: Boolean = false
+    val isVip: Boolean = false,
+    /** Server profile UUID used for secure peer actions such as Coin gifts. */
+    val id: String = ""
 )
 
 data class GameActionResult(
