@@ -7,6 +7,7 @@ import com.blinkng.shared.BlinkReplySwipePhysics
 import com.blinkng.shared.BlinkElasticGesturePhysics
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import com.blinkng.shared.BlinkChatMediaAccessPolicy
+import com.blinkng.shared.BlinkLazyItemKeyPolicy
 
 import com.example.ui.components.BlinkSkeletonChatHistory
 import com.example.ui.components.blinkPressFeedback
@@ -742,6 +743,10 @@ private fun ConversationSwitchRail(
         }
     }
 
+    val railItemKeys = remember(railConversations) {
+        BlinkLazyItemKeyPolicy.uniqueKeys("conversation-switch", railConversations.map { it.id })
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -771,7 +776,7 @@ private fun ConversationSwitchRail(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(railConversations, key = { "switch_${it.id}" }) { conversation ->
+                itemsIndexed(railConversations, key = { index, _ -> railItemKeys[index] }) { _, conversation ->
                     Box(
                         modifier = Modifier
                             .size(54.dp)
@@ -1258,7 +1263,7 @@ private fun ImportantContactsRail(
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(important, key = { "important_${it.id}" }) { conversation ->
+                itemsIndexed(important, key = { index, conversation -> "important-conversation:$index:${conversation.id}" }) { _, conversation ->
                     MatchItem(
                         person = MatchPerson(
                             id = "important_${conversation.id}",
@@ -1458,13 +1463,16 @@ private fun ConversationList(
     }
 
     val conversationsListState = rememberLazyListState()
+    val conversationItemKeys = remember(conversations) {
+        BlinkLazyItemKeyPolicy.uniqueKeys("conversation", conversations.map { it.id })
+    }
     LazyColumn(
         state = conversationsListState,
         modifier = modifier,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(conversations, key = { conversation -> "conversation:${conversation.id}" }) { conversation ->
+        itemsIndexed(conversations, key = { index, _ -> conversationItemKeys[index] }) { _, conversation ->
             ConversationCard(
                 conversation = conversation,
                 palette = palette,
@@ -1994,6 +2002,9 @@ private fun PremiumChatDetail(
             else displayedAlbumIds.add(item.messageType + id)
         }
     }
+    val visibleMessageItemKeys = remember(visibleMessages) {
+        BlinkLazyItemKeyPolicy.uniqueKeys("chat-message", visibleMessages.map { it.id })
+    }
     val messagesById = remember(conversation.messages) {
         conversation.messages.associateBy { it.id }
     }
@@ -2131,7 +2142,7 @@ private fun PremiumChatDetail(
                 conversation = conversation,
                 palette = palette,
                 onBack = onBack,
-                onProfileClick = { showContactProfile = true },
+                onProfileClick = { if (!conversation.isGroup) showContactProfile = true },
                 onAudioCall = onAudioCall,
                 onVideoCall = onVideoCall,
                 onMore = { showOverflow = true },
@@ -2382,7 +2393,7 @@ private fun PremiumChatDetail(
                         }
                     }
 
-                    items(visibleMessages, key = { it.id }) { message ->
+                    itemsIndexed(visibleMessages, key = { index, _ -> visibleMessageItemKeys[index] }) { _, message ->
                         val replyTarget = message.replyToMessageId?.let(messagesById::get)
                         val highlightedAlbumId = highlightedReplyId?.let { messagesById[it]?.imageAlbumId }
                         val showReplyHighlight = highlightedReplyId == message.id ||
@@ -2962,7 +2973,7 @@ private fun PremiumChatDetail(
                         contentPadding=PaddingValues(vertical=3.dp),
                         horizontalArrangement=Arrangement.spacedBy(5.dp)
                     ) {
-                        itemsIndexed(pendingPhotoReview, key = { _, item -> "thumb:${item.id}" }) { index,item ->
+                        itemsIndexed(pendingPhotoReview, key = { index, item -> "chat-photo-thumb:$index:${item.id}" }) { index,item ->
                             Surface(
                                 shape=RoundedCornerShape(8.dp),
                                 color=Color(0xFF171724),
@@ -3012,7 +3023,7 @@ private fun PremiumChatDetail(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        itemsIndexed(pendingPhotoReview, key = { _, item -> item.id }) { index, item ->
+                        itemsIndexed(pendingPhotoReview, key = { index, item -> "chat-photo-review:$index:${item.id}" }) { index, item ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     AsyncImage(
@@ -3453,11 +3464,13 @@ private fun ChatHeader(
             palette = palette,
             size = 42.dp,
             emphasizeRing = false,
-            modifier = Modifier.clickable(onClick = onProfileClick)
+            modifier = if (conversation.isGroup) Modifier else Modifier.clickable(onClick = onProfileClick)
         )
         Spacer(Modifier.width(9.dp))
         Column(
-            modifier = Modifier.weight(1f).clickable(onClick = onProfileClick),
+            modifier = Modifier.weight(1f).then(
+                if (conversation.isGroup) Modifier else Modifier.clickable(onClick = onProfileClick)
+            ),
             verticalArrangement = Arrangement.Center
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3497,13 +3510,15 @@ private fun ChatHeader(
                 )
             }
         }
-        IconButton(onClick = onVideoCall, modifier = Modifier.size(37.dp)) {
-            Icon(Icons.Outlined.Videocam, contentDescription = "Video call",
-                tint = palette.textPrimary, modifier = Modifier.size(25.dp))
-        }
-        IconButton(onClick = onAudioCall, modifier = Modifier.size(37.dp)) {
-            Icon(Icons.Outlined.Call, contentDescription = "Voice call",
-                tint = palette.textPrimary, modifier = Modifier.size(24.dp))
+        if (!conversation.isGroup) {
+            IconButton(onClick = onVideoCall, modifier = Modifier.size(37.dp)) {
+                Icon(Icons.Outlined.Videocam, contentDescription = "Video call",
+                    tint = palette.textPrimary, modifier = Modifier.size(25.dp))
+            }
+            IconButton(onClick = onAudioCall, modifier = Modifier.size(37.dp)) {
+                Icon(Icons.Outlined.Call, contentDescription = "Voice call",
+                    tint = palette.textPrimary, modifier = Modifier.size(24.dp))
+            }
         }
         IconButton(onClick = onMore, modifier = Modifier.size(35.dp)) {
             Icon(Icons.Default.MoreVert, contentDescription = "More chat options",

@@ -7,6 +7,7 @@ import com.blinkng.shared.ProfileVisitHistory
 import com.blinkng.shared.ProfileContentMetrics
 import com.blinkng.shared.ProfileVisibilityScope
 import com.example.auth.AccountSessionStore
+import com.example.auth.EncryptedSupabaseSessionStore
 import com.example.auth.SupabaseSessionRefresher
 import android.content.Context
 import android.net.Uri
@@ -78,128 +79,43 @@ class SupabaseService {
     companion object {
         private const val TAG = "SupabaseService"
 
-        private const val PREFS =
-            "blink_supabase_session"
-
-        private const val ACCESS_TOKEN =
-            "access_token"
-
-        private const val REFRESH_TOKEN =
-            "refresh_token"
-
         private var appContext: Context? = null
 
-        /**
-         * Call once from BlinkApplication.onCreate()
-         */
         fun initialize(context: Context) {
-            appContext = context.applicationContext
+            val app = context.applicationContext
+            appContext = app
+            EncryptedSupabaseSessionStore.migrate(app)
         }
 
-        /**
-         * Save the real authenticated Supabase session.
-         *
-         * IMPORTANT:
-         * These are the tokens returned by Supabase Auth.
-         * Never put the anon key in here.
-         */
-        fun saveSession(
-            accessToken: String?,
-            refreshToken: String? = null
-        ) {
+        fun saveSession(accessToken: String?, refreshToken: String? = null) {
             val context = appContext ?: return
-
-            context
-                .getSharedPreferences(
-                    PREFS,
-                    Context.MODE_PRIVATE
-                )
-                .edit()
-                .apply {
-
-                    if (!accessToken.isNullOrBlank()) {
-                        putString(
-                            ACCESS_TOKEN,
-                            accessToken
-                        )
-                    }
-
-                    if (!refreshToken.isNullOrBlank()) {
-                        putString(
-                            REFRESH_TOKEN,
-                            refreshToken
-                        )
-                    }
-
-                    apply()
-                }
+            EncryptedSupabaseSessionStore.save(context, accessToken, refreshToken)
         }
 
         fun sessionSnapshot(): SessionSnapshot =
-            SessionSnapshot(
-                accessToken = accessToken(),
-                refreshToken = refreshToken()
-            )
+            SessionSnapshot(accessToken = accessToken(), refreshToken = refreshToken())
 
-        /**
-         * Atomically replace the active auth pair. New sign-in/recovery attempts must not
-         * inherit a refresh token from a different account when Supabase omits one.
-         */
         fun replaceSession(accessToken: String?, refreshToken: String?) {
             BlinkWalletStore.clear()
             val context = appContext ?: return
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit()
-                .clear()
-                .apply {
-                    accessToken?.takeIf { it.isNotBlank() }?.let { putString(ACCESS_TOKEN, it) }
-                    refreshToken?.takeIf { it.isNotBlank() }?.let { putString(REFRESH_TOKEN, it) }
-                    apply()
-                }
+            EncryptedSupabaseSessionStore.replace(context, accessToken, refreshToken)
         }
 
-        /** Restore the exact session that existed before a transactional auth attempt. */
         fun restoreSessionSnapshot(snapshot: SessionSnapshot) {
             replaceSession(snapshot.accessToken, snapshot.refreshToken)
         }
 
         fun clearSession() {
             BlinkWalletStore.clear()
-            appContext
-                ?.getSharedPreferences(
-                    PREFS,
-                    Context.MODE_PRIVATE
-                )
-                ?.edit()
-                ?.clear()
-                ?.apply()
+            appContext?.let { EncryptedSupabaseSessionStore.clear(it) }
         }
 
-        fun accessToken(): String? {
-            return appContext
-                ?.getSharedPreferences(
-                    PREFS,
-                    Context.MODE_PRIVATE
-                )
-                ?.getString(
-                    ACCESS_TOKEN,
-                    null
-                )
-        }
+        fun accessToken(): String? =
+            appContext?.let { EncryptedSupabaseSessionStore.accessToken(it) }
 
-        fun refreshToken(): String? {
-            return appContext
-                ?.getSharedPreferences(
-                    PREFS,
-                    Context.MODE_PRIVATE
-                )
-                ?.getString(
-                    REFRESH_TOKEN,
-                    null
-                )
-        }
+        fun refreshToken(): String? =
+            appContext?.let { EncryptedSupabaseSessionStore.refreshToken(it) }
     }
-
     private val client =
         OkHttpClient.Builder()
             .connectTimeout(
@@ -336,6 +252,7 @@ class SupabaseService {
         val requestSeed: String,
         val asOf: String? = null,
         val cursorScore: String? = null,
+        val cursorCreatedAt: String? = null,
         val cursorPostId: String? = null
     )
     private val discoveryCursorMutex = Mutex()
@@ -2257,14 +2174,14 @@ fun getCurrentUserId(): String? {
                 put("p_cursor_score", requestState.cursorScore?.let {
                     runCatching { java.math.BigDecimal(it) }.getOrNull() ?: JSONObject.NULL
                 } ?: JSONObject.NULL)
-                put("p_cursor_post_id", requestState.cursorPostId ?: JSONObject.NULL)
+                put("p_cursor_created_at", requestState.cursorCreatedAt ?: JSONObject.NULL)
+                put("p_cursor_id", requestState.cursorPostId ?: JSONObject.NULL)
                 put("p_as_of", requestState.asOf ?: JSONObject.NULL)
-                put("p_request_seed", requestState.requestSeed)
             }
 
             val rankedRows = executeRequest(
                 newRequestBuilder(
-                    "/rest/v1/rpc/get_for_you_feed_page",
+                    "/rest/v1/rpc/get_ranked_feed_page",
                     authenticated = true
                 )
                     .addHeader("Content-Type", "application/json")
@@ -2286,16 +2203,17 @@ fun getCurrentUserId(): String? {
             var resolvedAsOf = requestState.asOf
             var resolvedSeed = requestState.requestSeed
             var nextCursorScore: String? = null
+            var nextCursorCreatedAt: String? = null
             var nextCursorPostId: String? = null
             for (index in 0 until rankedRows.length()) {
                 val ranked = rankedRows.optJSONObject(index) ?: continue
-                ranked.optJSONObject("item")?.let(items::put)
+                val item = ranked.optJSONObject("item") ?: continue
+                items.put(item)
                 ranked.cleanString("as_of").takeIf { it.isNotBlank() }?.let { resolvedAsOf = it }
-                ranked.cleanString("request_seed").takeIf { it.isNotBlank() }?.let { resolvedSeed = it }
-                ranked.opt("next_cursor_score")?.takeIf { it != JSONObject.NULL }?.toString()
+                ranked.opt("ranking_score")?.takeIf { it != JSONObject.NULL }?.toString()
                     ?.takeIf { it.isNotBlank() }?.let { nextCursorScore = it }
-                ranked.cleanString("next_cursor_post_id")
-                    .takeIf { isValidUuid(it) }?.let { nextCursorPostId = it }
+                item.cleanString("created_at").takeIf { it.isNotBlank() }?.let { nextCursorCreatedAt = it }
+                item.cleanString("id").takeIf { isValidUuid(it) }?.let { nextCursorPostId = it }
             }
 
             discoveryCursorMutex.withLock {
@@ -2303,6 +2221,7 @@ fun getCurrentUserId(): String? {
                     requestSeed = resolvedSeed,
                     asOf = resolvedAsOf,
                     cursorScore = nextCursorScore,
+                    cursorCreatedAt = nextCursorCreatedAt,
                     cursorPostId = nextCursorPostId
                 )
             }
@@ -5231,7 +5150,7 @@ suspend fun uploadPostMedia(
                 required = true
             ) else JSONArray()
             val notificationArray = if (includeNotifications) fetchArray(
-                "/rest/v1/notifications?user_id=eq.${encodeValue(uid)}${notificationFilter}&order=created_at.desc,id.desc&limit=100",
+                "/rest/v1/notifications?user_id=eq.${encodeValue(uid)}&archived_at=is.null${notificationFilter}&order=created_at.desc,id.desc&limit=100",
                 "Notification",
                 required = false
             ) else JSONArray()
@@ -5343,7 +5262,9 @@ suspend fun uploadPostMedia(
                 officialMirror || socialMirror
             }
             val merged = (notificationItems + legacyFallback)
-                .sortedByDescending { it.rawTimestamp }
+                .sortedWith(
+                    compareByDescending<ActivityItem> { it.rawTimestamp }.thenByDescending { it.id }
+                )
                 .distinctBy { it.id }
                 // Each source fetches 100 rows. Retaining fewer than 200 would
                 // discard fetched rows that pagination can never recover.
@@ -5413,6 +5334,54 @@ suspend fun uploadPostMedia(
             }
         } catch (e: Exception) {
             Log.e(TAG, "recordActivity failed", e)
+            false
+        }
+    }
+
+    suspend fun archiveNotification(activityId: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (!activityId.startsWith("notification:")) return@withContext false
+            val rowId = activityId.removePrefix("notification:")
+            if (!Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").matches(rowId)) {
+                return@withContext false
+            }
+            val body = JSONObject().put("p_notification_id", rowId)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/blink_archive_notification", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(raw, "Could not archive notification."))
+                }
+                raw.trim().trim('"').equals("true", ignoreCase = true)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "archiveNotification failed", e)
+            false
+        }
+    }
+
+    suspend fun restoreNotification(activityId: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (!activityId.startsWith("notification:")) return@withContext false
+            val rowId = activityId.removePrefix("notification:")
+            if (!Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").matches(rowId)) {
+                return@withContext false
+            }
+            val body = JSONObject().put("p_notification_id", rowId)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/blink_restore_notification", true)
+                    .post(body.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseSupabaseError(raw, "Could not restore notification."))
+                }
+                raw.trim().trim('"').equals("true", ignoreCase = true)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "restoreNotification failed", e)
             false
         }
     }

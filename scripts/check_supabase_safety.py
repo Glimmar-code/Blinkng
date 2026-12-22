@@ -115,6 +115,13 @@ def main() -> int:
             )
             continue
 
+        # Rollback scripts are intentionally stored outside the forward migration
+        # directory and may contain DDL/DCL needed to reverse a staged change.
+        # They are reviewed together with their paired migration and must not be
+        # misclassified as unversioned forward schema changes.
+        if relative.startswith("supabase/rollback/"):
+            continue
+
         path = ROOT / relative
         if not path.exists():
             continue

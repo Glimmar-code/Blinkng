@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const migration = fs.readFileSync(
-  new URL("../migrations/20261124103000_broadcast_reward_config_guard.sql", import.meta.url),
+  new URL("../migrations/20261124119200_broadcast_reward_config_guard.sql", import.meta.url),
   "utf8",
 ).toLowerCase();
 

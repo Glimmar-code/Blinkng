@@ -38,7 +38,6 @@ object BlinkNotificationTimelinePolicy {
         canonicalTargetType: String?
     ): Boolean {
         if (legacyActorId.isNullOrBlank() || legacyActorId != canonicalActorId) return false
-        if (legacyCreatedAt.take(19) != canonicalCreatedAt.take(19)) return false
         fun normalized(value: String?): String = when (value?.uppercase()) {
             "LIKES" -> "LIKE"
             "COMMENTS" -> "COMMENT"
@@ -47,6 +46,15 @@ object BlinkNotificationTimelinePolicy {
         }
         val type = normalized(legacyType)
         if (type != normalized(canonicalType)) return false
+
+        // Idempotent state events (like/follow/save) can be mirrored by two
+        // tables with slightly different insert timestamps. Comment-like events
+        // are repeatable, so a same-second match is not enough to deduplicate them.
+        val sameEventTime = when (type) {
+            "LIKE", "FOLLOW", "SAVE" -> legacyCreatedAt.take(19) == canonicalCreatedAt.take(19)
+            else -> legacyCreatedAt.trim() == canonicalCreatedAt.trim()
+        }
+        if (!sameEventTime) return false
         if (legacyPostId != null && legacyPostId == canonicalPostId) return true
         return type == "FOLLOW" && legacyPostId == null && canonicalPostId == null &&
             canonicalTargetType.equals("profile", ignoreCase = true)

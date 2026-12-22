@@ -12,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /** Receives Android's notification RemoteInput without opening MainActivity. */
@@ -53,7 +54,9 @@ class NotificationReplyReceiver : BroadcastReceiver() {
                     NotificationReplyWorker.KEY_RECEIVER_USERNAME to receiverUsername,
                     NotificationReplyWorker.KEY_RECEIVER_NAME to senderName,
                     NotificationReplyWorker.KEY_REPLY_TEXT to replyText,
-                    NotificationReplyWorker.KEY_NOTIFICATION_ID to notificationId
+                    NotificationReplyWorker.KEY_NOTIFICATION_ID to notificationId,
+                    // Persist once with the work request; retries must reuse this ID.
+                    NotificationReplyWorker.KEY_CLIENT_MESSAGE_ID to UUID.randomUUID().toString()
                 )
             )
             .setConstraints(constraints)

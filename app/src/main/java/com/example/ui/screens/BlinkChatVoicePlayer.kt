@@ -33,6 +33,9 @@ import com.example.media.BlinkVoiceWaveformAnalyzer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
  * Plays received private voice notes in the conversation without sharing the
@@ -57,6 +60,7 @@ internal fun BlinkChatVoicePlayer(
     var duration by remember(url) { mutableIntStateOf(0) }
     var speedStep by remember(url) { mutableIntStateOf(0) }
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var measuredHeights by remember(url) { mutableStateOf<List<Int>?>(null) }
     LaunchedEffect(ready, url) {
         if (ready && url != null) {
@@ -64,8 +68,16 @@ internal fun BlinkChatVoicePlayer(
         }
     }
     val speeds = listOf(1f, 1.5f, 2f)
-    DisposableEffect(url) {
+    DisposableEffect(url, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                player?.let { live -> runCatching { if (live.isPlaying) live.pause() } }
+                isPlaying = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             player?.let { runCatching { it.reset(); it.release() } }
             player = null
         }

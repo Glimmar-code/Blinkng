@@ -1,0 +1,59 @@
+--- a/app/src/main/java/com/example/ui/screens/BlinkContestScreen.kt
++++ b/app/src/main/java/com/example/ui/screens/BlinkContestScreen.kt
+@@ -2,51 +2,11 @@
+         notice?.let { info -> BlinkContestBanner(info, false) }
+         if (selectedId == null && selectedTopicId == null) BlinkContestScreenEnter(fromRight = false) {
+             Column(Modifier.fillMaxSize()) {
+-            Text("Explore contest topics", Modifier.padding(start = 16.dp, top = 4.dp),
+-                fontWeight = FontWeight.Bold, fontSize = 17.sp)
+-            OutlinedTextField(
+-                value = topicQuery, onValueChange = { topicQuery = it },
+-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+-                singleLine = true, placeholder = { Text("Search 100+ contest topics") },
+-                leadingIcon = { Text("⌕") }
++            BlinkContestTopicRail(
++                topics = topicRows,
++                query = topicQuery,
++                onQueryChange = { topicQuery = it },
++                onOpenTopic = { selectedTopicId = it }
+             )
+-            LazyColumn(
+-                modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp),
+-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+-                verticalArrangement = Arrangement.spacedBy(8.dp)
+-            ) {
+-                val filteredTopics = topicRows.filter {
+-                    it.optString("name").contains(topicQuery, true) ||
+-                        it.optString("category").contains(topicQuery, true)
+-                }
+-                items(filteredTopics, key = { it.optString("id") }) { topic ->
+-                    ElevatedCard(
+-                        modifier = Modifier.fillMaxWidth().clickable {
+-                            selectedTopicId = topic.optString("id")
+-                        },
+-                        shape = RoundedCornerShape(14.dp)
+-                    ) {
+-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+-                            Row(verticalAlignment = Alignment.CenterVertically) {
+-                                Column(Modifier.weight(1f)) {
+-                                    Text(topic.optString("name"), fontWeight = FontWeight.SemiBold)
+-                                    Text(topic.optString("category"), color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                                        fontSize = 11.sp)
+-                                }
+-                                Text("›", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
+-                            }
+-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+-                                Text("${topic.optInt("contests_total")} contests (${topic.optInt("completed_contests")} completed)", fontSize = 11.sp)
+-                                Text("${topic.optInt("participants")} participants", fontSize = 11.sp)
+-                                Text("${topic.optInt("followers")} following", fontSize = 11.sp)
+-                                Text("${NumberFormat.getNumberInstance(Locale.US).format(topic.optLong("votes"))} votes",
+-                                    fontSize = 11.sp)
+-                            }
+-                            Text("Prizes awarded: ${cash(topic.optLong("prizes_awarded"))}",
+-                                fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+-                        }
+-                    }
+-                }
+-            }
+             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                 verticalAlignment = Alignment.CenterVertically) {

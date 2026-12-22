@@ -15,7 +15,7 @@ import com.blinkng.shared.broadcast.BlinkBroadcastRepository
 
 class DesktopAppState(
     val client: DesktopSupabaseClient = DesktopSupabaseClient(),
-    val broadcastRepository: BlinkBroadcastRepository = DesktopBroadcastRepository(client),
+    val broadcastRepository: BlinkBroadcastRepository = DesktopBroadcastRepository(),
 ) {
     var initialized by mutableStateOf(false)
         private set

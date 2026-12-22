@@ -21,12 +21,23 @@ class NotificationReplyWorker(
         val receiverName = inputData.getString(KEY_RECEIVER_NAME).orEmpty()
         val replyText = inputData.getString(KEY_REPLY_TEXT)?.trim().orEmpty()
         val notificationId = inputData.getInt(KEY_NOTIFICATION_ID, 0)
+        // Keep the same client identity for every WorkManager retry. The deterministic
+        // fallback also covers work enqueued by older app versions without this field.
+        val clientMessageId = inputData.getString(KEY_CLIENT_MESSAGE_ID)
+            ?.takeIf { runCatching { java.util.UUID.fromString(it) }.isSuccess }
+            ?: java.util.UUID.nameUUIDFromBytes(
+                "blink-inline-reply:$id".toByteArray(Charsets.UTF_8)
+            ).toString()
 
         if (receiverUsername.isBlank() || replyText.isBlank()) return Result.failure()
 
         SupabaseService.initialize(applicationContext)
         val repository = ChatRepository()
-        val sendResult = repository.sendMessage(receiverUsername, replyText)
+        val sendResult = repository.sendMessage(
+            receiverUsername = receiverUsername,
+            text = replyText,
+            clientMessageId = clientMessageId
+        )
 
         return sendResult.fold(
             onSuccess = { message ->
@@ -71,6 +82,7 @@ class NotificationReplyWorker(
         const val KEY_RECEIVER_NAME = "receiver_name"
         const val KEY_REPLY_TEXT = "reply_text"
         const val KEY_NOTIFICATION_ID = "notification_id"
+        const val KEY_CLIENT_MESSAGE_ID = "client_message_id"
         private const val MAX_ATTEMPTS = 6
     }
 }

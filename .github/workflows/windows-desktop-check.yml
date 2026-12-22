@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       windows: ${{ steps.detect.outputs.windows }}
+      parity: ${{ steps.detect.outputs.parity }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,7 +33,6 @@ jobs:
 
   parity:
     needs: scope
-    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,18 +44,19 @@ jobs:
         run: exit 1
 
       - name: Enforce Android-Windows feature parity
-        if: needs.scope.result == 'success'
+        if: needs.scope.result == 'success' && needs.scope.outputs.parity == 'true'
         run: python3 scripts/check_windows_parity.py
 
       - name: Guard shared Auth-inspired dark palette
+        if: needs.scope.result == 'success' && needs.scope.outputs.parity == 'true'
         run: python3 scripts/check_premium_dark_tokens.py
 
       - name: Ensure Windows startup failures have retry and sign-out recovery
+        if: needs.scope.result == 'success' && needs.scope.outputs.windows == 'true'
         run: node scripts/test_desktop_startup_recovery.mjs
 
   windows-build:
     needs: scope
-    if: needs.scope.result == 'success' && needs.scope.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -66,7 +67,13 @@ jobs:
         with:
           fetch-depth: 50
 
+      - name: Explain intentionally skipped Windows work
+        if: needs.scope.outputs.windows != 'true'
+        shell: pwsh
+        run: Write-Output 'No Windows desktop source, packaging, test, or dependency inputs changed; the required check is satisfied without running the Windows build.'
+
       - name: Compute actual checked-out Windows packaging input digest
+        if: needs.scope.outputs.windows == 'true'
         id: input_digest
         shell: pwsh
         env:
@@ -74,10 +81,12 @@ jobs:
         run: python scripts/ci_verified_reuse.py --fingerprint
 
       - name: BLINK verified windows input sha256 ${{ steps.input_digest.outputs.fingerprint }}
+        if: needs.scope.outputs.windows == 'true'
         shell: pwsh
         run: Write-Output 'Stamped exact Windows build/test/packaging inputs for this verified job.'
 
       - name: Check whether full Windows packaging inputs were previously verified
+        if: needs.scope.outputs.windows == 'true'
         id: reuse
         shell: pwsh
         env:
@@ -86,12 +95,12 @@ jobs:
         run: python scripts/ci_verified_reuse.py
 
       - name: Explain evidence-backed Windows build reuse
-        if: steps.reuse.outputs.reuse == 'true'
+        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse == 'true'
         shell: pwsh
         run: Write-Output 'Prior successful Windows build, EXE and MSI packaging reused from identical source, test and dependency inputs; this commit has a fresh successful check.'
 
       - uses: actions/setup-java@v5
-        if: steps.reuse.outputs.reuse != 'true'
+        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
         with:
           distribution: temurin
           java-version: '17'
@@ -100,16 +109,16 @@ jobs:
       # wrapper launch scripts. Pin Gradle explicitly so the desktop build is
       # deterministic and does not depend on the runner's preinstalled version.
       - uses: gradle/actions/setup-gradle@v4
-        if: steps.reuse.outputs.reuse != 'true'
+        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
         with:
           gradle-version: '8.12.1'
 
       - name: Stage pinned Godot 4.3 native Windows runtime
-        if: steps.reuse.outputs.reuse != 'true'
+        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
         shell: pwsh
         run: pwsh -NoProfile -File scripts/setup_godot_43_windows.ps1
       - name: Download WiX toolset with transient CDN retry
-        if: steps.reuse.outputs.reuse != 'true'
+        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -131,7 +140,7 @@ jobs:
           }
 
       - name: Compile and test desktop app
-        if: steps.reuse.outputs.reuse != 'true'
+        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
         shell: pwsh
         run: |
           gradle -p desktopApp build --stacktrace --no-daemon 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/blink-desktop-build.log"
@@ -157,13 +166,13 @@ jobs:
           }
 
       - name: Build Windows EXE and MSI
-        if: steps.reuse.outputs.reuse != 'true'
+        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
         # Installer tasks do not guarantee a standalone launcher image remains.
         # Build that image explicitly for the packaged-runtime diagnostic below.
         run: gradle -p desktopApp createDistributable packageExe packageMsi --stacktrace --no-daemon
 
       - name: Exercise the packaged Windows video processor
-        if: steps.reuse.outputs.reuse != 'true'
+        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -193,7 +202,7 @@ jobs:
           }
 
       - name: Capture actual packaged Windows editor windows
-        if: steps.reuse.outputs.reuse != 'true'
+        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -233,7 +242,7 @@ jobs:
           retention-days: 14
 
       - name: Verify native Godot assets in Windows installer build
-        if: steps.reuse.outputs.reuse != 'true'
+        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
         shell: pwsh
         run: |
           $base = 'desktopApp/build/nativeResources/windows/blink-life'
@@ -244,7 +253,7 @@ jobs:
           }
 
       - name: Upload Windows installers
-        if: steps.reuse.outputs.reuse != 'true'
+        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: blinkng-windows-${{ github.sha }}

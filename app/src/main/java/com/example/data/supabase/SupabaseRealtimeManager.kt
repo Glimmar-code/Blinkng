@@ -6,6 +6,7 @@ import com.example.data.models.MessageStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -107,7 +108,12 @@ class SupabaseRealtimeManager private constructor() {
     var activeUserId: String = ""
         private set
     private val _events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 128)
-    private val eventQueue = Channel<RealtimeEvent>(Channel.UNLIMITED)
+    // Bound pending events so a stalled collector cannot grow memory without limit.
+    // Keep the newest events; missed chat history can be recovered through REST sync.
+    private val eventQueue = Channel<RealtimeEvent>(
+        capacity = 256,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
     val events: SharedFlow<RealtimeEvent> = _events.asSharedFlow()
 
     init {
@@ -140,8 +146,19 @@ class SupabaseRealtimeManager private constructor() {
     private fun createListener() = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) { isConnected.set(true); isConnecting.set(false); _messagesSubscribed.value = false; lastAccessTokenSent = ""; startHeartbeat(); sendAccessToken(); subscribeToTables() }
         override fun onMessage(webSocket: WebSocket, text: String) = handleIncomingMessage(text)
-        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { handleDisconnected() }
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { Log.e(TAG, "WebSocket Failure: ${t.message}", t); handleDisconnected(); scheduleReconnect() }
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            handleDisconnected()
+            scheduleReconnect()
+        }
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            handleDisconnected()
+            scheduleReconnect()
+        }
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            Log.e(TAG, "WebSocket Failure: ${t.message}", t)
+            handleDisconnected()
+            scheduleReconnect()
+        }
     }
     private fun setPresence(online: Boolean) {
         val uid = activeUserId
@@ -425,7 +442,17 @@ class SupabaseRealtimeManager private constructor() {
         lastAccessTokenSent = ""
         heartbeatJob?.cancel()
     }
-    private fun scheduleReconnect() { reconnectJob?.cancel(); reconnectJob = scope.launch { delay(5_000L); if (!isConnected.get() && activeUsername.isNotBlank()) connect(activeUsername, activeUserId) } }
+    private fun scheduleReconnect() {
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            delay(5_000L)
+            // User ID is the durable session identity; username may be unavailable while
+            // profile data is loading or after a profile rename.
+            if (!isConnected.get() && (activeUserId.isNotBlank() || activeUsername.isNotBlank())) {
+                connect(activeUsername, activeUserId)
+            }
+        }
+    }
     fun disconnect() { setPresence(false); activeUsername = ""; activeUserId = ""; heartbeatJob?.cancel(); reconnectJob?.cancel(); try { webSocket?.close(1000, "User logged out") } catch (_: Exception) {}; webSocket = null; isConnected.set(false); isConnecting.set(false); _messagesSubscribed.value = false; lastAccessTokenSent = "" }
     private fun nowIso(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
     private fun formatTimestamp(value: String): String {
