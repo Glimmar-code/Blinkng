@@ -748,6 +748,20 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
             } else {
+                val contestPrizes = insights?.optJSONArray("prizes")?.contestObjects().orEmpty()
+                val claimPrizeIds = payoutRows.map { it.optString("prize_id") }.toSet()
+                val contestClaims = payoutRows.filter { it.optString("contest_id") == selectedContest }
+                val pendingClaims = contestPrizes.count {
+                    it.optString("payment_status") !in listOf("paid","processing") &&
+                        it.optString("id") !in claimPrizeIds
+                }
+                Text(
+                    "Pending claims: $pendingClaims · Verified: ${contestClaims.count { it.optString("claim_status") in listOf("verified","approved") }} · " +
+                        "Processing: ${contestClaims.count { it.optString("claim_status") in listOf("submitted","processing") }} · " +
+                        "Failed: ${contestClaims.count { it.optString("claim_status") == "failed" }} · " +
+                        "Paid: ${contestClaims.count { it.optString("claim_status") == "paid" }}",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 Text("Verified beneficiary details are masked. Approve only after checking the winner and claim.",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
@@ -829,7 +843,8 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
                 ?.optString("status").orEmpty()
             if (activeContestStatus == "completed") {
                 val prizeRows = insights?.optJSONArray("prizes")?.contestObjects().orEmpty()
-                val payoutLocked = prizeRows.any { it.optString("payment_status") in listOf("processing", "paid") }
+                val payoutLocked = prizeRows.any { it.optString("payment_status") in listOf("processing", "paid") } ||
+                    payoutRows.any { it.optString("contest_id") == selectedContest }
                 Text("Winner corrections are audited and allowed only before any prize payment starts.",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(enabled = !busy && !payoutLocked && entries.any { it.optString("status") == "approved" },
