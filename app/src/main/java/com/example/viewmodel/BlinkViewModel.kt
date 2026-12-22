@@ -269,6 +269,8 @@ class BlinkViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_AVATAR = "avatar_url"
         private const val KEY_COVER = "cover_url"
         private const val KEY_VERIFICATION = "verification_badge"
+        private const val KEY_VERIFICATION_TIER = "verification_tier"
+        private const val KEY_VERIFICATION_EXPIRY = "verification_expires_at_millis"
         private const val KEY_SELLER_ACTIVE = "is_seller_active"
         private const val KEY_DARK_MODE = "ui_dark_mode"
         private const val KEY_SELECTED_TAB = "ui_selected_tab"
@@ -951,6 +953,8 @@ private suspend fun restoreSupabaseSession() {
             "BLUE" -> VerificationBadge.BLUE
             else -> VerificationBadge.NONE
         }
+        val verificationTier = prefs.safeString(KEY_VERIFICATION_TIER, "").orEmpty()
+        val verificationExpiryMillis = prefs.getLong(KEY_VERIFICATION_EXPIRY, 0L)
         val previousUsername = _uiState.value.myProfile.username
         val accountChanged = previousUsername.isNotBlank() && !previousUsername.equals(savedUsername, true)
         offlineContentStore.setActiveOwner(savedUsername)
@@ -973,6 +977,8 @@ private suspend fun restoreSupabaseSession() {
                 avatarUrl = savedAvatar,
                 coverPhotoUrl = savedCover,
                 verificationBadge = badge,
+                verificationTier = verificationTier,
+                verificationExpiresAtMillis = verificationExpiryMillis,
                 isSellerActive = prefs.safeBoolean(KEY_SELLER_ACTIVE, false)
             ),
             // Never carry account A's in-memory chats into account B. The account-scoped
@@ -1016,6 +1022,8 @@ private suspend fun restoreSupabaseSession() {
             .putString(KEY_AVATAR, profile.avatarUrl)
             .putString(KEY_COVER, profile.coverPhotoUrl)
             .putString(KEY_VERIFICATION, profile.verificationBadge.name)
+            .putString(KEY_VERIFICATION_TIER, profile.verificationTier)
+            .putLong(KEY_VERIFICATION_EXPIRY, profile.verificationExpiresAtMillis.coerceAtLeast(0L))
             .putBoolean(KEY_SELLER_ACTIVE, profile.isSellerActive)
             .apply()
     }
