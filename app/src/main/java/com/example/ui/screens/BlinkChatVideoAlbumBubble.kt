@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -33,12 +35,14 @@ import com.example.ui.components.blinkSelectedClipDurationMs
 import com.example.ui.components.blinkSelectedClipDurationLabel
 
 /** An album includes only confirmed videos with the same server-recorded ID. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BlinkChatVideoAlbumBubble(
     messages: List<ChatMessage>,
     palette: MessagePalette,
     onRetry: (ChatMessage) -> Unit = {},
     onCancelAttachment: (ChatMessage) -> Unit = {},
+    onActions: (ChatMessage) -> Unit = {},
 ) {
     val videos = remember(messages) {
         messages.sortedBy { it.imageAlbumPosition }
@@ -81,9 +85,11 @@ internal fun BlinkChatVideoAlbumBubble(
                             .aspectRatio(BlinkChatReferenceStyle.VideoTileAspect)
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color(BlinkChatReferenceStyle.Canvas))
-                            .clickable(
+                            .combinedClickable(
                                 role = androidx.compose.ui.semantics.Role.Button,
                                 onClickLabel = "Play video ${index + 1} of ${videos.size}",
+                                onLongClickLabel = "Message actions",
+                                onLongClick = { onActions(message) },
                                 onClick = { selected = index }
                             )
                             .testTag("chat_reference_album_video_" + index),

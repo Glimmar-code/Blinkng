@@ -98,6 +98,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -1174,7 +1175,7 @@ private fun SearchMatchesField(
         leadingIcon = {
             Icon(
                 Icons.Default.Search,
-                contentDescription = "Image",
+                contentDescription = "Search",
                 tint = palette.textSecondary,
                 modifier = Modifier.size(19.dp)
             )
@@ -1444,7 +1445,7 @@ private fun ConversationList(
                 ) {
                     Icon(
                         Icons.Default.EmojiEmotions,
-                        contentDescription = "Image",
+                        contentDescription = "Emoji",
                         tint = palette.accent,
                         modifier = Modifier.padding(16.dp).size(26.dp)
                     )
@@ -1675,7 +1676,7 @@ private fun PremiumChatDetail(
             voiceRecorder.stopAndKeep()
                 .onSuccess { (uri, _) -> onSendAttachment(uri, "voice") }
                 .onFailure {
-                    Toast.makeText(context, "Voice recording could not be saved.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, it.message ?: "Voice recording could not be saved.", Toast.LENGTH_SHORT).show()
                 }
         } else {
             voiceRecorder.cancel()
@@ -1756,6 +1757,10 @@ private fun PremiumChatDetail(
     var showSharedContent by remember(conversation.partnerUsername) { mutableStateOf(false) }
     var showContactProfile by remember(conversation.partnerUsername) { mutableStateOf(false) }
     var confirmClearChat by remember(conversation.partnerUsername) { mutableStateOf(false) }
+    var confirmDeleteForEveryone by remember(conversation.partnerUsername) { mutableStateOf<ChatMessage?>(null) }
+    var confirmReportMessage by remember(conversation.partnerUsername) { mutableStateOf<ChatMessage?>(null) }
+    var confirmReportConversation by remember(conversation.partnerUsername) { mutableStateOf(false) }
+    var draftBeforeEdit by remember(conversation.partnerUsername) { mutableStateOf<String?>(null) }
     var searchVisible by remember(conversation.partnerUsername) { mutableStateOf(false) }
     var searchQuery by rememberPersistentTextState(
         key = "chat_search_query",
@@ -1780,6 +1785,8 @@ private fun PremiumChatDetail(
         }
     }
     BackHandler(enabled = showContactProfile) { showContactProfile = false }
+    BackHandler(enabled = searchVisible && !showContactProfile) { searchVisible = false; searchQuery = "" }
+    BackHandler(enabled = showEmojiRail && !searchVisible && !showContactProfile) { showEmojiRail = false }
     // MESSAGING_RELIABILITY_AUDIT_V3: older pages load only after a real user scroll reaches the top.
     var userHasScrolled by remember(conversation.id) { mutableStateOf(false) }
     LaunchedEffect(listState.isScrollInProgress) {
@@ -1852,19 +1859,26 @@ private fun PremiumChatDetail(
         }
         onPresenceChange("online")
     }
-    var cameraOutputFile by remember(conversation.id) {
-        mutableStateOf<java.io.File?>(null)
+    val photoAddMorePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(10)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            pendingPhotoReview = (pendingPhotoReview + uris.map { ChatPhotoReviewItem(uri = it) }).take(10)
+        }
+    }
+    var cameraOutputPath by rememberSaveable(conversation.id) {
+        mutableStateOf<String?>(null)
     }
     val captureChatPhoto = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
-        val file = cameraOutputFile
+        val file = cameraOutputPath?.let { java.io.File(it) }
         if (success && file != null && file.isFile && file.length() > 0L) {
             pendingPhotoReview = listOf(ChatPhotoReviewItem(uri = Uri.fromFile(file)))
         } else {
             file?.delete()
         }
-        cameraOutputFile = null
+        cameraOutputPath = null
         onPresenceChange("online")
     }
     fun launchChatCamera() {
@@ -1875,14 +1889,14 @@ private fun PremiumChatDetail(
             val file = java.io.File.createTempFile(
                 "blink-camera-", ".jpg", directory
             )
-            cameraOutputFile = file
+            cameraOutputPath = file.absolutePath
             val uri = androidx.core.content.FileProvider.getUriForFile(
                 context, "${context.packageName}.chatfiles", file
             )
             captureChatPhoto.launch(uri)
         }.onFailure { failure ->
-            cameraOutputFile?.delete()
-            cameraOutputFile = null
+            cameraOutputPath?.let { runCatching { java.io.File(it).delete() } }
+            cameraOutputPath = null
             Toast.makeText(
                 context, failure.message ?: "Camera is unavailable.",
                 Toast.LENGTH_SHORT
@@ -1961,12 +1975,20 @@ private fun PremiumChatDetail(
         text = listOf(text.trim(), spoken.trim()).filter { it.isNotBlank() }.joinToString(" ")
     }
 
+    // Presence is throttled: one "typing" update per 3s instead of one per keystroke.
+    var lastTypingSentAt by remember(conversation.id) { mutableStateOf(0L) }
     LaunchedEffect(conversation.id, text) {
         if (text.isBlank()) {
+            lastTypingSentAt = 0L
             onPresenceChange("online")
         } else {
-            onPresenceChange("typing")
+            val now = System.currentTimeMillis()
+            if (now - lastTypingSentAt >= 3_000L) {
+                lastTypingSentAt = now
+                onPresenceChange("typing")
+            }
             delay(1800)
+            lastTypingSentAt = 0L
             onPresenceChange("online")
         }
     }
@@ -1983,7 +2005,8 @@ private fun PremiumChatDetail(
     val albumGroups = remember(matchedMessages) {
         matchedMessages.filter {
             !it.imageViewOnce && !it.imageAlbumId.isNullOrBlank() &&
-                it.imageAlbumSize > 1 && !it.attachedImageUrl.isNullOrBlank()
+                it.imageAlbumSize > 1 && !it.attachedImageUrl.isNullOrBlank() &&
+                !it.deletedForEveryone
         }.groupBy { it.imageAlbumId.orEmpty() }
     }
     val videoAlbumGroups = remember(matchedMessages) {
@@ -2002,6 +2025,8 @@ private fun PremiumChatDetail(
             else displayedAlbumIds.add(item.messageType + id)
         }
     }
+    // Stable snapshot for delayed picture-viewer navigation.
+    val latestVisibleMessages = visibleMessages
     val visibleMessageItemKeys = remember(visibleMessages) {
         BlinkLazyItemKeyPolicy.uniqueKeys("chat-message", visibleMessages.map { it.id })
     }
@@ -2058,14 +2083,17 @@ private fun PremiumChatDetail(
         val clean = value.trim()
         if (clean.isEmpty()) return
         val edit = editingMessage
+        var restoredDraft = ""
         if (edit != null) {
             interactionActions.onEdit(conversation.partnerUsername, edit, clean)
             editingMessage = null
+            restoredDraft = draftBeforeEdit.orEmpty()
+            draftBeforeEdit = null
         } else {
             onSend(clean, replyingTo?.id)
             replyingTo = null
         }
-        if (value == text) text = ""
+        if (value == text) text = restoredDraft
         showEmojiRail = false
     }
 
@@ -2074,7 +2102,7 @@ private fun PremiumChatDetail(
         val pending = pendingNativePoll ?: return@LaunchedEffect
         val match = conversation.messages.lastOrNull {
             it.isFromMe && it.id !in pending.existingIds &&
-                it.text == pending.draft.question &&
+                it.text.trim() == pending.draft.question.trim() &&
                 it.status != MessageStatus.SENDING &&
                 runCatching { java.util.UUID.fromString(it.id) }.isSuccess
         }
@@ -2175,7 +2203,7 @@ private fun PremiumChatDetail(
                     ) {
                         Icon(
                             Icons.Default.PushPin,
-                            contentDescription = "Image",
+                            contentDescription = "Pinned message",
                             tint = palette.accent,
                             modifier = Modifier.size(19.dp)
                         )
@@ -2189,7 +2217,7 @@ private fun PremiumChatDetail(
                         )
                         Icon(
                             Icons.Default.ChevronRight,
-                            contentDescription = "Image",
+                            contentDescription = null,
                             tint = palette.textSecondary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -2227,15 +2255,15 @@ private fun PremiumChatDetail(
                                 color = palette.accent,
                                 contentColor = Color.White,
                                 shape = RoundedCornerShape(100.dp),
-                                modifier = Modifier.clickable {
+                                modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) {
                                     interactionActions.onRespondMessageRequest(conversation, true)
                                 }
                             ) {
                                 Text(
                                     "Accept",
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp)
                                 )
                             }
                             Surface(
@@ -2243,16 +2271,16 @@ private fun PremiumChatDetail(
                                 contentColor = palette.textPrimary,
                                 shape = RoundedCornerShape(100.dp),
                                 border = BorderStroke(1.dp, palette.border),
-                                modifier = Modifier.clickable {
+                                modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) {
                                     interactionActions.onRespondMessageRequest(conversation, false)
                                     onBack()
                                 }
                             ) {
                                 Text(
                                     "Delete",
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp)
                                 )
                             }
                             Surface(
@@ -2260,16 +2288,16 @@ private fun PremiumChatDetail(
                                 contentColor = palette.danger,
                                 shape = RoundedCornerShape(100.dp),
                                 border = BorderStroke(1.dp, palette.danger.copy(alpha = .30f)),
-                                modifier = Modifier.clickable {
+                                modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) {
                                     interactionActions.onBlockConversation(conversation)
                                     onBack()
                                 }
                             ) {
                                 Text(
                                     "Block",
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp)
                                 )
                             }
                         }
@@ -2295,7 +2323,7 @@ private fun PremiumChatDetail(
                     onValueChange = { searchQuery = it },
                     placeholder = { Text("Search this chat", color = palette.textMuted) },
                     singleLine = true,
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Image", tint = palette.textSecondary) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = palette.textSecondary) },
                     trailingIcon = {
                         IconButton(onClick = { searchVisible = false; searchQuery = "" }) {
                             Icon(Icons.Default.Close, contentDescription = "Close search", tint = palette.textSecondary)
@@ -2427,7 +2455,11 @@ private fun PremiumChatDetail(
                             }
                             if (!message.imageAlbumId.isNullOrBlank() &&
                                 videoAlbumGroups[message.imageAlbumId].orEmpty().size > 1) {
-                                BlinkChatVideoAlbumBubble(videoAlbumGroups[message.imageAlbumId].orEmpty(), palette)
+                                BlinkChatVideoAlbumBubble(
+                                    messages = videoAlbumGroups[message.imageAlbumId].orEmpty(),
+                                    palette = palette,
+                                    onActions = { selectedMessage = message }
+                                )
                             } else if (!message.imageAlbumId.isNullOrBlank() &&
                                 albumGroups[message.imageAlbumId].orEmpty().size > 1) {
                                 BlinkChatPhotoAlbumBubble(
@@ -2502,7 +2534,10 @@ private fun PremiumChatDetail(
                         shape = RoundedCornerShape(100.dp),
                         border = BorderStroke(1.dp, palette.border),
                         shadowElevation = 6.dp,
-                        modifier = Modifier.clickable {
+                        modifier = Modifier.clickable(
+                            role = androidx.compose.ui.semantics.Role.Button,
+                            onClickLabel = "Jump to latest messages"
+                        ) {
                             scrollScope.launch {
                                 if (visibleMessages.isNotEmpty()) {
                                     listState.animateScrollToItem(visibleMessages.lastIndex + historyHeaderCount)
@@ -2514,9 +2549,9 @@ private fun PremiumChatDetail(
                         Text(
                             "↓ $newMessagesBelow new",
                             color = palette.textPrimary,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                         )
                     }
                 }
@@ -2531,7 +2566,7 @@ private fun PremiumChatDetail(
                     ) {
                         Icon(
                             if (editingMessage != null) Icons.Default.Edit else Icons.Default.Reply,
-                            contentDescription = "Image",
+                            contentDescription = if (editingMessage != null) "Editing" else "Replying",
                             tint = palette.accent,
                             modifier = Modifier.size(18.dp)
                         )
@@ -2551,7 +2586,12 @@ private fun PremiumChatDetail(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        IconButton(onClick = { replyingTo = null; editingMessage = null; if (text == target?.text) text = "" }) {
+                        IconButton(onClick = {
+                            val wasEditing = editingMessage != null
+                            replyingTo = null
+                            editingMessage = null
+                            if (wasEditing) { text = draftBeforeEdit.orEmpty(); draftBeforeEdit = null }
+                        }) {
                             Icon(Icons.Default.Close, contentDescription = "Cancel", tint = palette.textSecondary)
                         }
                     }
@@ -2626,14 +2666,16 @@ private fun PremiumChatDetail(
                     searchQuery = ""
                     pinnedOnly = false
                     starredOnly = false
-                    val position = visibleMessages.indexOfFirst {
-                        it.id == message.id ||
-                            (!message.imageAlbumId.isNullOrBlank() &&
-                                it.imageAlbumId == message.imageAlbumId)
-                    }
-                    if (position >= 0) scrollScope.launch {
-                        delay(100)
-                        listState.animateScrollToItem(position + if (isLoadingOlder) 1 else 0)
+                    scrollScope.launch {
+                        delay(150) // let the cleared filters recompose before locating the message
+                        val position = latestVisibleMessages.indexOfFirst {
+                            it.id == message.id ||
+                                (!message.imageAlbumId.isNullOrBlank() &&
+                                    it.imageAlbumId == message.imageAlbumId)
+                        }
+                        if (position >= 0) {
+                            listState.animateScrollToItem(position + if (isLoadingOlder) 1 else 0)
+                        }
                     }
                 },
                 onForward = {
@@ -2705,6 +2747,7 @@ private fun PremiumChatDetail(
                 selectedMessage = null
             },
             onEdit = {
+                if (editingMessage == null) draftBeforeEdit = text.takeIf { it.isNotBlank() }
                 editingMessage = message
                 replyingTo = null
                 text = message.text
@@ -2715,7 +2758,7 @@ private fun PremiumChatDetail(
                 selectedMessage = null
             },
             onDeleteForEveryone = {
-                interactionActions.onDeleteForEveryone(conversation.partnerUsername, message)
+                confirmDeleteForEveryone = message
                 selectedMessage = null
             },
             onToggleStar = {
@@ -2731,7 +2774,7 @@ private fun PremiumChatDetail(
                 selectedMessage = null
             },
             onReport = {
-                interactionActions.onReportMessage(message, "Reported from message actions")
+                confirmReportMessage = message
                 selectedMessage = null
             },
             onDismiss = { selectedMessage = null }
@@ -2744,6 +2787,9 @@ private fun PremiumChatDetail(
             conversations = allConversations,
             palette = palette,
             onForward = { targets ->
+                if (targets.size > 10) {
+                    Toast.makeText(context, "Forwarded to the first 10 chats only.", Toast.LENGTH_SHORT).show()
+                }
                 targets.take(10).forEach { target -> onForward(target.partnerUsername, message) }
                 forwardingMessage = null
             },
@@ -2801,7 +2847,7 @@ private fun PremiumChatDetail(
             },
             onReport = {
                 showOverflow = false
-                interactionActions.onReportConversation(conversation, "Reported from conversation menu")
+                confirmReportConversation = true
             },
             onDismiss = { showOverflow = false }
         )
@@ -2847,6 +2893,86 @@ private fun PremiumChatDetail(
             confirmButton = {},
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { showMuteOptions = false }) {
+                    Text("Cancel", color = palette.textSecondary)
+                }
+            }
+        )
+    }
+
+    confirmDeleteForEveryone?.let { target ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDeleteForEveryone = null },
+            title = { Text("Delete for everyone?", color = palette.textPrimary) },
+            text = {
+                Text(
+                    "This removes the message for everyone in this chat. This can't be undone.",
+                    color = palette.textSecondary
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        confirmDeleteForEveryone = null
+                        interactionActions.onDeleteForEveryone(conversation.partnerUsername, target)
+                    }
+                ) { Text("Delete", color = palette.danger) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmDeleteForEveryone = null }) {
+                    Text("Cancel", color = palette.textSecondary)
+                }
+            }
+        )
+    }
+
+    confirmReportMessage?.let { target ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmReportMessage = null },
+            title = { Text("Report this message?", color = palette.textPrimary) },
+            text = {
+                Text(
+                    "BLINK moderators will review it. The sender is not told who reported it.",
+                    color = palette.textSecondary
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        confirmReportMessage = null
+                        interactionActions.onReportMessage(target, "Reported from message actions")
+                        Toast.makeText(context, "Report sent. Thank you.", Toast.LENGTH_SHORT).show()
+                    }
+                ) { Text("Report", color = palette.danger) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmReportMessage = null }) {
+                    Text("Cancel", color = palette.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (confirmReportConversation) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmReportConversation = false },
+            title = { Text("Report this conversation?", color = palette.textPrimary) },
+            text = {
+                Text(
+                    "BLINK moderators will review it. You can also block this person from the same menu.",
+                    color = palette.textSecondary
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        confirmReportConversation = false
+                        interactionActions.onReportConversation(conversation, "Reported from conversation menu")
+                        Toast.makeText(context, "Report sent. Thank you.", Toast.LENGTH_SHORT).show()
+                    }
+                ) { Text("Report", color = palette.danger) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmReportConversation = false }) {
                     Text("Cancel", color = palette.textSecondary)
                 }
             }
@@ -3547,7 +3673,7 @@ private fun ChatContactProfileOverlay(
         if (conversation.partnerAvatar.isNotBlank()) {
             AsyncImage(
                 model = conversation.partnerAvatar,
-                contentDescription = "Image",
+                contentDescription = "${conversation.partnerName} profile photo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
@@ -3859,7 +3985,7 @@ private fun MessageBubble(
         if (displayOffset > 10f) {
             Icon(
                 Icons.Default.Reply,
-                contentDescription = "Image",
+                contentDescription = "Reply",
                 tint = palette.accent.copy(alpha = (displayOffset / threshold).coerceIn(.25f, 1f)),
                 modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 6.dp).size(20.dp)
             )
@@ -4560,6 +4686,8 @@ private fun MessageActionsPopover(
         Column(
             modifier = Modifier
                 .widthIn(min = 220.dp, max = 286.dp)
+                .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.85f).dp)
+                .then(Modifier.verticalScroll(rememberScrollState()))
                 .padding(end = 6.dp),
             horizontalAlignment = Alignment.End
         ) {
@@ -4582,9 +4710,12 @@ private fun MessageActionsPopover(
                     listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
-                                .clickable {
+                                .clickable(
+                                    role = androidx.compose.ui.semantics.Role.Button,
+                                    onClickLabel = "React with $emoji"
+                                ) {
                                     onReaction(emoji)
                                 },
                             contentAlignment = Alignment.Center
@@ -4749,7 +4880,7 @@ private fun EmojiRail(palette: MessagePalette, onEmoji: (String) -> Unit) {
                 color = palette.glassElevated.copy(alpha = .75f),
                 shape = CircleShape,
                 border = BorderStroke(1.dp, palette.border),
-                modifier = Modifier.size(38.dp).clickable { onEmoji(emoji) }
+                modifier = Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { onEmoji(emoji) }
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(emoji, fontSize = 18.sp)
@@ -4799,7 +4930,7 @@ internal fun MessageComposer(
         }
         Surface(
             shape = CircleShape, color = palette.glass,
-            modifier = Modifier.size(38.dp).clickable(
+            modifier = Modifier.size(44.dp).clickable(
                 enabled = !isRecording, onClick = onEmoji
             ).testTag("chat_reference_emoji")
         ) {
@@ -4872,7 +5003,7 @@ internal fun MessageComposer(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Outlined.Mic,
-                            contentDescription = "Image",
+                            contentDescription = "Voice message",
                             tint = palette.textPrimary, modifier = Modifier.size(22.dp))
                     }
                 }
@@ -5425,7 +5556,7 @@ private fun AttachmentOption(
             Surface(shape = CircleShape, color = palette.accent.copy(alpha = .16f)) {
                 Icon(
                     icon,
-                    contentDescription = "Image",
+                    contentDescription = null,
                     tint = palette.accent,
                     modifier = Modifier.padding(10.dp).size(22.dp)
                 )
@@ -5476,7 +5607,7 @@ private fun PremiumCallScreen(
                 model = call.conversation.partnerAvatar,
                 error = painterResource(R.drawable.ic_default_profile),
                 fallback = painterResource(R.drawable.ic_default_profile),
-                contentDescription = "Image",
+                contentDescription = "${call.conversation.partnerName} profile photo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
@@ -5962,7 +6093,7 @@ private fun MessageAppearanceSheet(
             Surface(shape = CircleShape, color = palette.accent.copy(alpha = .18f)) {
                 Icon(
                     Icons.Default.Palette,
-                    contentDescription = "Image",
+                    contentDescription = null,
                     tint = palette.accent,
                     modifier = Modifier.padding(10.dp).size(22.dp)
                 )
@@ -6003,7 +6134,7 @@ private fun MessageAppearanceSheet(
             Surface(shape = CircleShape, color = palette.glassElevated) {
                 Icon(
                     Icons.Default.Menu,
-                    contentDescription = "Image",
+                    contentDescription = null,
                     tint = palette.accent,
                     modifier = Modifier.padding(10.dp).size(21.dp)
                 )
@@ -6028,7 +6159,7 @@ private fun MessageAppearanceSheet(
             Surface(shape = CircleShape, color = palette.glassElevated) {
                 Icon(
                     Icons.Default.Notifications,
-                    contentDescription = "Image",
+                    contentDescription = null,
                     tint = palette.accent,
                     modifier = Modifier.padding(10.dp).size(21.dp)
                 )
@@ -6102,7 +6233,7 @@ private fun ThemePreviewCard(
                         shape = CircleShape,
                         modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp)
                     ) {
-                        Icon(Icons.Default.Check, contentDescription = "Image", modifier = Modifier.padding(3.dp))
+                        Icon(Icons.Default.Check, contentDescription = "Selected", modifier = Modifier.padding(3.dp))
                     }
                 }
             }

@@ -84,6 +84,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -361,6 +362,7 @@ class BlinkViewModel(application: Application) : AndroidViewModel(application) {
     private val visibleRefreshAt = mutableMapOf<String, Long>()
     private var visibleFeedRefreshJob: Job? = null
     private var visibleConversationsRefreshJob: Job? = null
+    private var chatSummaryRefreshJob: Job? = null
     // Ignore pagination results started before a user-initiated lane refresh.
     private var postPageEpoch = 0
     private var reelPageEpoch = 0
@@ -5622,6 +5624,7 @@ private suspend fun restoreSupabaseSession() {
         viewModelScope.launch(Dispatchers.IO) {
             offlineContentStore.enqueueMessage(tempId, cleanPartner, cleanText, replyToMessageId)
             scheduleTextOutboxWorker(uid, offlineContentStore.cachedOwnerUsername())
+            if (!_uiState.value.isOnline) return@launch // stays queued; outbox worker sends it
             if (!activeOutboxIds.add(tempId)) return@launch
             try {
                 chatRepository.sendMessage(cleanPartner, cleanText, replyToMessageId,
@@ -5658,16 +5661,16 @@ private suspend fun restoreSupabaseSession() {
      * They must never fall back to an ordinary signed-url attachment.
      */
     private fun updateAttachmentProgressInState(partnerUsername: String, messageId: String, percent: Int) {
-        val state = _uiState.value
-        val conversations = state.conversations.map { conversation ->
-            if (!conversation.partnerUsername.equals(partnerUsername, true)) conversation
-            else conversation.copy(messages = conversation.messages.map { message ->
-                if (message.id == messageId && message.status == MessageStatus.SENDING)
-                    message.copy(uploadProgress = percent.coerceIn(0, 100))
-                else message
-            }.toMutableList())
+        _uiState.update { state ->
+            state.copy(conversations = state.conversations.map { conversation ->
+                if (!conversation.partnerUsername.equals(partnerUsername, true)) conversation
+                else conversation.copy(messages = conversation.messages.map { message ->
+                    if (message.id == messageId && message.status == MessageStatus.SENDING)
+                        message.copy(uploadProgress = percent.coerceIn(0, 100))
+                    else message
+                }.toMutableList())
+            })
         }
-        _uiState.value = state.copy(conversations = conversations)
     }
 
 
@@ -5851,11 +5854,7 @@ private suspend fun restoreSupabaseSession() {
         }
     }
 
-    /**
-     * Images are staged in app-private durable storage, then delivered through
-     * WorkManager only when the device has internet. Unique names plus the
-     * server-provided client UUID prevent duplicate message rows on retries.
-     */
+    /** Restore durable non-image attachment metadata so cancel/retry still works after restart. */
     private fun enqueueImageAttachment(partner: String, tempId: String, pending: PendingAttachment) {
         viewModelScope.launch(Dispatchers.IO) {
             val messageId = tempId.removePrefix("temp_attachment_")
@@ -6876,6 +6875,61 @@ private suspend fun restoreSupabaseSession() {
         }
     }
 
+    /** Debounce conversation change events, then reconcile server summaries without dropping locally loaded messages. */
+    private fun scheduleConversationSummaryRefresh() {
+        chatSummaryRefreshJob?.cancel()
+        chatSummaryRefreshJob = viewModelScope.launch {
+            delay(350L)
+            val refreshed = try {
+                chatRepository.fetchConversations()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Realtime conversation summary refresh failed", error)
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                val latest = _uiState.value
+                val existing = latest.conversations.associateBy {
+                    it.partnerUsername.trim().lowercase()
+                }
+                val reconciled = refreshed.map { server ->
+                    val local = existing[server.partnerUsername.trim().lowercase()]
+                    if (local == null) server
+                    else server.copy(messages = local.messages.toMutableList())
+                }.toMutableList()
+                val serverKeys = reconciled.map { it.partnerUsername.trim().lowercase() }.toSet()
+                latest.conversations.filter {
+                    (it.id.startsWith("local_") || it.id.startsWith("temp_")) &&
+                        it.partnerUsername.trim().lowercase() !in serverKeys
+                }.forEach { reconciled.add(it) }
+                _uiState.value = latest.copy(conversations = reconciled)
+                persistConversations()
+            }
+        }
+    }
+
+    /** Expire stale typing/recording/uploading labels without clearing a newer presence event. */
+    private fun schedulePresenceExpiry(conversationId: String, expectedLabel: String) {
+        if (expectedLabel.isBlank()) return
+        viewModelScope.launch {
+            delay(8_000L)
+            val latest = _uiState.value
+            var changed = false
+            val conversations = latest.conversations.map { conversation ->
+                if (conversation.id == conversationId && conversation.presenceLabel == expectedLabel) {
+                    changed = true
+                    conversation.copy(presenceLabel = "")
+                } else conversation
+            }
+            if (changed) {
+                _uiState.value = latest.copy(conversations = conversations)
+                persistConversations()
+            }
+        }
+    }
+
+
     private fun handleRealtimeEvent(event: RealtimeEvent) {
         when (event) {
             is RealtimeEvent.MessageEvent -> handleIncomingRealtimeMessage(event.message, event.eventType)
@@ -6900,25 +6954,10 @@ private suspend fun restoreSupabaseSession() {
                             } else conversation
                         }
                     )
+                    schedulePresenceExpiry(event.conversationId, label)
                 }
             }
-            is RealtimeEvent.ConversationEvent -> viewModelScope.launch {
-                runCatching { chatRepository.fetchConversations() }
-                    .onSuccess { summaries ->
-                        // Read state after the network call completes. A message may have been
-                        // sent/received while this request was in flight, so a pre-request
-                        // snapshot must never be written back over newer chat state.
-                        val latest = _uiState.value
-                        _uiState.value = latest.copy(
-                            conversations = mergeConversationSummaries(
-                                summaries = summaries,
-                                local = latest.conversations
-                            )
-                        )
-                        persistConversations()
-                    }
-                    .onFailure { Log.w(TAG, "Conversation summary refresh failed", it) }
-            }
+            is RealtimeEvent.ConversationEvent -> scheduleConversationSummaryRefresh()
             is RealtimeEvent.ActivityEvent -> handleIncomingRealtimeActivity(event)
             is RealtimeEvent.NotificationEvent -> handleIncomingRealtimeNotification(event)
             is RealtimeEvent.IncomingCallEvent -> viewModelScope.launch {
@@ -7388,7 +7427,11 @@ private suspend fun restoreSupabaseSession() {
             val latest = _uiState.value
             val active = chatUiForeground &&
                 (latest.selectedTab == MainTab.MESSAGES || latest.isConversationFullScreen) &&
-                latest.activeConversationPartner?.equals(partner, true) == true
+                latest.activeConversationPartner?.let { open ->
+                    open.equals(partner, true) || latest.conversations.any { c ->
+                        c.id == conversationId && c.partnerUsername.equals(open, true)
+                    }
+                } == true
             val conversations = latest.conversations.toMutableList()
             val index = conversations.indexOfFirst {
                 it.id == conversationId || it.partnerUsername.equals(partner, true)
@@ -7409,7 +7452,7 @@ private suspend fun restoreSupabaseSession() {
                     unreadCount = if (active) 0 else old.unreadCount + 1,
                     lastOutgoingStatus = null,
                     lastReceiptMessageId = enriched.id,
-                    messages = messages.distinctBy { it.id }.sortedBy { it.rawTimestamp.ifBlank { it.timestamp } }.toMutableList()
+                    messages = messages.distinctBy { it.id }.sortedBy { it.rawTimestamp.ifBlank { "9999" } }.toMutableList()
                 )
             } else {
                 conversations.add(
