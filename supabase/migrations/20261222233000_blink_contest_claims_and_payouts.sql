@@ -36,6 +36,14 @@ grant select, insert, update on public.blink_contest_prize_claims to service_rol
 create index if not exists blink_contest_prize_claims_finance_idx
   on public.blink_contest_prize_claims(status, created_at desc);
 
+-- Both switches are deliberately off in every fresh environment. Provider test
+-- credentials and finance acceptance checks are prerequisites for enabling them.
+insert into private.blink_economy_config(key,bool_value,updated_at)
+values
+  ('blink_contest_claims_enabled',false,now()),
+  ('blink_contest_payouts_enabled',false,now())
+on conflict(key) do nothing;
+
 create table if not exists private.blink_contest_payout_audit (
   id uuid primary key default gen_random_uuid(),
   prize_id uuid not null references public.blink_contest_prizes(id) on delete restrict,
