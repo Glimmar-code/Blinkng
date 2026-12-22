@@ -71,7 +71,7 @@ create table if not exists public.blink_contest_payout_messages (
   read_at timestamptz
 );
 alter table public.blink_contest_payout_messages enable row level security;
-revoke all on public.blink_contest_payout_messages from public, anon;
+revoke all on public.blink_contest_payout_messages from public, anon, service_role;
 grant select on public.blink_contest_payout_messages to authenticated;
 drop policy if exists blink_contest_payout_messages_read_own on public.blink_contest_payout_messages;
 create policy blink_contest_payout_messages_read_own
