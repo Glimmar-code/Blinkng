@@ -214,7 +214,7 @@ fun LeaderboardScreen(
             )
         }
 
-        rankedScope.filter { !verifiedOnly || it.verificationBadge != VerificationBadge.NONE }
+        rankedScope.filter { !verifiedOnly || it.hasActiveVerification() }
     }
 
     // Product rule: render a consistent scrollable Top 20 list.
