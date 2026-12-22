@@ -70,6 +70,7 @@ test("official payout inbox is private and deduplicated by prize", () => {
   assert.match(migration, /prize_id uuid not null unique references public\.blink_contest_prizes/);
   assert.match(migration, /sender_label text not null default 'BLINK Payouts'/);
   assert.match(migration, /sender_is_official boolean not null default true/);
+  assert.match(migration, /revoke all on public\.blink_contest_payout_messages from public, anon, service_role/);
   assert.match(migration, /user_id = \(select auth\.uid\(\)\)/);
   assert.match(migration, /blink_contest_prize_notice_after_insert/);
   assert.match(migration, /'contest_prize_claim'/);
