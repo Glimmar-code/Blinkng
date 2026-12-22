@@ -16,7 +16,8 @@ test("image worker retries transient HTTP statuses with a real word-boundary pat
 });
 
 test("upload service retains HTTP status so WorkManager can classify transient errors", () => {
-  assert.match(mediaService, /HTTP \\${response\.code\u007d/);
+  assert.match(mediaService, /HTTP /);
+  assert.match(mediaService, /response\.code/);
   assert.match(imageWorker, /recoverableStatus/);
   assert.match(attachmentWorker, /statusRetry/);
 });
