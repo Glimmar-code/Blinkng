@@ -2027,3 +2027,11 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 - **PARITY-EXCEPTION: pr-707-broadcast-android-native-ui-20261206** — PR #707 carries the existing Android broadcast repository/ViewModel/service files while repairing the feed backend client. These Android-native files are the already-reviewed broadcast UI/backend adapter surface; the repair does not add a new user capability beyond that feature branch.
 - **Windows equivalent:** Windows retains the existing native Announcements/broadcast presentation and shared broadcast contract from the originating feature work. Android Compose/service implementation details are not duplicated in desktop code; Windows parity and build checks remain required.
 - **Scope:** This exception covers only `SupabaseBroadcastRepository.kt`, `SupabaseService.kt`, and `BlinkBroadcastViewModel.kt` for the PR #707 repair branch. It does not waive Android compilation, runtime, release, or Windows build validation.
+
+## 2026-12-17 — Group and message lazy-list hardening (validation PR)
+- Added a shared stable-key policy and regression tests for missing and duplicated IDs.
+- Applied collision-safe message, conversation, member, and group-picker list keys on Android and Windows.
+- Android group creation now passes the server-confirmed group ID to the ViewModel, refreshes authenticated group membership, and opens the new conversation only after it is returned as an active group.
+- Hid group audio/video call controls until real group-call signalling is implemented; these controls previously displayed an unavailable message instead of starting a call.
+- No Supabase schema, RPC, payment, or security-policy changes are included.
+- Validation: Android unit tests, debug APK build, Android instrumentation smoke, and Windows desktop quality checks passed on the original PR head; rerun on this synchronized commit before merge.

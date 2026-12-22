@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,6 +38,7 @@ import com.blinkng.desktop.DesktopAppState
 import com.blinkng.desktop.data.DesktopProfile
 import com.blinkng.shared.BlinkGroupCreationPolicy
 import com.blinkng.shared.BlinkUserSuggestionPolicy
+import com.blinkng.shared.BlinkLazyItemKeyPolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -53,6 +55,9 @@ fun DesktopNewGroupDialog(
     var groupName by remember(owner) { mutableStateOf("") }
     var matches by remember(owner, query) { mutableStateOf<List<DesktopProfile>>(emptyList()) }
     var selected by remember(owner) { mutableStateOf<List<DesktopProfile>>(emptyList()) }
+    val selectedKeys = remember(selected) {
+        BlinkLazyItemKeyPolicy.uniqueKeys("group-selected", selected.map { it.id })
+    }
     var pageVisible by remember(owner, query) { mutableIntStateOf(10) }
     var hasMoreServer by remember(owner, query) { mutableStateOf(false) }
     var loading by remember(owner, query) { mutableStateOf(false) }
@@ -81,6 +86,9 @@ fun DesktopNewGroupDialog(
         username = { it.username },
         displayName = { it.fullName }
     )
+    val rankedKeys = remember(ranked) {
+        BlinkLazyItemKeyPolicy.uniqueKeys("group-search-result", ranked.map { it.id })
+    }
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -95,7 +103,7 @@ fun DesktopNewGroupDialog(
                     style = MaterialTheme.typography.bodyMedium)
                 if (selected.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(selected, key = { it.id }) { person ->
+                        itemsIndexed(selected, key = { index, _ -> selectedKeys[index] }) { _, person ->
                             TextButton(
                                 enabled = !saving,
                                 onClick = { selected = selected.filterNot { it.id == person.id } }
@@ -115,7 +123,7 @@ fun DesktopNewGroupDialog(
                         modifier = Modifier.heightIn(max = 260.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        items(ranked.take(pageVisible), key = { it.id }) { person ->
+                        itemsIndexed(ranked.take(pageVisible), key = { index, _ -> rankedKeys[index] }) { _, person ->
                             val chosen = selected.any { it.id == person.id }
                             Row(
                                 modifier = Modifier.fillMaxWidth().clickable {
