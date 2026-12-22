@@ -42,7 +42,7 @@ insert into private.blink_economy_config(key,bool_value,updated_at)
 values
   ('blink_contest_claims_enabled',false,now()),
   ('blink_contest_payouts_enabled',false,now())
-on conflict(key) do nothing;
+on conflict(key) do update set bool_value=false,updated_at=now();
 
 create table if not exists private.blink_contest_payout_audit (
   id uuid primary key default gen_random_uuid(),
