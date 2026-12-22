@@ -1,3 +1,11 @@
+## 2026-12-22 — Leaderboard Coin gifting on Android and Windows (Issue 2)
+
+- **Shared backend contract:** Both clients use the authenticated `gift_blink_coins_once` RPC and the same 20 / 50 / 100 Coin denominations. The server validates account identity, self-transfer, balance and idempotency; each UI preserves the request UUID after an uncertain response so a retry cannot double-charge.
+- **Android:** Retains the profile UUID in leaderboard rows, exposes a Gift action on the podium and ranked-list rows, and updates the shared wallet cache only after the RPC returns a confirmed balance.
+- **Windows:** Uses the existing `DesktopLeaderboardEntry.userId`, exposes corresponding Gift actions on the desktop podium and ranked rows, and refreshes the signed-in profile balance only after a confirmed server response.
+- **Privacy and safety:** No private wallet fields are added to public leaderboard projections. The UI blocks blank/self recipient IDs; the authenticated RPC remains the authority for every transfer. No new production migration or service-role client behavior is introduced.
+- **Verification:** Android and Windows policy tests cover rejected identity/amount combinations. Android unit/lint/APK/runtime and Windows desktop/parity gates remain attached to PR #739; do not mark release-ready until the relevant checks pass on the same head SHA.
+
 ## 2026-12-16 — Android chat delivery and recovery reliability (PR #730)
 
 - **PARITY-EXCEPTION: android-chat-outbox-realtime-media-lifecycle-20261216** — This change hardens Android-native chat delivery adapters: Room-backed offline text outbox reconciliation, WorkManager scheduling/retry, app-private media staging, Android upload cancellation, and Supabase Realtime WebSocket reconnect lifecycle. It also corrects Android attachment URL hydration and inbox state reconciliation. These are Android persistence, background-execution, local-file and socket-lifecycle implementations; the shared message/reply, membership, notification and private-media contracts remain server-authoritative and are not being changed into Android-only backend behavior.
