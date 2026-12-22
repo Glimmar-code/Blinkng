@@ -3660,6 +3660,12 @@ fun StoreScreen(state: DesktopAppState) {
     }
 }
 
+
+internal fun canSendDesktopLeaderboardGift(senderId: String, receiverId: String, amount: Int): Boolean =
+    senderId.isNotBlank() && receiverId.isNotBlank() &&
+        !senderId.trim().equals(receiverId.trim(), ignoreCase = true) &&
+        amount in setOf(20, 50, 100)
+
 /** Match punctuation variants and existing FUTA aliases without merging unknown campuses. */
 private fun sameRankCampus(first: String?, second: String?): Boolean {
     fun key(value: String?): String {
@@ -3676,6 +3682,12 @@ private fun sameRankCampus(first: String?, second: String?): Boolean {
 @Composable
 fun LeaderboardScreen(state: DesktopAppState) {
     var entries by remember { mutableStateOf<List<DesktopLeaderboardEntry>>(emptyList()) }
+    var giftRecipient by remember(state.session?.userId) { mutableStateOf<DesktopLeaderboardEntry?>(null) }
+    var giftAmount by remember(state.session?.userId) { mutableIntStateOf(20) }
+    var giftSending by remember(state.session?.userId) { mutableStateOf(false) }
+    var giftConfirmed by remember(state.session?.userId) { mutableStateOf(false) }
+    var giftFeedback by remember(state.session?.userId) { mutableStateOf<String?>(null) }
+    val pendingGiftRequests = remember(state.session?.userId) { mutableStateMapOf<String, String>() }
     var loading by remember { mutableStateOf(true) }
     var previousRanks by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var worldRankMovement by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
@@ -3784,6 +3796,76 @@ fun LeaderboardScreen(state: DesktopAppState) {
             .thenByDescending { it.campusScore }).take(3)
     val topThree = if (featuredCampus) campusChampions else ranked.take(3)
     val otherStudents = if (featuredCampus) ranked else ranked.drop(3)
+
+    giftRecipient?.let { recipient ->
+        AlertDialog(
+            onDismissRequest = { if (!giftSending) giftRecipient = null },
+            icon = { Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = Color(0xFFF2B93B)) },
+            title = { Text("Send BLINK Coins", fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Send a Coin gift to " + recipient.name.ifBlank { "@" + recipient.handle } + ".")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(20, 50, 100).forEach { amount ->
+                            FilterChip(
+                                selected = giftAmount == amount,
+                                onClick = { giftAmount = amount; giftFeedback = null; giftConfirmed = false },
+                                enabled = !giftSending && !giftConfirmed,
+                                label = { Text(amount.toString()) }
+                            )
+                        }
+                    }
+                    Text(
+                        giftFeedback ?: "Your available balance is checked securely by BLINK. Gifts cannot be reversed.",
+                        color = if (giftConfirmed) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (giftSending) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !giftSending,
+                    onClick = {
+                        if (giftConfirmed) {
+                            giftRecipient = null
+                        } else {
+                            val senderId = state.session?.userId.orEmpty()
+                            if (!canSendDesktopLeaderboardGift(senderId, recipient.userId, giftAmount)) {
+                                giftFeedback = "This Coin gift is not available for this account."
+                            } else {
+                                val amount = giftAmount
+                                val requestKey = recipient.userId + ":" + amount
+                                val requestId = pendingGiftRequests.getOrPut(requestKey) {
+                                    java.util.UUID.randomUUID().toString()
+                                }
+                                giftSending = true
+                                giftFeedback = null
+                                scope.launch {
+                                    val balance = state.client.giftCoinsOnceWithBalance(
+                                        recipient.userId, amount, requestId
+                                    )
+                                    if (balance != null) {
+                                        pendingGiftRequests.remove(requestKey)
+                                        runCatching { state.refreshProfile() }
+                                        giftConfirmed = true
+                                        giftFeedback = "Successfully sent $amount BLINK Coins. Your updated balance is available in Wallet."
+                                    } else {
+                                        giftFeedback = "Gift not confirmed. You can retry safely without a duplicate transfer."
+                                    }
+                                    giftSending = false
+                                }
+                            }
+                        }
+                    }
+                ) { Text(if (giftSending) "Sending…" else if (giftConfirmed) "Done" else "Send $giftAmount Coins") }
+            },
+            dismissButton = {
+                TextButton(enabled = !giftSending, onClick = { giftRecipient = null }) { Text("Cancel") }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -3956,6 +4038,23 @@ fun LeaderboardScreen(state: DesktopAppState) {
                                                 (if (selectedScope == "Campus" || featuredCampus) student.campusScore else student.worldScore).toString() + " points",
                                                 fontSize = 12.sp, color = muted
                                             )
+                                            if (canSendDesktopLeaderboardGift(
+                                                    state.session?.userId.orEmpty(), student.userId, 20
+                                                )) {
+                                                TextButton(
+                                                    onClick = {
+                                                        giftRecipient = student
+                                                        giftAmount = 20
+                                                        giftConfirmed = false
+                                                        giftFeedback = null
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 1.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.CardGiftcard, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Gift", fontSize = 11.sp)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -3994,6 +4093,23 @@ fun LeaderboardScreen(state: DesktopAppState) {
                         modifier = Modifier.width(110.dp), color = muted
                     )
                     Text("—", color = muted) // No rank-change snapshots supplied by desktop API.
+                    if (canSendDesktopLeaderboardGift(
+                            state.session?.userId.orEmpty(), student.userId, 20
+                        )) {
+                        TextButton(
+                            onClick = {
+                                giftRecipient = student
+                                giftAmount = 20
+                                giftConfirmed = false
+                                giftFeedback = null
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Rounded.CardGiftcard, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Gift", fontSize = 11.sp)
+                        }
+                    }
                 }
             }
         }
