@@ -67,7 +67,6 @@ internal fun BlinkReferenceLeaderboard(
     onResetFilters: () -> Unit,
     onProfileClick: (String) -> Unit,
     onShare: (LeaderboardUser) -> Unit,
-    onGiftCoins: (LeaderboardUser) -> Unit,
     onInfo: () -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -267,9 +266,9 @@ internal fun BlinkReferenceLeaderboard(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (userProfile.verificationBadge != VerificationBadge.NONE) {
+                                if (userProfile.hasActiveMarketVerification()) {
                                     Spacer(Modifier.width(4.dp))
-                                    VerifiedMark(userProfile.verificationBadge, size = 16.dp)
+                                    VerifiedMark(userProfile.effectiveVerificationBadge(), size = 16.dp)
                                 }
                             }
                             Text(
@@ -345,8 +344,7 @@ internal fun BlinkReferenceLeaderboard(
                                             user = user,
                                             position = position,
                                             purple = purple,
-                                            onProfileClick = onProfileClick,
-                                            onGiftCoins = onGiftCoins
+                                            onProfileClick = onProfileClick
                                         )
                                     }
                                 }
@@ -364,11 +362,8 @@ internal fun BlinkReferenceLeaderboard(
             ) {
                 Text("#", modifier = Modifier.width(26.dp), color = muted, fontSize = 11.sp)
                 Text("Student", modifier = Modifier.weight(1f), color = muted, fontSize = 11.sp)
-                Text("Points", modifier = Modifier.width(60.dp), color = muted, fontSize = 10.sp,
-                    maxLines = 1, softWrap = false)
-                Text("Move", modifier = Modifier.width(30.dp), color = muted, fontSize = 9.sp,
-                    maxLines = 1, softWrap = false)
-                Spacer(Modifier.width(22.dp))
+                Text("Points", modifier = Modifier.width(74.dp), color = muted, fontSize = 11.sp)
+                Text("Change", modifier = Modifier.width(48.dp), color = muted, fontSize = 11.sp)
             }
         }
 
@@ -396,8 +391,7 @@ internal fun BlinkReferenceLeaderboard(
                 isCurrent = user.username.equals(userProfile.username, ignoreCase = true),
                 movement = if (scope == "World") worldRankMovement[user.username.lowercase()] ?: 0 else 0,
                 onProfileClick = onProfileClick,
-                onShare = onShare,
-                onGiftCoins = onGiftCoins
+                onShare = onShare
             )
         }
         if (showRankPulse) {
@@ -450,8 +444,7 @@ private fun ReferencePodiumStudent(
     user: LeaderboardUser,
     position: Int,
     purple: Color,
-    onProfileClick: (String) -> Unit,
-    onGiftCoins: (LeaderboardUser) -> Unit
+    onProfileClick: (String) -> Unit
 ) {
     val winner = position == 0
     val medal = when (position) { 0 -> "1"; 1 -> "2"; else -> "3" }
@@ -494,13 +487,8 @@ private fun ReferencePodiumStudent(
             fontSize = 11.sp,
             color = if (winner) purple else MaterialTheme.colorScheme.onSurface
         )
-        if (user.hasActiveVerification()) {
+        if (user.verificationBadge != VerificationBadge.NONE) {
             VerifiedMark(user.verificationBadge, size = 13.dp)
-        }
-        if (user.userId.isNotBlank()) {
-            TextButton(onClick = { onGiftCoins(user) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                Text("Gift Coins", fontSize = 10.sp, color = purple)
-            }
         }
     }
 }
@@ -512,7 +500,6 @@ private fun ReferenceRankingRow(
     movement: Int,
     onProfileClick: (String) -> Unit,
     onShare: (LeaderboardUser) -> Unit,
-    onGiftCoins: (LeaderboardUser) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Row(
@@ -538,7 +525,7 @@ private fun ReferenceRankingRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
-            if (user.hasActiveVerification()) {
+            if (user.verificationBadge != VerificationBadge.NONE) {
                 Spacer(Modifier.width(3.dp))
                 VerifiedMark(user.verificationBadge, size = 12.dp)
             }
@@ -570,12 +557,6 @@ private fun ReferenceRankingRow(
                     text = { Text("Share ranking") },
                     onClick = { expanded = false; onShare(user) }
                 )
-                if (user.userId.isNotBlank()) {
-                    DropdownMenuItem(
-                        text = { Text("Gift Coins") },
-                        onClick = { expanded = false; onGiftCoins(user) }
-                    )
-                }
             }
         }
     }

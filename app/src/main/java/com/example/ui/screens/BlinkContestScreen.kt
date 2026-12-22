@@ -112,6 +112,7 @@ fun BlinkContestScreen(
     var selectedTopicId by remember { mutableStateOf<String?>(null) }
     var topicDetail by remember { mutableStateOf<JSONObject?>(null) }
     var topicQuery by remember { mutableStateOf("") }
+    var topicsExpanded by remember { mutableStateOf(false) }
     var topicFollowed by remember { mutableStateOf(false) }
     var selectedParticipantId by remember { mutableStateOf<String?>(null) }
     var participantProfile by remember { mutableStateOf<JSONObject?>(null) }
@@ -355,58 +356,64 @@ fun BlinkContestScreen(
         notice?.let { info -> BlinkContestBanner(info, false) }
         if (selectedId == null && selectedTopicId == null) BlinkContestScreenEnter(fromRight = false) {
             Column(Modifier.fillMaxSize()) {
-            Text("Explore contest topics", Modifier.padding(start = 16.dp, top = 4.dp),
-                fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            OutlinedTextField(
-                value = topicQuery, onValueChange = { topicQuery = it },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                singleLine = true, placeholder = { Text("Search 100+ contest topics") },
-                leadingIcon = { Text("⌕") }
-            )
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val filteredTopics = topicRows.filter {
-                    it.optString("name").contains(topicQuery, true) ||
-                        it.optString("category").contains(topicQuery, true)
-                }.filter { it.optString("id").trim().isNotEmpty() }
-                    .distinctBy { it.optString("id").trim() }
-                items(filteredTopics, key = { "contest-topic:${it.optString("id").trim()}" }) { topic ->
-                    ElevatedCard(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            selectedTopicId = topic.optString("id")
-                        },
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(topic.optString("name"), fontWeight = FontWeight.SemiBold)
-                                    Text(topic.optString("category"), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            AnimatedVisibility(visible = topicsExpanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Explore contest topics", Modifier.padding(start = 16.dp, top = 4.dp),
+                    fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                OutlinedTextField(
+                    value = topicQuery, onValueChange = { topicQuery = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    singleLine = true, placeholder = { Text("Search 100+ contest topics") },
+                    leadingIcon = { Text("⌕") }
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val filteredTopics = topicRows.filter {
+                        it.optString("name").contains(topicQuery, true) ||
+                            it.optString("category").contains(topicQuery, true)
+                    }.filter { it.optString("id").trim().isNotEmpty() }
+                        .distinctBy { it.optString("id").trim() }
+                    items(filteredTopics, key = { "contest-topic:${it.optString("id").trim()}" }) { topic ->
+                        ElevatedCard(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                selectedTopicId = topic.optString("id")
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(topic.optString("name"), fontWeight = FontWeight.SemiBold)
+                                        Text(topic.optString("category"), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.sp)
+                                    }
+                                    Text("›", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text("${topic.optInt("contests_total")} contests (${topic.optInt("completed_contests")} completed)", fontSize = 11.sp)
+                                    Text("${topic.optInt("participants")} participants", fontSize = 11.sp)
+                                    Text("${topic.optInt("followers")} following", fontSize = 11.sp)
+                                    Text("${NumberFormat.getNumberInstance(Locale.US).format(topic.optLong("votes"))} votes",
                                         fontSize = 11.sp)
                                 }
-                                Text("›", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
+                                Text("Prizes awarded: ${cash(topic.optLong("prizes_awarded"))}",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("${topic.optInt("contests_total")} contests (${topic.optInt("completed_contests")} completed)", fontSize = 11.sp)
-                                Text("${topic.optInt("participants")} participants", fontSize = 11.sp)
-                                Text("${topic.optInt("followers")} following", fontSize = 11.sp)
-                                Text("${NumberFormat.getNumberInstance(Locale.US).format(topic.optLong("votes"))} votes",
-                                    fontSize = 11.sp)
-                            }
-                            Text("Prizes awarded: ${cash(topic.optLong("prizes_awarded"))}",
-                                fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                         }
                     }
+                }
+    
                 }
             }
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("Competitions", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("Free applications · Free voting", color = MaterialTheme.colorScheme.primary,
-                    fontSize = 10.sp)
+                TextButton(onClick = { topicsExpanded = !topicsExpanded }) {
+                    Text(if (topicsExpanded) "Hide topics" else "Explore topics")
+                }
             }
             val tabNames = listOf("Ongoing", "Upcoming", "Completed")
             BlinkContestTabs(

@@ -1,8 +1,7 @@
 package com.example.ui.components
 
-import android.net.ConnectivityManager
-import android.net.Network
-import androidx.compose.runtime.DisposableEffect
+import android.content.Context
+
 import com.example.performance.rememberBlinkReduceMotion
 import com.blinkng.shared.BlinkDesignTokens
 import com.blinkng.shared.BlinkPostFormat
@@ -1250,35 +1249,6 @@ private fun NaturalAspectPostImage(
     var isLoading by remember(imageUrl) { mutableStateOf(true) }
     var loadFailed by remember(imageUrl) { mutableStateOf(false) }
     var retryNonce by remember(imageUrl) { mutableIntStateOf(0) }
-    var automaticRetryCount by remember(imageUrl) { mutableIntStateOf(0) }
-
-    // Retry transient failures automatically. When the device reconnects, retry
-    // immediately instead of waiting for the user to tap the error surface.
-    LaunchedEffect(imageUrl, loadFailed, retryNonce) {
-        if (loadFailed && automaticRetryCount < 3) {
-            kotlinx.coroutines.delay(1_000L shl automaticRetryCount)
-            automaticRetryCount += 1
-            isLoading = true
-            loadFailed = false
-            retryNonce += 1
-        }
-    }
-    DisposableEffect(context, imageUrl, loadFailed) {
-        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE)
-            as? ConnectivityManager
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                if (loadFailed) {
-                    automaticRetryCount = 0
-                    isLoading = true
-                    loadFailed = false
-                    retryNonce += 1
-                }
-            }
-        }
-        runCatching { connectivity?.registerDefaultNetworkCallback(callback) }
-        onDispose { runCatching { connectivity?.unregisterNetworkCallback(callback) } }
-    }
     val request = remember(imageUrl, retryNonce, context) {
         ImageRequest.Builder(context)
             .data(imageUrl)
@@ -1320,7 +1290,6 @@ private fun NaturalAspectPostImage(
             onSuccess = { state ->
                 isLoading = false
                 loadFailed = false
-                automaticRetryCount = 0
                 val drawable = state.result.drawable
                 val width = drawable.intrinsicWidth
                 val height = drawable.intrinsicHeight
@@ -1361,7 +1330,6 @@ private fun NaturalAspectPostImage(
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier
                         .clickable {
-                            automaticRetryCount = 0
                             loadFailed = false
                             isLoading = true
                             retryNonce += 1
