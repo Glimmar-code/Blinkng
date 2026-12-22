@@ -115,7 +115,7 @@ Deno.serve(async (req: Request) => {
         { p_prize_id: body.prizeId },
       );
       if (prizeError || !prize || prize.user_id !== user.id ||
-          prize.payment_status === "paid" || prize.claim_status in ["approved","submitted","processing","paid"]) {
+          prize.payment_status === "paid" || ["approved","submitted","processing","paid"].includes(String(prize.claim_status || ""))) {
         return json({ error: "PRIZE_NOT_CLAIMABLE" }, 409);
       }
 
