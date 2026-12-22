@@ -3,10 +3,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const read = (relative) => readFile(new URL(relative, import.meta.url), "utf8");
-const [screen, design, admin] = await Promise.all([
+const [screen, design, admin, desktop] = await Promise.all([
   read("../../app/src/main/java/com/example/ui/screens/BlinkContestScreen.kt"),
   read("../../app/src/main/java/com/example/ui/screens/BlinkContestDesign.kt"),
   read("../../app/src/main/java/com/example/ui/screens/BlinkContestAdminScreen.kt"),
+  read("../../desktopApp/src/main/kotlin/com/blinkng/desktop/ui/BlinkDesktopContestScreen.kt"),
 ]);
 
 test("contests are first and topic directory is hosted in a searchable bottom sheet", () => {
@@ -44,4 +45,22 @@ test("Finance queue is separated from manual external receipt recording", () => 
   assert.match(admin, /Execute transfer/);
   assert.match(admin, /Reconcile transfer/);
   assert.match(admin, /Manual external payment only/);
+});
+
+test("Windows contest home also puts competitions ahead of searchable topics", () => {
+  const home = desktop.indexOf("Discover competitions");
+  const topics = desktop.indexOf("if (topicsDialogOpen)");
+  assert.ok(home >= 0 && topics > home);
+  assert.match(desktop, /Search 100\+ topics/);
+  assert.match(desktop, /BLINK Payouts · Official inbox/);
+  assert.match(desktop, /Claim your prize/);
+});
+
+test("Windows Finance queue preserves role separation and the manual-payment boundary", () => {
+  assert.match(desktop, /BLINK Payouts · Finance queue/);
+  assert.match(desktop, /contest_payouts Finance permission/);
+  assert.match(desktop, /Approve payout/);
+  assert.match(desktop, /Execute transfer/);
+  assert.match(desktop, /Reconcile transfer/);
+  assert.match(desktop, /Manual external payment only/);
 });
