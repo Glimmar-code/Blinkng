@@ -2488,6 +2488,7 @@ fun getCurrentUserId(): String? {
                     put("verification_badge", profile.cleanString("verification_badge"))
                     put("author_verification_expires_at", profile.opt("verification_expires_at") ?: JSONObject.NULL)
                     put("author_verification_active", profile.opt("verification_active") ?: JSONObject.NULL)
+                    put("author_verification_active", profile.opt("verification_active") ?: JSONObject.NULL)
                     source.cleanString("poll_id")
                         .takeIf { it.isNotBlank() }
                         ?.let { pollId ->

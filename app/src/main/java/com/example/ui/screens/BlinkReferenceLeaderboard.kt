@@ -364,8 +364,11 @@ internal fun BlinkReferenceLeaderboard(
             ) {
                 Text("#", modifier = Modifier.width(26.dp), color = muted, fontSize = 11.sp)
                 Text("Student", modifier = Modifier.weight(1f), color = muted, fontSize = 11.sp)
-                Text("Points", modifier = Modifier.width(74.dp), color = muted, fontSize = 11.sp)
-                Text("Change", modifier = Modifier.width(48.dp), color = muted, fontSize = 11.sp)
+                Text("Points", modifier = Modifier.width(60.dp), color = muted, fontSize = 10.sp,
+                    maxLines = 1, softWrap = false)
+                Text("Move", modifier = Modifier.width(30.dp), color = muted, fontSize = 9.sp,
+                    maxLines = 1, softWrap = false)
+                Spacer(Modifier.width(22.dp))
             }
         }
 
