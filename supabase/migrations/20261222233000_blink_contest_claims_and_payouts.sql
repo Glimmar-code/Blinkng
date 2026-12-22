@@ -674,8 +674,8 @@ as $fn$
     'category',c.category,'topic_id',c.topic_id,'competition_scope',c.competition_scope,
     'season',c.season,'banner_url',c.banner_url,'university',c.university,
     'prize_first',c.prize_first,'prize_second',c.prize_second,'prize_third',c.prize_third,
-    'start_at',c.voting_opens_at,'end_at',c.voting_closes_at,
-    'registration_opens_at',c.voting_opens_at,'registration_closes_at',c.voting_closes_at,
+    'start_at',c.registration_opens_at,'end_at',c.voting_closes_at,
+    'registration_opens_at',c.registration_opens_at,'registration_closes_at',c.registration_closes_at,
     'voting_opens_at',c.voting_opens_at,'voting_closes_at',c.voting_closes_at,
     'results_at',c.results_at,'finalized_at',c.finalized_at,
     'status',case
