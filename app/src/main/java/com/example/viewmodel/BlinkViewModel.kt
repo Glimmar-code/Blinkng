@@ -6199,84 +6199,16 @@ private suspend fun restoreSupabaseSession() {
     }
 
     fun sendAttachmentMessage(partnerUsername: String, uri: Uri, kind: String) {
-        val cleanPartner = partnerUsername.trim().removePrefix("@")
-        val cleanKind = kind.trim().lowercase().let {
-            when (it) {
-                "image", "video", "audio", "voice", "document" -> it
-                else -> return
-            }
-        }
-        if (cleanPartner.isBlank()) return
-        if (com.blinkng.shared.BlinkGroupRoute.conversationId(cleanPartner) != null) {
-            showToast("Group attachments require the verified group media service.")
+        val normalized = kind.trim().lowercase()
+        val attachmentKind = BlinkChatAttachmentKind.entries.firstOrNull {
+            it.wireType.equals(normalized, ignoreCase = true)
+        } ?: run {
+            showToast("This attachment type is not supported.")
             return
         }
-
-        val tempId = "temp_attachment_${UUID.randomUUID()}"
-        val uid = supabaseService.getCurrentUserId() ?: "local_user"
-        val existingConversationId = _uiState.value.conversations
-            .firstOrNull { it.partnerUsername.equals(cleanPartner, true) }
-            ?.id
-            ?.takeUnless { it.startsWith("local_") }
-        val label = when (cleanKind) {
-            "image" -> "Photo"
-            "video" -> "Video"
-            "voice" -> "Voice message"
-            "audio" -> "Audio"
-            else -> uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "Document" } ?: "Document"
-        }
-        appendMessageToState(
-            cleanPartner,
-            ChatMessage(
-                id = tempId,
-                conversationId = existingConversationId,
-                senderId = uid,
-                receiverUsername = cleanPartner,
-                text = label,
-                rawTimestamp = java.time.Instant.now().toString(),
-                timestamp = "Sending...",
-                isFromMe = true,
-                isRead = false,
-                status = MessageStatus.SENDING,
-                isVoiceNote = cleanKind == "voice",
-                attachedImageUrl = uri.toString().takeIf { cleanKind == "image" },
-                attachedVideoUrl = uri.toString().takeIf { cleanKind == "video" },
-                attachedAudioUrl = uri.toString().takeIf { cleanKind == "audio" || cleanKind == "voice" },
-                attachedDocumentUrl = uri.toString().takeIf { cleanKind == "document" },
-                attachmentName = uri.lastPathSegment?.substringAfterLast('/'),
-                messageType = cleanKind,
-                localAttachmentUri = uri.toString()
-            )
-        )
-
-        viewModelScope.launch(Dispatchers.IO) {
-            MessageMediaService.sendAttachmentMessage(
-                appContext, cleanPartner, uri, cleanKind,
-                clientMessageId = tempId.removePrefix("temp_attachment_")
-            ).fold(
-                onSuccess = { serverMsg ->
-                    withContext(Dispatchers.Main) {
-                        replaceMessageInState(
-                            cleanPartner,
-                            tempId,
-                            serverMsg.copy(
-                                receiverUsername = cleanPartner,
-                                status = MessageStatus.SENT,
-                                localAttachmentUri = null
-                            )
-                        )
-                    }
-                    persistConversationsNow()
-                    chatRepository.triggerMessagePushBestEffort(serverMsg.id)
-                },
-                onFailure = { error ->
-                    withContext(Dispatchers.Main) {
-                        updateMessageStatusInState(cleanPartner, tempId, MessageStatus.FAILED)
-                        showToast("Attachment couldn't be sent. Tap to retry.")
-                    }
-                }
-            )
-        }
+        // The typed sender stages an app-private copy and enqueues a unique,
+        // network-constrained WorkManager job. Keep this legacy API as an adapter.
+        sendAttachmentMessage(partnerUsername, uri, attachmentKind)
     }
 
     private fun retryAttachmentMessage(partnerUsername: String, failedMessage: ChatMessage) {
@@ -6285,39 +6217,31 @@ private suspend fun restoreSupabaseSession() {
             return
         }
         val uri = runCatching { Uri.parse(localUri) }.getOrNull() ?: return
+        val kind = BlinkChatAttachmentKind.entries.firstOrNull {
+            it.wireType.equals(failedMessage.messageType, ignoreCase = true)
+        } ?: run {
+            showToast("Choose the attachment again to resend it.")
+            return
+        }
+        val ownerId = supabaseService.getCurrentUserId()
+        if (ownerId.isNullOrBlank()) {
+            showToast("Sign in again before retrying this attachment.")
+            return
+        }
+        val voiceDurationMs = failedMessage.voiceDuration
+            .filter(Char::isDigit).toLongOrNull()?.times(1_000L) ?: 0L
+        pendingAttachments[failedMessage.id] = PendingAttachment(
+            uri = uri,
+            kind = kind,
+            durationMs = voiceDurationMs,
+            ownerId = ownerId,
+            caption = failedMessage.text.take(1024),
+            imageQuality = BlinkChatImageQuality.STANDARD,
+            album = BlinkChatPhotoAlbum.single()
+        )
         updateMessageStatusInState(partnerUsername, failedMessage.id, MessageStatus.SENDING)
         persistConversations()
-        viewModelScope.launch(Dispatchers.IO) {
-            MessageMediaService.sendAttachmentMessage(
-                appContext,
-                partnerUsername.trim().removePrefix("@"),
-                uri,
-                failedMessage.messageType,
-                clientMessageId = failedMessage.id.removePrefix("temp_attachment_")
-            ).fold(
-                onSuccess = { serverMsg ->
-                    withContext(Dispatchers.Main) {
-                        replaceMessageInState(
-                            partnerUsername,
-                            failedMessage.id,
-                            serverMsg.copy(
-                                receiverUsername = partnerUsername.trim().removePrefix("@"),
-                                status = MessageStatus.SENT,
-                                localAttachmentUri = null
-                            )
-                        )
-                    }
-                    persistConversationsNow()
-                    chatRepository.triggerMessagePushBestEffort(serverMsg.id)
-                },
-                onFailure = { error ->
-                    withContext(Dispatchers.Main) {
-                        updateMessageStatusInState(partnerUsername, failedMessage.id, MessageStatus.FAILED)
-                        showToast("Attachment retry failed. Please try again.")
-                    }
-                }
-            )
-        }
+        dispatchAttachment(partnerUsername.trim().removePrefix("@"), failedMessage.id)
     }
 
     fun retrySendMessage(partnerUsername: String, failedMessage: ChatMessage) {
