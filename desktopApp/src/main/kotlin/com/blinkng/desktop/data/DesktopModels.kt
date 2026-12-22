@@ -1,5 +1,18 @@
 package com.blinkng.desktop.data
 
+internal fun desktopVerificationActive(
+    isVerified: Boolean,
+    badge: String,
+    expiresAtMillis: Long,
+    entitlementTier: String,
+    nowMillis: Long = System.currentTimeMillis(),
+): Boolean {
+    if (!isVerified) return false
+    if (expiresAtMillis > 0L) return expiresAtMillis > nowMillis
+    return badge.equals("GOLD", ignoreCase = true) &&
+        entitlementTier.equals("Gold", ignoreCase = true)
+}
+
 data class DesktopSession(
     val accessToken: String,
     val refreshToken: String,
@@ -49,6 +62,11 @@ data class DesktopProfile(
     val dailyStreak: Int = 0,
     val profileTheme: String = "black",
     val verificationExpiresAtMillis: Long = 0L,
+    val verificationEntitlementTier: String = "",
+    val isVerificationActive: Boolean
+        get() = desktopVerificationActive(
+            isVerified, verificationTier, verificationExpiresAtMillis, verificationEntitlementTier
+        ),
     val currentJobTitle: String? = null,
     val courseOfStudy: String? = null,
     val graduationYear: String? = null,
@@ -83,6 +101,8 @@ data class DesktopFeedPost(
     val authorUsername: String,
     val authorVerified: Boolean,
     val authorVerificationTier: String,
+    val authorVerificationExpiresAtMillis: Long = 0L,
+    val authorVerificationEntitlementTier: String = "",
     val authorOnline: Boolean,
     val text: String?,
     val caption: String?,
@@ -325,6 +345,15 @@ data class DesktopLeaderboardEntry(
     val handle: String,
     val university: String?,
     val verificationTier: String,
+    val verificationEntitlementTier: String = "",
+    val verificationExpiresAtMillis: Long = 0L,
+    val isVerificationActive: Boolean
+        get() = desktopVerificationActive(
+            isVerified = verificationTier.isNotBlank() && !verificationTier.equals("NONE", true),
+            badge = verificationTier,
+            expiresAtMillis = verificationExpiresAtMillis,
+            entitlementTier = verificationEntitlementTier,
+        ),
     val worldScore: Long,
     val worldRank: Int?,
     val campusScore: Long,
