@@ -93,6 +93,7 @@ import com.example.items.BlinkItemNotificationManager
 import com.example.items.BlinkItemPreferences
 import com.example.items.BlinkLiveLocationRepository
 import com.example.items.BlinkLiveLocationService
+import com.example.items.BlinkDailyStepSummary
 import com.example.items.BlinkLocationClient
 import com.example.items.BlinkMyLiveLocationSession
 import com.example.items.BlinkSharedLocation
@@ -103,8 +104,10 @@ import com.example.items.BlinkWeatherSnapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private enum class BlinkItemsPage { HOME, STEPS, WEATHER, LOCATION }
@@ -620,6 +623,7 @@ private fun BlinkStepsItem() {
 
     var enabled by remember { mutableStateOf(BlinkItemPreferences.stepsEnabled(context)) }
     var steps by remember { mutableLongStateOf(BlinkItemPreferences.todayStepCount(context)) }
+    var stepHistory by remember { mutableStateOf(BlinkItemPreferences.stepHistory(context)) }
     var dailyGoal by remember { mutableStateOf(BlinkItemPreferences.dailyStepGoal(context)) }
     var editingGoal by remember { mutableStateOf(false) }
     var goalInput by remember { mutableStateOf(dailyGoal.toString()) }
@@ -667,9 +671,10 @@ private fun BlinkStepsItem() {
                 steps = it
                 BlinkItemPreferences.saveStepSnapshot(
                     context,
-                    java.time.LocalDate.now().toString(),
+                    LocalDate.now().toString(),
                     it
                 )
+                stepHistory = BlinkItemPreferences.stepHistory(context)
                 BlinkItemNotificationManager.evaluateStepMilestone(context, it)
             }.onFailure {
                 message = it.message ?: "Unable to read steps."
@@ -692,7 +697,13 @@ private fun BlinkStepsItem() {
     }
 
     LaunchedEffect(Unit) {
-        if (enabled && repository.isAvailable() && repository.hasReadPermission()) refresh()
+        if (enabled) {
+            when {
+                !repository.isAvailable() -> message = "This device does not provide a hardware step counter."
+                !repository.hasReadPermission() -> message = "Physical activity access was removed. Grant access to resume step tracking."
+                else -> refresh()
+            }
+        }
     }
 
     if (editingGoal) {
@@ -805,6 +816,31 @@ private fun BlinkStepsItem() {
                 }
             )
         }
+        if (enabled && repository.requiresRuntimePermission() && !repository.hasReadPermission()) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = .35f),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text(
+                            "Physical activity permission is off",
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            "BLINK has paused step readings. Your saved daily totals are kept on this phone.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = {
+                            activityPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                        }) { Text("Grant access") }
+                    }
+                }
+            }
+        }
         item {
             BlinkSettingSwitch(
                 title = "Steps in notification panel",
@@ -831,6 +867,7 @@ private fun BlinkStepsItem() {
                 }
             )
         }
+        item { BlinkStepHistoryCard(stepHistory) }
         item {
             BlinkSettingSwitch(
                 title = "Milestone encouragement",
@@ -872,6 +909,78 @@ private fun BlinkStepsItem() {
         }
         message?.let { error ->
             item { BlinkItemsMessage(error) }
+        }
+    }
+}
+
+@Composable
+private fun BlinkStepHistoryCard(history: List<BlinkDailyStepSummary>) {
+    val today = LocalDate.now()
+    val dates = (6 downTo 0).map { today.minusDays(it.toLong()) }
+    val byDate = remember(history) { history.associateBy { it.date } }
+    val recorded = dates.mapNotNull { byDate[it.toString()]?.steps }
+    val maxSteps = recorded.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+    val average = if (recorded.isEmpty()) null else recorded.average().toLong()
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Step history", fontWeight = FontWeight.Bold)
+                    Text("Last 7 days • saved on this phone", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(
+                    average?.let { "Avg %,d".format(it) } ?: "No samples yet",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(126.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                dates.forEach { date ->
+                    val value = byDate[date.toString()]?.steps
+                    val fraction = value?.let { (it.toDouble() / maxSteps).toFloat().coerceIn(0f, 1f) } ?: 0f
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom
+                    ) {
+                        Text(value?.let { if (it >= 1_000L) "%.1fk".format(it / 1_000.0) else it.toString() } ?: "—",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1)
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(82.dp)
+                                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            if (value != null && fraction > 0f) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(0.64f).fillMaxHeight(fraction)
+                                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
+                                )
+                            }
+                        }
+                        Text(date.format(DateTimeFormatter.ofPattern("EE", Locale.getDefault())),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            Text(
+                "Only days with a recorded reading are shown. Days without tracking or permission are not counted as zero. History stays local and is not uploaded.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
