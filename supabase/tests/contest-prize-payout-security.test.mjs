@@ -47,8 +47,14 @@ test("transfer reference is reserved before provider call and cannot be reused f
   assert.match(migration, /v_ref:='blink-contest-'\|\|replace\(p_prize_id::text,'-',''\)\|\|'-'\|\|v_attempt::text/);
   assert.match(migration, /transfer_attempt=v_attempt/);
   assert.match(migration, /provider_transfer_reference text unique/);
+  assert.match(migration, /private\.blink_contest_payout_transfer_attempts/);
+  assert.match(migration, /provider_reference text not null unique/);
+  assert.match(migration, /PREVIOUS_TRANSFER_ATTEMPT_NOT_TERMINAL/);
+  assert.match(migration, /get_blink_contest_payout_attempt/);
+  assert.match(migration, /if not v_current then/);
   assert.match(edge, /mark_blink_contest_payout_submitted/);
-  assert.match(edge, /Never blindly issue another transfer/);
+  assert.match(edge, /never blindly issue another transfer/i);
+  assert.match(webhook, /get_blink_contest_payout_attempt/);
   assert.match(webhook, /transfer\/verify\//);
   assert.match(webhook, /reconcile_blink_contest_payout/);
 });
