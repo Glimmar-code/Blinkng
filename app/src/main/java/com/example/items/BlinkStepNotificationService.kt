@@ -24,6 +24,22 @@ import com.example.R
 import com.example.notification.BlinkNotificationHelper
 import java.time.LocalDate
 
+private fun canPostStepNotifications(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+        PackageManager.PERMISSION_GRANTED
+    ) return false
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as? android.app.NotificationManager
+        if (manager?.getNotificationChannel(BlinkItemNotificationManager.CHANNEL_STEP_ONGOING)?.importance ==
+            android.app.NotificationManager.IMPORTANCE_NONE
+        ) return false
+    }
+    return true
+}
+
 /**
  * User-enabled, offline step counter notification.
  *
@@ -46,7 +62,7 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
             check(BlinkItemPreferences.stepsEnabled(context)) { "Enable Steps first." }
             check(repository.isAvailable()) { "This device has no step counter." }
             check(repository.hasReadPermission()) { "Physical activity permission is needed." }
-            check(canPostNotifications(context)) { "Allow BLINK notifications before enabling the notification-panel counter." }
+            check(canPostStepNotifications(context)) { "Allow BLINK notifications before enabling the notification-panel counter." }
             BlinkItemPreferences.setStepNotificationEnabled(context, true)
             try {
                 ContextCompat.startForegroundService(
@@ -97,7 +113,7 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
         }
 
         if (!shouldRun()) {
-            if (!canPostNotifications(this)) {
+            if (!canPostStepNotifications(this)) {
                 BlinkItemPreferences.setStepNotificationEnabled(this, false)
             }
             stopTracking()
@@ -143,28 +159,12 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
     private fun shouldRun(): Boolean {
         if (!BlinkItemPreferences.stepsEnabled(this) ||
             !BlinkItemPreferences.stepNotificationEnabled(this) ||
-            !canPostNotifications(this)
+            !canPostStepNotifications(this)
         ) return false
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
             ContextCompat.checkSelfPermission(
                 this, Manifest.permission.ACTIVITY_RECOGNITION
             ) == PackageManager.PERMISSION_GRANTED
-    }
-
-    private fun canPostNotifications(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) return false
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
-                as? android.app.NotificationManager
-            if (manager?.getNotificationChannel(BlinkItemNotificationManager.CHANNEL_STEP_ONGOING)?.importance ==
-                android.app.NotificationManager.IMPORTANCE_NONE
-            ) return false
-        }
-        return true
     }
 
     override fun onSensorChanged(event: SensorEvent) {
