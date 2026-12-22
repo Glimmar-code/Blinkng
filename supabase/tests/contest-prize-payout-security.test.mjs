@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const read = (relative) => readFile(new URL(relative, import.meta.url), "utf8");
-const [migration, edge, webhook, config] = await Promise.all([
+const [migration, edge, webhook, config, admin] = await Promise.all([
   read("../migrations/20261222233000_blink_contest_claims_and_payouts.sql"),
   read("../functions/blink-contest-payouts/index.ts"),
   read("../functions/paystack-webhook-v2/index.ts"),
@@ -38,7 +38,7 @@ test("automatic transfers require both explicit server switches and Finance perm
   assert.match(migration, /'blink_contest_payouts_enabled',false/);
   assert.match(migration, /contest_payouts' = any\(r\.permissions\)/);
   assert.match(migration, /r\.suspended_until is null or r\.suspended_until <= now\(\)/);
-  assert.match(edge, /BLINK_CONTEST_PAYOUTS_ENABLED\\"\) === "true"/);
+  assert.match(edge, /BLINK_CONTEST_PAYOUTS_ENABLED"\) === "true"/);
   assert.match(edge, /payoutsEnabled/);
   assert.match(migration, /private\.require_blink_contest_finance_admin\(\)/);
 });
