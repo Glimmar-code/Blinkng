@@ -5838,22 +5838,28 @@ suspend fun uploadPostMedia(
                 .put("p_profile_id", profileId)
                 .put("p_kind", kind.name)
                 .put("p_limit", limit.coerceIn(1, 200))
-            executeRequest(
-                newRequestBuilder("/rest/v1/rpc/get_profile_connections", true)
+            suspend fun requestConnections(rpc: String): JSONArray? {
+                val request = newRequestBuilder("/rest/v1/rpc/$rpc", true)
                     .post(body.toString().toRequestBody(jsonMediaType))
                     .build()
-            ).use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
+                return executeRequest(request).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        Log.w(TAG, "Profile connections projection $rpc unavailable status=${response.code}")
+                        null
+                    } else JSONArray(if (raw.isBlank()) "[]" else raw)
+                }
+            }
+            val array = requestConnections("get_profile_connections_with_verification")
+                ?: requestConnections("get_profile_connections")
+                ?: run {
                     if (throwOnError) throw IllegalStateException("Cannot load followers right now.")
                     return@withContext emptyList()
                 }
-                val array = JSONArray(if (raw.isBlank()) "[]" else raw)
-                buildList {
-                    for (i in 0 until array.length()) {
-                        val item = array.optJSONObject(i) ?: continue
-                        parseUserProfile(item).takeIf { it.id.isNotBlank() }?.let(::add)
-                    }
+            buildList {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    parseUserProfile(item).takeIf { it.id.isNotBlank() }?.let(::add)
                 }
             }
         } catch (e: Exception) {
