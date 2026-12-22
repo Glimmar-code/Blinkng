@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.example.performance.rememberBlinkReduceMotion
 import com.blinkng.shared.BlinkDesignTokens
 import com.blinkng.shared.BlinkPostFormat
@@ -90,6 +95,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -1247,6 +1253,46 @@ private fun NaturalAspectPostImage(
     var isLoading by remember(imageUrl) { mutableStateOf(true) }
     var loadFailed by remember(imageUrl) { mutableStateOf(false) }
     var retryNonce by remember(imageUrl) { mutableIntStateOf(0) }
+
+    // Keep one observer while an image is failed. An already-connected network
+    // does not trigger a retry loop; only an offline -> online transition does.
+    DisposableEffect(imageUrl, loadFailed, context) {
+        if (!loadFailed || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            onDispose { }
+        } else {
+            val connectivity = context.getSystemService(ConnectivityManager::class.java)
+            if (connectivity == null) {
+                onDispose { }
+            } else {
+                var waitingForConnection = connectivity.activeNetwork == null
+                val mainHandler = Handler(Looper.getMainLooper())
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    override fun onLost(network: Network) {
+                        waitingForConnection = true
+                    }
+
+                    override fun onAvailable(network: Network) {
+                        if (!waitingForConnection) return
+                        waitingForConnection = false
+                        mainHandler.post {
+                            isLoading = true
+                            loadFailed = false
+                            retryNonce += 1
+                        }
+                    }
+                }
+                val registered = runCatching {
+                    connectivity.registerDefaultNetworkCallback(callback)
+                }.isSuccess
+                onDispose {
+                    if (registered) {
+                        runCatching { connectivity.unregisterNetworkCallback(callback) }
+                    }
+                }
+            }
+        }
+    }
+
     val request = remember(imageUrl, retryNonce, context) {
         ImageRequest.Builder(context)
             .data(imageUrl)
