@@ -4414,6 +4414,7 @@ suspend fun uploadPostMedia(
         }
         return LeaderboardUser(
             rank = obj.optInt("world_rank", rank).takeIf { it > 0 } ?: rank,
+            id = obj.cleanString("user_id").ifBlank { obj.cleanString("id") },
             username = obj.cleanString("username"),
             fullName = obj.cleanString("name").ifBlank { obj.cleanString("full_name") },
             avatar = obj.cleanString("avatar_url"),

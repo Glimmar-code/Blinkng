@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
@@ -67,6 +68,7 @@ internal fun BlinkReferenceLeaderboard(
     onResetFilters: () -> Unit,
     onProfileClick: (String) -> Unit,
     onShare: (LeaderboardUser) -> Unit,
+    onGift: (LeaderboardUser) -> Unit,
     onInfo: () -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -344,7 +346,9 @@ internal fun BlinkReferenceLeaderboard(
                                             user = user,
                                             position = position,
                                             purple = purple,
-                                            onProfileClick = onProfileClick
+                                            canGift = canSendLeaderboardGift(userProfile.id, user.id, 20),
+                                            onProfileClick = onProfileClick,
+                                            onGift = onGift
                                         )
                                     }
                                 }
@@ -391,7 +395,9 @@ internal fun BlinkReferenceLeaderboard(
                 isCurrent = user.username.equals(userProfile.username, ignoreCase = true),
                 movement = if (scope == "World") worldRankMovement[user.username.lowercase()] ?: 0 else 0,
                 onProfileClick = onProfileClick,
-                onShare = onShare
+                onShare = onShare,
+                canGift = canSendLeaderboardGift(userProfile.id, user.id, 20),
+                onGift = onGift
             )
         }
         if (showRankPulse) {
@@ -444,7 +450,9 @@ private fun ReferencePodiumStudent(
     user: LeaderboardUser,
     position: Int,
     purple: Color,
-    onProfileClick: (String) -> Unit
+    canGift: Boolean,
+    onProfileClick: (String) -> Unit,
+    onGift: (LeaderboardUser) -> Unit
 ) {
     val winner = position == 0
     val medal = when (position) { 0 -> "1"; 1 -> "2"; else -> "3" }
@@ -490,6 +498,17 @@ private fun ReferencePodiumStudent(
         if (user.verificationBadge != VerificationBadge.NONE) {
             VerifiedMark(user.verificationBadge, size = 13.dp)
         }
+        if (canGift) {
+            TextButton(
+                onClick = { onGift(user) },
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
+                modifier = Modifier.heightIn(min = 30.dp)
+            ) {
+                Icon(Icons.Default.CardGiftcard, contentDescription = null, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("Gift", fontSize = 9.sp)
+            }
+        }
     }
 }
 
@@ -500,6 +519,8 @@ private fun ReferenceRankingRow(
     movement: Int,
     onProfileClick: (String) -> Unit,
     onShare: (LeaderboardUser) -> Unit,
+    canGift: Boolean,
+    onGift: (LeaderboardUser) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Row(
@@ -553,6 +574,12 @@ private fun ReferenceRankingRow(
                 Icon(Icons.Default.MoreVert, contentDescription = "More options for " + user.username, modifier = Modifier.size(16.dp))
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                if (canGift) {
+                    DropdownMenuItem(
+                        text = { Text("Send BLINK Coins") },
+                        onClick = { expanded = false; onGift(user) }
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text("Share ranking") },
                     onClick = { expanded = false; onShare(user) }

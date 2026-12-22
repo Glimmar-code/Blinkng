@@ -3671,6 +3671,27 @@ class DesktopSupabaseClient(
         ) as JSONObject
     }
 
+    /** Retry-safe server-authoritative gift; returns the confirmed sender balance. */
+    suspend fun giftCoinsOnceWithBalance(receiverId: String, amount: Int, requestId: String): Long? =
+        withContext(Dispatchers.IO) {
+            val receiver = receiverId.trim()
+            if (receiver.isBlank() || amount !in setOf(20, 50, 100) ||
+                runCatching { UUID.fromString(requestId) }.isFailure
+            ) return@withContext null
+
+            runCatching {
+                val payload = JSONObject()
+                    .put("p_receiver_id", receiver)
+                    .put("p_amount", amount)
+                    .put("p_request_id", requestId)
+                execute(
+                    authenticatedRequest("/rest/v1/rpc/gift_blink_coins_once")
+                        .post(payload.toString().toRequestBody(jsonMedia))
+                        .build()
+                ).trim().trim('"').toLongOrNull()
+            }.getOrNull()
+        }
+
     suspend fun fetchLeaderboard(): List<DesktopLeaderboardEntry> = withContext(Dispatchers.IO) {
         val rows = getArray(
             "/rest/v1/game_leaderboard?select=user_id,name,username,university,verification_badge,score,world_rank,campus_rank&order=world_rank.asc&limit=200",
