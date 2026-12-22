@@ -1995,8 +1995,12 @@ fun getCurrentUserId(): String? {
                         put("author_avatar", profile.avatarUrl)
                         put("username", profile.username)
                         put("author_username", profile.username)
-                        put("is_verified", profile.verificationBadge != VerificationBadge.NONE)
-                        put("verification_badge", profile.verificationBadge.name)
+                        put("is_verified", profile.hasActiveMarketVerification())
+                        put("verification_badge", profile.effectiveVerificationBadge().name)
+                        put("author_verification_expires_at",
+                            if (profile.verificationExpiresAtMillis > 0L)
+                                java.time.Instant.ofEpochMilli(profile.verificationExpiresAtMillis).toString()
+                            else JSONObject.NULL)
                     }
                     val id = row.cleanString("id")
                     output += parseFeedPost(mapped).copy(isLiked = id in likedSet, isBookmarked = id in savedSet)
@@ -2054,8 +2058,12 @@ fun getCurrentUserId(): String? {
             put("author_avatar", profile.avatarUrl)
             put("username", profile.username)
             put("author_username", profile.username)
-            put("is_verified", profile.verificationBadge != VerificationBadge.NONE)
-            put("verification_badge", profile.verificationBadge.name)
+            put("is_verified", profile.hasActiveMarketVerification())
+            put("verification_badge", profile.effectiveVerificationBadge().name)
+            put("author_verification_expires_at",
+                if (profile.verificationExpiresAtMillis > 0L)
+                    java.time.Instant.ofEpochMilli(profile.verificationExpiresAtMillis).toString()
+                else JSONObject.NULL)
         }
 
         val liked = executeRequest(
@@ -2474,6 +2482,7 @@ fun getCurrentUserId(): String? {
                     put("saves_count", saveCounts?.get(source.cleanString("id")) ?: if (saveCounts != null) 0 else JSONObject.NULL)
                     put("is_verified", profile.optBoolean("is_verified"))
                     put("verification_badge", profile.cleanString("verification_badge"))
+                    put("author_verification_expires_at", profile.opt("verification_expires_at") ?: JSONObject.NULL)
                     source.cleanString("poll_id")
                         .takeIf { it.isNotBlank() }
                         ?.let { pollId ->
@@ -4401,7 +4410,11 @@ suspend fun uploadPostMedia(
                 ?.cleanString("key")
                 ?.takeIf { it.isNotBlank() },
             hasMore = if (obj.has("has_more") && !obj.isNull("has_more"))
-                obj.optBoolean("has_more") else null
+                obj.optBoolean("has_more") else null,
+            authorVerificationExpiresAtMillis = parseTimestampMillis(
+                obj.cleanString("author_verification_expires_at")
+                    .ifBlank { obj.cleanString("verification_expires_at") }
+            )
         )
     }
 

@@ -95,8 +95,15 @@ data class FeedPost(
     val authorProfileId: String = "",
     val textStyle: String? = null,
     /** Cursor RPC flag; null for legacy endpoints without explicit pagination metadata. */
-    val hasMore: Boolean? = null
-)
+    val hasMore: Boolean? = null,
+    /** Author verification expiry supplied by the public profile projection. */
+    val authorVerificationExpiresAtMillis: Long = 0L
+) {
+    fun hasActiveVerification(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        verificationBadge != VerificationBadge.NONE &&
+            (authorVerificationExpiresAtMillis > nowMillis ||
+                (verificationBadge == VerificationBadge.GOLD && authorVerificationExpiresAtMillis == 0L))
+}
 
 data class PostDraft(
     val id: String = "draft_${System.currentTimeMillis()}",
