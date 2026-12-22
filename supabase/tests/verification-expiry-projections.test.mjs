@@ -50,3 +50,13 @@ test("new projections revoke default access and grant only authenticated executi
     ));
   }
 });
+
+test("Phase 3 discovery wrapper enriches existing ranked results from redacted profiles", () => {
+  assert.match(migration, /search_discovery_with_verification/);
+  assert.match(migration, /security invoker/);
+  assert.match(migration, /public\.search_discovery\(/);
+  assert.match(migration, /public\.get_public_profiles_with_verification_by_ids/);
+  assert.match(migration, /author_profile/);
+  assert.match(migration, /verification_expires_at/);
+  assert.match(migration, /grant execute on function public\.search_discovery_with_verification/);
+});
