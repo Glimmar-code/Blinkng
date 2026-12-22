@@ -1,9 +1,10 @@
-## 2026-12-22 — Android phone step tracking and local history (Issue 3)
+## 2026-12-22 — Leaderboard Coin gifting on Android and Windows (Issue 2)
 
-- **PARITY-EXCEPTION: android-hardware-step-counter-local-history-20261222** — BLINK's step counter reads Android `Sensor.TYPE_STEP_COUNTER` and the user-controlled `ACTIVITY_RECOGNITION` permission. These are phone motion-sensor APIs, not a standard Windows desktop capability. Daily snapshots and the seven-day history remain in Android app-private SharedPreferences and are not uploaded or fabricated.
-- **Windows equivalent:** Windows desktop does not claim to count steps or display invented health records. The closest real capture surface is the user's Android phone, which owns the sensor, permission prompt, reboot recovery, notification and local history. No duplicate desktop-only health store is introduced.
-- **Scope:** This exception is limited to the native phone sensor, Android foreground notification, boot restoration and local step-history UI. It does not change shared account data, backend permissions or any Windows feature.
-- **Verification:** Counter-policy tests cover first sample, daily rollover, multi-day sampling gaps, reboot recovery, invalid values and history retention. Android unit/lint/build/runtime and the Windows parity gate remain required on PR #740 before merge.
+- **Shared backend contract:** Both clients use the authenticated `gift_blink_coins_once` RPC and the same 20 / 50 / 100 Coin denominations. The server validates account identity, self-transfer, balance and idempotency; each UI preserves the request UUID after an uncertain response so a retry cannot double-charge.
+- **Android:** Retains the profile UUID in leaderboard rows, exposes a Gift action on the podium and ranked-list rows, and updates the shared wallet cache only after the RPC returns a confirmed balance.
+- **Windows:** Uses the existing `DesktopLeaderboardEntry.userId`, exposes corresponding Gift actions on the desktop podium and ranked rows, and refreshes the signed-in profile balance only after a confirmed server response.
+- **Privacy and safety:** No private wallet fields are added to public leaderboard projections. The UI blocks blank/self recipient IDs; the authenticated RPC remains the authority for every transfer. No new production migration or service-role client behavior is introduced.
+- **Verification:** Android and Windows policy tests cover rejected identity/amount combinations. Android unit/lint/APK/runtime and Windows desktop/parity gates remain attached to PR #739; do not mark release-ready until the relevant checks pass on the same head SHA.
 
 ## 2026-12-16 — Android chat delivery and recovery reliability (PR #730)
 
@@ -2083,3 +2084,10 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 - Hid group audio/video call controls until real group-call signalling is implemented; these controls previously displayed an unavailable message instead of starting a call.
 - No Supabase schema, RPC, payment, or security-policy changes are included.
 - Validation: Android unit tests, debug APK build, Android instrumentation smoke, and Windows desktop quality checks passed on the original PR head; rerun on this synchronized commit before merge.
+
+## 2026-12-22 — Android phone step tracking and local history (Issue 3)
+
+- **PARITY-EXCEPTION: android-hardware-step-counter-local-history-20261222** — BLINK's step counter reads Android `Sensor.TYPE_STEP_COUNTER` and the user-controlled `ACTIVITY_RECOGNITION` permission. These are phone motion-sensor APIs, not a standard Windows desktop capability. Daily snapshots and the seven-day history remain in Android app-private SharedPreferences and are not uploaded or fabricated.
+- **Windows equivalent:** Windows desktop does not claim to count steps or display invented health records. The closest real capture surface is the user's Android phone, which owns the sensor, permission prompt, reboot recovery, notification and local history. No duplicate desktop-only health store is introduced.
+- **Scope:** This exception is limited to the native phone sensor, Android foreground notification, boot restoration and local step-history UI. It does not change shared account data, backend permissions or any Windows feature.
+- **Verification:** Counter-policy tests cover first sample, daily rollover, multi-day sampling gaps, reboot recovery, invalid values and history retention. Android unit/lint/build/runtime and the Windows parity gate remain required on PR #740 before merge.
