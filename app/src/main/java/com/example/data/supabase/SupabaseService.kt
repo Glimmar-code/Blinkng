@@ -1944,7 +1944,7 @@ fun getCurrentUserId(): String? {
                     put("verification_badge", profile.verificationBadge.name)
                     put("verification_tier", profile.verificationTier)
                     put("verification_expires_at", profile.verificationExpiresAtMillis
-                        .takeIf { it > 0L }?.let { Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
+                        .takeIf { it > 0L }?.let { java.time.Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
                 }
                 posts += parseFeedPost(mapped)
             }
@@ -2006,7 +2006,7 @@ fun getCurrentUserId(): String? {
                         put("verification_badge", profile.verificationBadge.name)
                         put("verification_tier", profile.verificationTier)
                         put("verification_expires_at", profile.verificationExpiresAtMillis
-                            .takeIf { it > 0L }?.let { Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
+                            .takeIf { it > 0L }?.let { java.time.Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
                     }
                     val id = row.cleanString("id")
                     output += parseFeedPost(mapped).copy(isLiked = id in likedSet, isBookmarked = id in savedSet)
@@ -2068,7 +2068,7 @@ fun getCurrentUserId(): String? {
             put("verification_badge", profile.verificationBadge.name)
             put("verification_tier", profile.verificationTier)
             put("verification_expires_at", profile.verificationExpiresAtMillis
-                .takeIf { it > 0L }?.let { Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
+                .takeIf { it > 0L }?.let { java.time.Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
         }
 
         val liked = executeRequest(
@@ -2689,7 +2689,7 @@ fun getCurrentUserId(): String? {
                             put("allows_multiple", false)
                             poll.expiresAtMillis?.let { expiry ->
                                 require(expiry > System.currentTimeMillis()) { "Poll must expire in the future." }
-                                put("expires_at", java.time.Instant.ofEpochMilli(expiry).toString())
+                                put("expires_at", java.time.java.time.Instant.ofEpochMilli(expiry).toString())
                             }
                         }
                         executeRequest(
