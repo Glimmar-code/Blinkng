@@ -473,13 +473,10 @@ private fun ConnectReferencePostCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(post.author, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
-                        if (post.verificationBadge != VerificationBadge.NONE) {
+                        if (post.hasActiveVerification()) {
                             Spacer(Modifier.width(3.dp))
                             VerifiedMark(post.verificationBadge, size = 12.dp)
-                        } else if (post.isVerified) {
-                            Spacer(Modifier.width(3.dp))
-                            Icon(Icons.Default.Verified, contentDescription = "Verified",
-                                modifier = Modifier.size(13.dp), tint = Color(0xFF248AF2))
+                        }
                         }
                     }
                     Text(listOfNotNull(post.location?.takeIf { it.isNotBlank() },

@@ -316,7 +316,7 @@ internal fun ProfessionalSearchScreen(
             .filter { post ->
                 val authorKey = post.authorUsername.ifBlank { post.author }.lowercase()
                 val authorProfile = profilesByUsername[authorKey]
-                val verifiedPass = !verifiedOnly || post.verificationBadge != VerificationBadge.NONE || post.isVerified
+                val verifiedPass = !verifiedOnly || authorProfile?.hasActiveMarketVerification() == true || post.hasActiveVerification()
                 val universityPass = selectedUniversity.isBlank() || authorProfile?.university.equals(selectedUniversity, true)
                 val facultyPass = selectedFaculty.isBlank() ||
                     post.facultyTag.equals(selectedFaculty, true) ||
