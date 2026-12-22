@@ -49,6 +49,7 @@ internal fun BlinkContestPrizeClaimDialog(
     var bankMenuOpen by remember { mutableStateOf(false) }
     var accountNumber by remember { mutableStateOf("") }
     var resolvedAccountName by remember { mutableStateOf("") }
+    var confirmedAccountName by remember { mutableStateOf("") }
     var resolvedMaskedAccount by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -119,6 +120,7 @@ internal fun BlinkContestPrizeClaimDialog(
                     onValueChange = {
                         accountNumber = it.filter(Char::isDigit).take(10)
                         resolvedAccountName = ""
+                        confirmedAccountName = ""
                         resolvedMaskedAccount = ""
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -130,7 +132,15 @@ internal fun BlinkContestPrizeClaimDialog(
                     Text("Paystack verified account name", fontWeight = FontWeight.SemiBold)
                     Text(resolvedAccountName)
                     Text("Receiving account: $resolvedMaskedAccount · $selectedBankName")
-                    Text("Confirm this exact beneficiary name before submitting.")
+                    OutlinedTextField(
+                        value = confirmedAccountName,
+                        onValueChange = { confirmedAccountName = it.take(120) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Type the account name to confirm") },
+                        singleLine = true,
+                        enabled = !busy
+                    )
+                    Text("BLINK compares this confirmation with the name returned by Paystack before saving the claim.")
                 }
                 error?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
                 Text(
@@ -145,14 +155,15 @@ internal fun BlinkContestPrizeClaimDialog(
                 TextButton(onClick = onDismiss) { Text("Done") }
             } else if (resolvedAccountName.isNotBlank()) {
                 Button(
-                    enabled = !busy && selectedBankCode.isNotBlank() && accountNumber.length == 10,
+                    enabled = !busy && selectedBankCode.isNotBlank() && accountNumber.length == 10 &&
+                        confirmedAccountName.isNotBlank(),
                     onClick = {
                         busy = true
                         error = null
                         scope.launch {
                             api.submitPrizeClaim(
                                 prizeId, selectedBankCode, selectedBankName,
-                                accountNumber, resolvedAccountName
+                                accountNumber, confirmedAccountName
                             ).onSuccess {
                                 complete = true
                                 onSubmitted()
@@ -178,6 +189,7 @@ internal fun BlinkContestPrizeClaimDialog(
                                 prizeId, selectedBankCode, selectedBankName, accountNumber
                             ).onSuccess {
                                 resolvedAccountName = it.optString("account_name")
+                                confirmedAccountName = ""
                                 resolvedMaskedAccount = it.optString("masked_account")
                             }.onFailure {
                                 error = it.message ?: "Paystack could not verify this bank account."
