@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.call.CallHistoryActivity
 import com.example.util.startActivitySafely
+import com.blinkng.shared.BlinkLazyItemKeyPolicy
 import com.example.data.models.ChatConversation
 import com.example.data.models.ChatMessage
 import com.example.ui.theme.MessagePalette
@@ -207,6 +209,9 @@ internal fun ForwardMessageSheet(
 ) {
     val selected = remember { mutableStateListOf<String>() }
     val candidates = conversations.filterNot { it.partnerUsername.equals(sourcePartner, true) }
+    val candidateKeys = remember(candidates) {
+        BlinkLazyItemKeyPolicy.uniqueKeys("forward-conversation", candidates.map { it.id })
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = palette.glass,
@@ -226,7 +231,7 @@ internal fun ForwardMessageSheet(
             ) { Text("Send", color = palette.accent, fontWeight = FontWeight.Bold) }
         }
         LazyColumn(modifier = Modifier.fillMaxWidth()) {
-            items(candidates, key = { it.id }) { conversation ->
+            itemsIndexed(candidates, key = { index, _ -> candidateKeys[index] }) { _, conversation ->
                 val checked = conversation.id in selected
                 Row(
                     modifier = Modifier

@@ -5234,6 +5234,63 @@ private suspend fun restoreSupabaseSession() {
             }
         }
     }
+    /** Refreshes the authenticated inbox and opens a newly created group only after the
+     * server confirms that the current account is an active group participant.
+     */
+    fun openGroupConversation(conversationId: String) {
+        val groupRoute = runCatching { com.blinkng.shared.BlinkGroupRoute.key(conversationId) }
+            .getOrElse {
+                showToast("The new group could not be opened. Refresh Messages and try again.")
+                return
+            }
+        val accountId = _uiState.value.myProfile.id
+        if (!_uiState.value.isOnline) {
+            showToast("Connect to the internet to open this group.")
+            return
+        }
+        viewModelScope.launch {
+            val fresh = try {
+                chatRepository.fetchConversations()
+            } catch (cause: Exception) {
+                Log.w(TAG, "New group refresh failed", cause)
+                showToast("The group was created, but Messages could not refresh. Pull to refresh.")
+                return@launch
+            }
+            if (_uiState.value.myProfile.id != accountId) return@launch
+            val current = _uiState.value
+            val merged = mergeConversationSummaries(fresh, current.conversations)
+            val group = merged.firstOrNull { it.id == conversationId && it.isGroup }
+            if (group == null || !group.partnerUsername.equals(groupRoute, true)) {
+                _uiState.value = current.copy(
+                    conversations = merged,
+                    isConversationsLoading = false
+                )
+                persistConversations()
+                showToast("Group created. It will appear after membership sync completes.")
+                return@launch
+            }
+            val destination = navigationEntry(current).copy(
+                selectedTab = MainTab.MESSAGES,
+                viewingProfile = null,
+                viewingProduct = null,
+                activeConversationPartner = group.partnerUsername,
+                isConversationFullScreen = false
+            )
+            _uiState.value = current.copy(
+                navigationHistory = pushRoute(current, destination),
+                selectedTab = MainTab.MESSAGES,
+                viewingProfile = null,
+                viewingProduct = null,
+                conversations = merged,
+                activeConversationPartner = group.partnerUsername,
+                isConversationFullScreen = false
+            )
+            persistUiPreferences()
+            persistConversations()
+            loadConversationHistory(group.id, group.partnerUsername, older = false)
+        }
+    }
+
     fun loadOlderMessages(partnerUsername: String) {
         val conversation = _uiState.value.conversations.firstOrNull {
             it.partnerUsername.equals(partnerUsername, true)
@@ -5796,6 +5853,35 @@ private suspend fun restoreSupabaseSession() {
         }
     }
 
+    /** Restore durable non-image attachment metadata so cancel/retry still works after restart. */
+    private fun restoreDurableAttachmentDrafts() {
+        val currentUserId = supabaseService.getCurrentUserId().orEmpty()
+        if (currentUserId.isBlank()) return
+        val directory = java.io.File(appContext.filesDir, "blink-chat-attachment-outbox")
+        directory.listFiles()?.filter { it.name.endsWith(".pending") }?.forEach { marker ->
+            runCatching {
+                val obj = JSONObject(marker.readText())
+                val owner = obj.optString("ownerId")
+                if (owner != currentUserId) return@runCatching
+                val id = UUID.fromString(obj.getString("messageId")).toString()
+                val file = java.io.File(directory, obj.getString("filename"))
+                if (file.canonicalFile.parentFile != directory.canonicalFile ||
+                    !file.isFile || !file.name.startsWith("$id.")) return@runCatching
+                val kind = BlinkChatAttachmentKind.valueOf(obj.getString("kind"))
+                if (kind == BlinkChatAttachmentKind.IMAGE) return@runCatching
+                val album = runCatching {
+                    val albumId = obj.optString("albumId")
+                    if (albumId.isBlank()) BlinkChatPhotoAlbum.single()
+                    else BlinkChatPhotoAlbum.of(albumId, obj.optInt("albumPosition"), obj.optInt("albumSize"))
+                }.getOrDefault(BlinkChatPhotoAlbum.single())
+                pendingAttachments["temp_attachment_$id"] = PendingAttachment(
+                    Uri.fromFile(file), kind, obj.optLong("durationMs"), owner,
+                    obj.optString("caption").take(1024), BlinkChatImageQuality.STANDARD, album
+                )
+            }.onFailure { Log.w(TAG, "Skipped invalid local attachment draft", it) }
+        }
+    }
+
     /**
      * Images are staged in app-private durable storage, then delivered through
      * WorkManager only when the device has internet. Unique names plus the
@@ -5918,6 +6004,134 @@ private suspend fun restoreSupabaseSession() {
                 withContext(Dispatchers.Main) {
                     updateMessageStatusInState(partner, tempId, MessageStatus.FAILED)
                     showToast(e.message ?: "Could not queue picture. Tap to retry.")
+                }
+            }
+        }
+    }
+
+    private fun enqueueDurableNonImageAttachment(
+        partner: String, tempId: String, pending: PendingAttachment
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val messageId = tempId.removePrefix("temp_attachment_")
+            try {
+                val outbox = java.io.File(appContext.filesDir, "blink-chat-attachment-outbox")
+                    .apply { mkdirs() }
+                val durableFile = BoundedMessageAttachment.open(
+                    appContext, pending.uri, pending.kind
+                ).use { staged ->
+                    java.io.File(outbox, "$messageId.${staged.extension}").also { file ->
+                        staged.file.copyTo(file, overwrite = true)
+                    }
+                }
+                if (cancelledImageUploads.contains(tempId)) {
+                    durableFile.delete()
+                    return@launch
+                }
+                withContext(Dispatchers.Main) {
+                    val current = _uiState.value
+                    _uiState.value = current.copy(conversations = current.conversations.map { conversation ->
+                        if (!conversation.partnerUsername.equals(partner, true)) conversation
+                        else conversation.copy(messages = conversation.messages.map { message ->
+                            if (message.id == tempId && message.status == MessageStatus.SENDING) {
+                                message.copy(
+                                    localAttachmentUri = Uri.fromFile(durableFile).toString(),
+                                    attachedVideoUrl = Uri.fromFile(durableFile).toString()
+                                        .takeIf { pending.kind == BlinkChatAttachmentKind.VIDEO },
+                                    attachedAudioUrl = Uri.fromFile(durableFile).toString()
+                                        .takeIf { pending.kind == BlinkChatAttachmentKind.VOICE },
+                                    voiceAudioUrl = Uri.fromFile(durableFile).toString()
+                                        .takeIf { pending.kind == BlinkChatAttachmentKind.VOICE },
+                                    attachedDocumentUrl = Uri.fromFile(durableFile).toString()
+                                        .takeIf { pending.kind == BlinkChatAttachmentKind.DOCUMENT }
+                                )
+                            } else message
+                        }.toMutableList())
+                    })
+                    persistConversations()
+                }
+                val record = java.io.File(outbox, "$messageId.pending")
+                val json = JSONObject()
+                    .put("messageId", messageId)
+                    .put("ownerId", pending.ownerId)
+                    .put("partner", partner)
+                    .put("filename", durableFile.name)
+                    .put("kind", pending.kind.name)
+                    .put("durationMs", pending.durationMs)
+                    .put("caption", pending.caption)
+                    .put("albumId", pending.album.id ?: "")
+                    .put("albumPosition", pending.album.position)
+                    .put("albumSize", pending.album.size)
+                val writing = java.io.File(outbox, "$messageId.pending.tmp")
+                writing.writeText(json.toString())
+                check(writing.renameTo(record)) { "Could not persist attachment upload." }
+                val request = OneTimeWorkRequestBuilder<BlinkChatAttachmentUploadWorker>()
+                    .setConstraints(Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30L, TimeUnit.SECONDS)
+                    .setInputData(workDataOf(
+                        "ownerId" to pending.ownerId,
+                        "partner" to partner,
+                        "messageId" to messageId,
+                        "filename" to durableFile.name,
+                        "kind" to pending.kind.name,
+                        "durationMs" to pending.durationMs,
+                        "caption" to pending.caption,
+                        "albumId" to (pending.album.id ?: ""),
+                        "albumPosition" to pending.album.position,
+                        "albumSize" to pending.album.size
+                    ))
+                    .addTag("blink_chat_attachment").build()
+                WorkManager.getInstance(appContext).enqueueUniqueWork(
+                    "blink_chat_attachment_$messageId", ExistingWorkPolicy.KEEP, request
+                )
+                withContext(Dispatchers.Main) {
+                    val workManager = WorkManager.getInstance(appContext)
+                    val source = workManager.getWorkInfoByIdLiveData(request.id)
+                    val observer = object : Observer<WorkInfo?> {
+                        override fun onChanged(info: WorkInfo?) {
+                            if (info == null) return
+                            if (supabaseService.getCurrentUserId() != pending.ownerId) {
+                                source.removeObserver(this)
+                                chatImageObservers.removeAll { it.first === source && it.second === this }
+                                return
+                            }
+                            if (info.progress.getInt("progress", 0) > 0) {
+                                updateAttachmentProgressInState(
+                                    partner, tempId, info.progress.getInt("progress", 0)
+                                )
+                            }
+                            if (!info.state.isFinished) return
+                            source.removeObserver(this)
+                            chatImageObservers.removeAll { it.first === source && it.second === this }
+                            pendingAttachments.remove(tempId)
+                            if (info.state == WorkInfo.State.SUCCEEDED) {
+                                cleanupPrivatePictureSource(pending.uri)
+                                if (pending.kind == BlinkChatAttachmentKind.VOICE && pending.uri.scheme == "file") {
+                                    runCatching {
+                                        java.io.File(pending.uri.path.orEmpty()).takeIf {
+                                            it.parentFile == appContext.cacheDir && it.name.startsWith("blink-voice-")
+                                        }?.delete()
+                                    }
+                                }
+                                updateMessageStatusInState(partner, tempId, MessageStatus.SENT)
+                                viewModelScope.launch(Dispatchers.IO) {
+                                    runCatching { fetchSupabaseData() }
+                                }
+                            } else {
+                                updateMessageStatusInState(partner, tempId, MessageStatus.FAILED)
+                                showToast(info.outputData.getString("error")
+                                    ?: "Attachment wasn't sent. Tap to retry.")
+                            }
+                        }
+                    }
+                    chatImageObservers.add(source to observer)
+                    source.observeForever(observer)
+                }
+            } catch (failure: Exception) {
+                withContext(Dispatchers.Main) {
+                    updateMessageStatusInState(partner, tempId, MessageStatus.FAILED)
+                    showToast(failure.message ?: "Could not queue attachment. Tap to retry.")
                 }
             }
         }
@@ -7210,73 +7424,14 @@ private suspend fun restoreSupabaseSession() {
                     activeConversation.id,
                     activeConversation.partnerUsername,
                     older = false
+                )
+            }
+        }
     }
-    private val presenceExpiryJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
-    /** A "Typing…" style label clears itself after 12s if no fresh presence event arrives. */
-    private fun schedulePresenceExpiry(conversationId: String, label: String) {
-        presenceExpiryJobs.remove(conversationId)?.cancel()
-        if (label.isBlank()) return
-        presenceExpiryJobs[conversationId] = viewModelScope.launch {
-            delay(12_000L)
-            _uiState.update { state ->
-                state.copy(conversations = state.conversations.map {
-                    if (it.id == conversationId && it.presenceLabel == label) it.copy(presenceLabel = "")
-                    else it
-                })
-    private var conversationRefreshJob: Job? = null
-    private var conversationRefreshQueued = false
-     * Coalesces bursts of conversation realtime events into at most one inbox fetch
-     * every 1.5s. Every event used to trigger a full conversations request.
-    private fun scheduleConversationSummaryRefresh() {
-        if (conversationRefreshJob?.isActive == true) {
-            conversationRefreshQueued = true
-            return
-        conversationRefreshJob = viewModelScope.launch {
-            do {
-                conversationRefreshQueued = false
-                runCatching { chatRepository.fetchConversations() }
-                    .onSuccess { summaries ->
-                        // Read state after the network call completes. A message may have been
-                        // sent/received while this request was in flight, so a pre-request
-                        // snapshot must never be written back over newer chat state.
-                        val latest = _uiState.value
-                        _uiState.value = latest.copy(
-                            conversations = mergeConversationSummaries(
-                                summaries = summaries,
-                                local = latest.conversations
-                            )
-                        )
-                        persistConversations()
-                    }
-                    .onFailure { Log.w(TAG, "Conversation summary refresh failed", it) }
-                if (conversationRefreshQueued) delay(1_500L)
-            } while (conversationRefreshQueued)
-    /** Applies edits and delete-for-everyone from realtime UPDATE events (other user or another device). */
-    private fun applyRemoteMessageUpdate(msg: ChatMessage) {
-        if (msg.id.isBlank()) return
-        _uiState.update { state ->
-            var changed = false
-            val updated = state.conversations.map { conversation ->
-                if (conversation.messages.none { it.id == msg.id }) conversation
-                else conversation.copy(messages = conversation.messages.map { existing ->
-                    if (existing.id != msg.id) existing
-                    else {
-                        val deleted = existing.deletedForEveryone || msg.deletedForEveryone
-                        val newText = if (!deleted && msg.text.isNotBlank()) msg.text else existing.text
-                        if (deleted == existing.deletedForEveryone && newText == existing.text) existing
-                        else {
-                            changed = true
-                            existing.copy(
-                                text = newText,
-                                deletedForEveryone = deleted,
-                                editedAt = if (msg.editedAt.isNullOrBlank()) existing.editedAt else msg.editedAt
-                        }
-                }.toMutableList())
-            if (changed) state.copy(conversations = updated) else state
+
     private fun handleIncomingRealtimeMessage(msg: ChatMessage, eventType: String) {
         val myId = supabaseService.getCurrentUserId().orEmpty()
         val isMine = msg.isFromMe || (myId.isNotBlank() && msg.senderId == myId)
-        if (!eventType.equals("INSERT", ignoreCase = true)) applyRemoteMessageUpdate(msg)
         if (isMine) {
             val state = _uiState.value
             var changed = false

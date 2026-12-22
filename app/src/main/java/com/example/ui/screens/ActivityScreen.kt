@@ -150,8 +150,6 @@ fun ActivityScreen(
     var selectedAdminMessage by remember(accountId) { mutableStateOf<AdminAnnouncementDetail?>(null) }
     var adminMessageLoading by remember { mutableStateOf(false) }
     var adminMessageError by remember { mutableStateOf<String?>(null) }
-    var locallyArchivedIds by remember(accountId) { mutableStateOf<Set<String>>(emptySet()) }
-    val notificationSnackbar = remember { SnackbarHostState() }
 
     selectedAdminMessage?.let { detail ->
         AdminMessageDetailScreen(
@@ -189,11 +187,14 @@ fun ActivityScreen(
             }
     }
 
+    var locallyArchivedIds by remember(accountId) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    val snackbarHostState = remember(accountId) { SnackbarHostState() }
     val timelineActivities = remember(activities, locallyArchivedIds) {
         activities.filter {
-            com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.belongsInActivityTimeline(it.targetType) &&
-                it.id !in locallyArchivedIds
-        }
+            com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.belongsInActivityTimeline(it.targetType)
+        }.filterNot { it.id in locallyArchivedIds }
     }
     val unread = timelineActivities.count { it.isUnread }
     val compactToolbar = BlinkAdaptiveLayoutPolicy.compactToolbar(
@@ -243,7 +244,7 @@ fun ActivityScreen(
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(notificationSnackbar) },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column {
                 TopAppBar(
@@ -487,30 +488,38 @@ fun ActivityScreen(
                                     item = item,
                                     profile = actorProfiles[item.user],
                                     onProfileClick = onProfileClick,
-                                    // Legacy activity rows have no canonical notification row to archive.
-                                    onArchive = {
-                                        if (item.id.startsWith("notification:")) {
+                                    onArchive = if (item.id.startsWith("notification:")) {
+                                        {
                                             scope.launch {
-                                                if (profileService.archiveNotification(item.id)) {
+                                                val archived = profileService.archiveNotification(item.id)
+                                                if (archived) {
                                                     locallyArchivedIds = locallyArchivedIds + item.id
-                                                    val result = notificationSnackbar.showSnackbar(
+                                                    val result = snackbarHostState.showSnackbar(
                                                         message = "Notification archived",
                                                         actionLabel = "Undo",
-                                                        withDismissAction = true
+                                                        withDismissAction = true,
+                                                        duration = SnackbarDuration.Short
                                                     )
                                                     if (result == SnackbarResult.ActionPerformed) {
                                                         if (profileService.restoreNotification(item.id)) {
                                                             locallyArchivedIds = locallyArchivedIds - item.id
+                                                            onRefresh()
                                                         } else {
-                                                            notificationSnackbar.showSnackbar("Could not restore notification")
+                                                            snackbarHostState.showSnackbar(
+                                                                message = "Could not restore notification."
+                                                            )
                                                         }
+                                                    } else {
+                                                        onRefresh()
                                                     }
                                                 } else {
-                                                    notificationSnackbar.showSnackbar("Could not archive notification")
+                                                    snackbarHostState.showSnackbar(
+                                                        message = "Could not archive notification."
+                                                    )
                                                 }
                                             }
                                         }
-                                    },
+                                    } else null,
                                     onNotificationClick = { tapped ->
                                         if (!com.blinkng.shared.notification.BlinkNotificationPresentation.isOfficial(
                                                 tapped.targetType, tapped.eventType, tapped.action
@@ -919,8 +928,8 @@ private fun NotificationCard(
     item: ActivityItem,
     profile: UserProfile?,
     onProfileClick: (String) -> Unit,
-    onArchive: () -> Unit,
-    onNotificationClick: (ActivityItem) -> Unit
+    onNotificationClick: (ActivityItem) -> Unit,
+    onArchive: (() -> Unit)? = null
 ) {
     val isContactMatch = item.action.contains("possible contact", ignoreCase = true)
     val isOfficial = com.blinkng.shared.notification.BlinkNotificationPresentation.isOfficial(
@@ -1108,14 +1117,10 @@ private fun NotificationCard(
                         color = if (item.isUnread) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (item.isUnread) FontWeight.SemiBold else FontWeight.Normal
                     )
-                    if (item.id.startsWith("notification:")) {
-                        Spacer(Modifier.width(10.dp))
-                        TextButton(
-                            onClick = onArchive,
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                        ) {
-                            Text("Archive", fontSize = 11.sp)
-                        }
+                }
+                onArchive?.let { archive ->
+                    TextButton(onClick = archive, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                        Text("Archive")
                     }
                 }
             }
