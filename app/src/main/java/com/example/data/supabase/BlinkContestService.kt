@@ -178,6 +178,18 @@ class BlinkContestService {
     suspend fun adminFinalize(contestId: String): Result<JSONObject> = contestResult {
         JSONObject(call("admin_finalize_blink_contest", JSONObject().put("p_contest_id", contestId)))
     }
+    /** Audited winner correction; the server rejects paid prizes and validates every entry. */
+    suspend fun adminOverrideWinners(
+        contestId: String, winners: JSONArray, reason: String
+    ): Result<JSONObject> = contestResult {
+        val auditReason = reason.trim()
+        require(auditReason.length in 10..500) { "Enter an audit reason between 10 and 500 characters." }
+        require(winners.length() in 1..3) { "Select between one and three replacement winners." }
+        JSONObject(call("admin_override_blink_contest_winners", JSONObject()
+            .put("p_contest_id", contestId)
+            .put("p_winners", winners)
+            .put("p_reason", auditReason)))
+    }
     suspend fun adminPrize(id: String, status: String, receipt: String, note: String): Result<JSONObject> = contestResult {
         JSONObject(call("admin_record_blink_contest_prize", JSONObject().put("p_prize_id", id)
             .put("p_status", status)
