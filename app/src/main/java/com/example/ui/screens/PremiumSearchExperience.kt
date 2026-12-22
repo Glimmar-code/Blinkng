@@ -312,7 +312,7 @@ internal fun PremiumSearchExperience(
             .filter { person ->
                 val relevance = premiumProfileRelevance(person, cleanQuery)
                 (cleanQuery.isBlank() || relevance > 0) &&
-                    (!verifiedOnly || person.verificationBadge != VerificationBadge.NONE) &&
+                    (!verifiedOnly || person.hasActiveMarketVerification()) &&
                     (!vipOnly || person.isBlinkVip) &&
                     (selectedUniversity.isBlank() || person.university.equals(selectedUniversity, true)) &&
                     (selectedFaculty.isBlank() || person.faculty.equals(selectedFaculty, true)) &&
@@ -1037,8 +1037,8 @@ private fun PremiumSuggestionRow(
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             HighlightedText(suggestion.profile.fullName.ifBlank { suggestion.profile.username }, cleanQuery)
-                            if (suggestion.profile.verificationBadge != VerificationBadge.NONE) {
-                                Spacer(Modifier.width(3.dp)); VerifiedMark(suggestion.profile.verificationBadge, size = 14.dp)
+                            if (suggestion.profile.hasActiveMarketVerification()) {
+                                Spacer(Modifier.width(3.dp)); VerifiedMark(suggestion.profile.effectiveVerificationBadge(), size = 14.dp)
                             }
                         }
                         Text("@${suggestion.profile.username} · Person", fontSize = 10.sp, color = colors.textMuted)

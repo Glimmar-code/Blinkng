@@ -734,8 +734,8 @@ private fun MentionSuggestionRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (profile.verificationBadge != VerificationBadge.NONE) {
-                    VerifiedMark(profile.verificationBadge, size = 11.dp)
+                if (profile.hasActiveMarketVerification()) {
+                    VerifiedMark(profile.effectiveVerificationBadge(), size = 11.dp)
                 }
             }
             Text(
