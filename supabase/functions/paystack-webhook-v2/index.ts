@@ -84,19 +84,15 @@ Deno.serve(async req=>{
       // Reconcile only after Paystack's own transfer verification matches amount,
       // currency, reference and merchant mode. The callback payload alone is not proof.
       if(/^blink-contest-[0-9a-f]{32}-[1-9][0-9]*$/.test(ref)) {
-        const {data:claim,error:claimError}=await svc.from("blink_contest_prize_claims")
-          .select("prize_id,provider_transfer_reference,status")
-          .eq("provider_transfer_reference",ref).maybeSingle();
-        if(claimError || !claim) throw new Error("CONTEST_TRANSFER_LEDGER_NOT_FOUND");
-        const {data:prize,error:prizeError}=await svc.from("blink_contest_prizes")
-          .select("amount_ngn").eq("id",claim.prize_id).single();
-        if(prizeError || !prize) throw new Error("CONTEST_PRIZE_LEDGER_NOT_FOUND");
-        if(claim.status==="paid" && event.event==="transfer.success")
-          return json({received:true,status:"paid"});
+        const {data:attempt,error:attemptError}=await svc.rpc(
+          "get_blink_contest_payout_attempt",{p_reference:ref}
+        );
+        if(attemptError || !attempt?.prize_id || Number(attempt.amount_kobo)<=0)
+          throw new Error("CONTEST_TRANSFER_ATTEMPT_NOT_FOUND");
         const verified=await paystackApi(`transfer/verify/${encodeURIComponent(ref)}`);
         const expectedMode=Deno.env.get("PAYSTACK_EXPECTED_DOMAIN")||"test";
         if(!verified || verified.reference!==ref || verified.domain!==expectedMode ||
-          Number(verified.amount)!==Number(prize.amount_ngn)*100 || verified.currency!=="NGN")
+          Number(verified.amount)!==Number(attempt.amount_kobo) || verified.currency!=="NGN")
           throw new Error("CONTEST_TRANSFER_PROVIDER_MISMATCH");
         const providerStatus=String(verified.status||"").toLowerCase();
         if(!["success","failed","reversed"].includes(providerStatus))
