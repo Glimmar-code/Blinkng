@@ -48,6 +48,16 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
     var payoutMessages by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var claimPrize by remember { mutableStateOf<JSONObject?>(null) }
     var payoutInboxOpen by remember { mutableStateOf(false) }
+    var payoutBanks by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var claimBankQuery by remember { mutableStateOf("") }
+    var claimBankCode by remember { mutableStateOf("") }
+    var claimBankName by remember { mutableStateOf("") }
+    var claimAccountNumber by remember { mutableStateOf("") }
+    var claimResolvedName by remember { mutableStateOf("") }
+    var claimConfirmedName by remember { mutableStateOf("") }
+    var claimMaskedAccount by remember { mutableStateOf("") }
+    var claimBusy by remember { mutableStateOf(false) }
+    var claimError by remember { mutableStateOf("") }
     var topicFollowed by remember { mutableStateOf(false) }
     var selectedParticipant by remember { mutableStateOf<String?>(null) }
     var participantProfile by remember { mutableStateOf<JSONObject?>(null) }
@@ -126,6 +136,25 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
         runCatching { api.contestTopicDirectory() }.onSuccess { topics = it.rows() }
         runCatching { api.contestList() }.onSuccess { contests = it.rows() }
             .onFailure { message = it.message.orEmpty() }
+        runCatching { api.myContestPrizeClaims() }.onSuccess { myPrizeClaims = it.rows() }
+        runCatching { api.myContestPayoutMessages() }.onSuccess { payoutMessages = it.rows() }
+    }
+
+    LaunchedEffect(claimPrize?.optString("prize_id")) {
+        claimBankQuery = ""
+        claimBankCode = ""
+        claimBankName = ""
+        claimAccountNumber = ""
+        claimResolvedName = ""
+        claimConfirmedName = ""
+        claimMaskedAccount = ""
+        claimError = ""
+        payoutBanks = emptyList()
+        if (claimPrize != null) {
+            runCatching { api.contestPayoutBanks() }
+                .onSuccess { payoutBanks = it.rows() }
+                .onFailure { claimError = it.message ?: "Bank list is unavailable." }
+        }
     }
     LaunchedEffect(selectedParticipant) {
         participantProfile = null
