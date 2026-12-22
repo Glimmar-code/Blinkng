@@ -632,14 +632,38 @@ class DesktopSupabaseClient(
         val clean = identifier.trim().removePrefix("@")
         if (clean.isBlank()) return@withContext null
         runCatching {
-            when (val response = postObject(
+            val detailed = when (val response = postObject(
                 "/rest/v1/rpc/get_profile_detail",
                 JSONObject().put("p_identifier", clean),
             )) {
                 is JSONObject -> response.takeIf { it.length() > 0 && !it.isNull("id") }?.let(::parseProfile)
                 is JSONArray -> response.optJSONObject(0)?.let(::parseProfile)
                 else -> null
-            }
+            } ?: return@runCatching null
+
+            // Public detail RPCs are versioned independently. Hydrate only the
+            // redacted verification status projection so a shared profile never
+            // keeps displaying a badge after its stored signed duration ends.
+            val projection = runCatching {
+                postObject(
+                    "/rest/v1/rpc/get_public_profiles_with_verification_by_ids",
+                    JSONObject().put("p_ids", JSONArray().put(detailed.id)),
+                )
+            }.getOrNull()
+            val statusRow = when (projection) {
+                is JSONArray -> projection.optJSONObject(0)
+                is JSONObject -> projection
+                else -> null
+            } ?: return@runCatching detailed
+
+            detailed.copy(
+                isVerified = statusRow.optBoolean("is_verified"),
+                verificationTier = statusRow.optString("verification_badge"),
+                verificationEntitlementTier = statusRow.optString("verification_tier"),
+                verificationExpiresAtMillis = parseTimestampMillis(
+                    statusRow.optNullableString("verification_expires_at")
+                ),
+            )
         }.getOrNull()
     }
 
