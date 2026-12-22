@@ -210,6 +210,11 @@ fun PostCard(
     modifier: Modifier = Modifier,
     profileSurfaceColor: Color? = null
 ) {
+    val activeAuthorVerificationBadge = activeVerificationBadgeFor(
+        authorVerificationBadge,
+        post.authorVerificationExpiresAtMillis,
+        post.authorVerificationTier
+    )
     val resolvedAuthorName = authorName.trim().ifBlank { post.author.trim() }
     val resolvedAuthorUsername = authorUsername.trim().removePrefix("@").ifBlank {
         post.authorUsername.trim().removePrefix("@").ifBlank { post.author.trim().removePrefix("@") }
@@ -1233,11 +1238,6 @@ private fun NaturalAspectPostImage(
     onDoubleTapLike: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    val activeAuthorVerificationBadge = activeVerificationBadgeFor(
-        activeAuthorVerificationBadge,
-        post.authorVerificationExpiresAtMillis,
-        post.authorVerificationTier
-    )
     val context = LocalContext.current
     // Show the original image ratio without changing card height mid-scroll.
     // Keep a small ratio-only cache; never keep decoded bitmaps in Compose state.
