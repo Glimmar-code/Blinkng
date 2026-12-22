@@ -102,7 +102,8 @@ class BlinkStepCounterPolicyTest {
         val original = listOf(
             BlinkDailyStepSummary("2026-11-01", 800L),
             BlinkDailyStepSummary("2026-12-20", 4_200L),
-            BlinkDailyStepSummary("2026-12-21", 6_100L)
+            BlinkDailyStepSummary("2026-12-21", 6_100L),
+            BlinkDailyStepSummary("2026-12-22", 500L)
         )
 
         val updated = BlinkItemsPolicy.updateStepHistory(
