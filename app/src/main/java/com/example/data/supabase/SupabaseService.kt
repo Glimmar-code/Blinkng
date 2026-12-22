@@ -1536,7 +1536,9 @@ fun getCurrentUserId(): String? {
                     Log.e(TAG, "PROFILE_SEARCH_PAGE failed status=${response.code} body=$raw")
                     return@withContext emptyList()
                 }
-                val array = JSONArray(if (raw.isBlank()) "[]" else raw)
+                val array = attachPublicVerificationStatus(
+                    JSONArray(if (raw.isBlank()) "[]" else raw)
+                )
                 buildList {
                     for (i in 0 until array.length()) {
                         parseUserProfile(array.getJSONObject(i)).let { profile ->
@@ -2001,6 +2003,7 @@ fun getCurrentUserId(): String? {
                             if (profile.verificationExpiresAtMillis > 0L)
                                 java.time.Instant.ofEpochMilli(profile.verificationExpiresAtMillis).toString()
                             else JSONObject.NULL)
+                        put("author_verification_active", profile.hasActiveMarketVerification())
                     }
                     val id = row.cleanString("id")
                     output += parseFeedPost(mapped).copy(isLiked = id in likedSet, isBookmarked = id in savedSet)
@@ -2064,6 +2067,7 @@ fun getCurrentUserId(): String? {
                 if (profile.verificationExpiresAtMillis > 0L)
                     java.time.Instant.ofEpochMilli(profile.verificationExpiresAtMillis).toString()
                 else JSONObject.NULL)
+            put("author_verification_active", profile.hasActiveMarketVerification())
         }
 
         val liked = executeRequest(
@@ -2295,7 +2299,7 @@ fun getCurrentUserId(): String? {
                         parseSupabaseError(raw, "Could not securely load post authors.")
                     )
                 }
-                JSONArray(raw.ifBlank { "[]" })
+                attachPublicVerificationStatus(JSONArray(raw.ifBlank { "[]" }))
             }
             for (i in 0 until authorRows.length()) {
                 val author = authorRows.getJSONObject(i)
@@ -2483,6 +2487,7 @@ fun getCurrentUserId(): String? {
                     put("is_verified", profile.optBoolean("is_verified"))
                     put("verification_badge", profile.cleanString("verification_badge"))
                     put("author_verification_expires_at", profile.opt("verification_expires_at") ?: JSONObject.NULL)
+                    put("author_verification_active", profile.opt("verification_active") ?: JSONObject.NULL)
                     source.cleanString("poll_id")
                         .takeIf { it.isNotBlank() }
                         ?.let { pollId ->
@@ -3500,6 +3505,47 @@ suspend fun uploadPostMedia(
     // PROFILES LIST
     // ============================================================
 
+    /**
+     * Adds only the effective public verification state to already-redacted profile
+     * projections. This keeps the exact subscription expiry private while ensuring
+     * expired badge strings from older rows never remain visible.
+     */
+    private suspend fun attachPublicVerificationStatus(rows: JSONArray): JSONArray {
+        val ids = buildList {
+            for (i in 0 until rows.length()) {
+                val id = rows.optJSONObject(i)?.cleanString("id").orEmpty()
+                if (isValidUuid(id)) add(id)
+            }
+        }.distinct()
+        if (ids.isEmpty()) return rows
+
+        return runCatching {
+            val payload = JSONObject().put("p_ids", JSONArray(ids))
+            val request = newRequestBuilder(
+                "/rest/v1/rpc/get_public_profile_verification_statuses",
+                authenticated = true
+            ).post(payload.toString().toRequestBody(jsonMediaType)).build()
+            executeRequest(request).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) return@use rows
+                val statusRows = JSONArray(raw.ifBlank { "[]" })
+                val activeById = buildMap {
+                    for (i in 0 until statusRows.length()) {
+                        val row = statusRows.optJSONObject(i) ?: continue
+                        val id = row.cleanString("id")
+                        if (id.isNotBlank()) put(id, row.optBoolean("verification_active", false))
+                    }
+                }
+                for (i in 0 until rows.length()) {
+                    val row = rows.optJSONObject(i) ?: continue
+                    val id = row.cleanString("id")
+                    activeById[id]?.let { row.put("verification_active", it) }
+                }
+                rows
+            }
+        }.getOrDefault(rows)
+    }
+
     suspend fun fetchProfiles(): List<UserProfile> =
         withContext(Dispatchers.IO) {
             try {
@@ -3518,7 +3564,7 @@ suspend fun uploadPostMedia(
                         return@withContext emptyList()
                     }
 
-                    val array = JSONArray(raw)
+                    val array = attachPublicVerificationStatus(JSONArray(raw))
                     buildList {
                         for (i in 0 until array.length()) {
                             parseUserProfile(array.getJSONObject(i)).let { profile ->
