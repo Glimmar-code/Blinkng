@@ -42,6 +42,12 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
     var selectedTopic by remember { mutableStateOf<String?>(null) }
     var topicDetail by remember { mutableStateOf<JSONObject?>(null) }
     var topicQuery by remember { mutableStateOf("") }
+    var topicsDialogOpen by remember { mutableStateOf(false) }
+    var contestSearchQuery by remember { mutableStateOf("") }
+    var myPrizeClaims by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var payoutMessages by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var claimPrize by remember { mutableStateOf<JSONObject?>(null) }
+    var payoutInboxOpen by remember { mutableStateOf(false) }
     var topicFollowed by remember { mutableStateOf(false) }
     var selectedParticipant by remember { mutableStateOf<String?>(null) }
     var participantProfile by remember { mutableStateOf<JSONObject?>(null) }
@@ -233,37 +239,50 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
                 }
             }
         } else if (selected == null) {
-            OutlinedTextField(topicQuery, { topicQuery = it }, modifier = Modifier.fillMaxWidth(),
-                singleLine = true, label = { Text("Search contest topics") })
-            Text("Explore all topics", style = MaterialTheme.typography.titleLarge)
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val safeTopics = topics.filter { topic ->
-                    topic.optString("id").trim().isNotEmpty() &&
-                        (topic.optString("name").contains(topicQuery, true) ||
-                            topic.optString("category").contains(topicQuery, true))
-                }.distinctBy { it.optString("id").trim() }
-                items(safeTopics, key = { "topic:${it.optString("id").trim()}" }) { topic ->
-                    Surface(Modifier.fillMaxWidth().clickable { selectedTopic = topic.optString("id") },
-                        color = Color(0xFF111C2B), shape = RoundedCornerShape(12.dp)) {
-                        Column(Modifier.padding(10.dp)) {
-                            Text(topic.optString("name"), color = Color.White, fontWeight = FontWeight.SemiBold)
-                            Text("${topic.optString("category")} · ${topic.optInt("contests_total")} contests (${topic.optInt("completed_contests")} completed) · ${topic.optInt("participants")} participants · ${topic.optInt("followers")} following · ${topic.optLong("votes")} votes · ${prize(topic.optInt("prizes_awarded"))} prizes",
-                                color = Color(0xFFBDDFFF), fontSize = 11.sp)
-                        }
-                    }
+            val ongoingCount = contests.count { BlinkContestPolicy.section(it.optString("status")) == "Ongoing" }
+            val upcomingCount = contests.count { BlinkContestPolicy.section(it.optString("status")) == "Upcoming" }
+            val completedCount = contests.count { BlinkContestPolicy.section(it.optString("status")) == "Completed" }
+            Text(
+                "Ongoing · $ongoingCount     Upcoming · $upcomingCount     Completed · $completedCount",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium
+            )
+            OutlinedTextField(
+                contestSearchQuery,
+                { contestSearchQuery = it.take(80) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Search competitions") }
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Discover competitions", style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = { topicsDialogOpen = true }) { Text("Explore topics →") }
+            }
+            if (payoutMessages.isNotEmpty()) {
+                val unread = payoutMessages.count { it.isNull("read_at") }
+                OutlinedButton(onClick = { payoutInboxOpen = true }) {
+                    Text("BLINK Payouts · Official inbox" + if (unread > 0) " · $unread new" else "")
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Ongoing", "Upcoming", "Completed").forEach { t ->
                     FilterChip(selected = tab == t, onClick = { tab = t }, label = { Text(t) })
                 }
             }
-            val rows = contests.filter { BlinkContestPolicy.section(it.optString("status")) == tab }
-                .filter { it.optString("id").trim().isNotEmpty() }
+            val rows = contests.filter {
+                BlinkContestPolicy.section(it.optString("status")) == tab &&
+                    (contestSearchQuery.isBlank() ||
+                        it.optString("title").contains(contestSearchQuery, true) ||
+                        it.optString("category").contains(contestSearchQuery, true) ||
+                        it.optString("description").contains(contestSearchQuery, true))
+            }.filter { it.optString("id").trim().isNotEmpty() }
                 .distinctBy { it.optString("id").trim() }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (rows.isEmpty()) item { Text("No contests in this section yet.") }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (rows.isEmpty()) item { Text("No competitions in this section yet.") }
                 items(rows, key = { "contest:${it.optString("id").trim()}" }) { c ->
                     Surface(
                         color = Color(0xFF0B1626), shape = RoundedCornerShape(18.dp),
@@ -281,8 +300,12 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
                             )
                             Column(Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("BLINK CONTEST  ·  FREE ENTRY / FREE VOTING",
-                                    color = Color(0xFF69B9FF), fontSize = 10.sp)
+                                val status = c.optString("status")
+                                Text(
+                                    (if (status == "voting") "LIVE NOW" else status.uppercase()) +
+                                        " · FREE ENTRY",
+                                    color = Color(0xFF69B9FF), fontSize = 10.sp, fontWeight = FontWeight.Bold
+                                )
                                 Text(c.optString("title"), color = Color.White,
                                     style = MaterialTheme.typography.titleLarge)
                                 Text(c.optString("description"), color = Color(0xFFCDD9EB), maxLines = 2)
@@ -290,13 +313,76 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
                                     "    🥈 " + prize(c.optInt("prize_second")) +
                                     "    🥉 " + prize(c.optInt("prize_third")),
                                     color = Color.White, fontWeight = FontWeight.Bold)
-                                Text(c.optInt("contestants").toString() +
-                                    " contestants · View contest →",
+                                val participantCount = c.optInt("participants", c.optInt("contestants"))
+                                Text("$participantCount participants · ${c.optInt("votes")} valid votes",
                                     color = Color(0xFF8BCBFF), fontSize = 12.sp)
+                                val eligibility = c.optString("eligibility_label").ifBlank {
+                                    if (c.optString("competition_scope") == "campus" &&
+                                        c.optString("university").isNotBlank())
+                                        "Students at " + c.optString("university")
+                                    else if (c.optString("competition_scope") == "campus")
+                                        "Campus competition" else "Open competition"
+                                }
+                                Text(eligibility, color = Color(0xFFBDDFFF), fontSize = 11.sp)
+                                Text(
+                                    when (status) {
+                                        "completed" -> "View results →"
+                                        "voting" -> "Vote now →"
+                                        "registration" -> "Apply →"
+                                        else -> "View contest →"
+                                    }, color = Color(0xFF8BCBFF), fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
                 }
+            }
+            if (topicsDialogOpen) {
+                AlertDialog(
+                    onDismissRequest = { topicsDialogOpen = false },
+                    title = { Text("Explore contest topics") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                topicQuery, { topicQuery = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Search 100+ topics") }
+                            )
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val safeTopics = topics.filter { topic ->
+                                    topic.optString("id").trim().isNotEmpty() &&
+                                        (topic.optString("name").contains(topicQuery, true) ||
+                                            topic.optString("category").contains(topicQuery, true))
+                                }.distinctBy { it.optString("id").trim() }
+                                items(safeTopics, key = { "topic:${it.optString("id").trim()}" }) { topic ->
+                                    TextButton(
+                                        onClick = {
+                                            selectedTopic = topic.optString("id")
+                                            topicsDialogOpen = false
+                                        }
+                                    ) {
+                                        Column(Modifier.fillMaxWidth()) {
+                                            Text(topic.optString("name"), fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                "${topic.optInt("contests_total")} contests · " +
+                                                    "${topic.optInt("participants")} participants · " +
+                                                    "${topic.optInt("followers")} following",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { topicsDialogOpen = false }) { Text("Close") }
+                    }
+                )
             }
         } else {
             val d = detail
