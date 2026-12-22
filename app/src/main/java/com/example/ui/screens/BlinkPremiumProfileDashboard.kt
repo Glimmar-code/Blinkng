@@ -167,9 +167,9 @@ internal fun BlinkPremiumProfileDashboard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (profile.verificationBadge != VerificationBadge.NONE) {
+                    if (profile.hasActiveMarketVerification()) {
                         Spacer(Modifier.width(5.dp))
-                        VerifiedMark(profile.verificationBadge, size = 17.dp)
+                        VerifiedMark(profile.effectiveVerificationBadge(), size = 17.dp)
                     }
                 }
                 Text("@${profile.username}", color = softInk, fontSize = 12.sp,

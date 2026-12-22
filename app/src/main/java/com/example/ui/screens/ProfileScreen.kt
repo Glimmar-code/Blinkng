@@ -1830,7 +1830,8 @@ private fun TrustBanner(
     borderColor: Color,
     onVerify: () -> Unit
 ) {
-    val verified = profile.verificationBadge != VerificationBadge.NONE
+    val activeBadge = profile.effectiveVerificationBadge()
+    val verified = activeBadge != VerificationBadge.NONE
 
     Surface(
         modifier = Modifier
@@ -1838,7 +1839,7 @@ private fun TrustBanner(
             .padding(horizontal = 16.dp),
         shape = RoundedCornerShape(17.dp),
         color = if (verified) {
-            when (profile.verificationBadge) {
+            when (activeBadge) {
                 VerificationBadge.GOLD -> BlinkGold.copy(alpha = 0.10f)
                 VerificationBadge.BLUE -> BlinkBlue.copy(alpha = 0.08f)
                 VerificationBadge.NONE -> cardBg
@@ -1846,7 +1847,7 @@ private fun TrustBanner(
         } else cardBg,
         border = BorderStroke(
             1.dp,
-            when (profile.verificationBadge) {
+            when (activeBadge) {
                 VerificationBadge.GOLD -> BlinkGold
                 VerificationBadge.BLUE -> BlinkBlue
                 VerificationBadge.NONE -> borderColor
@@ -1858,7 +1859,7 @@ private fun TrustBanner(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (verified) {
-                VerifiedMark(badge = profile.verificationBadge, size = 28.dp)
+                VerifiedMark(badge = activeBadge, size = 28.dp)
             } else {
                 Icon(
                     imageVector = Icons.Default.Lock,
@@ -1873,8 +1874,8 @@ private fun TrustBanner(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     when {
-                        profile.verificationBadge == VerificationBadge.GOLD -> "Gold BLINK status"
-                        profile.verificationBadge == VerificationBadge.BLUE -> "BLINK Verified"
+                        activeBadge == VerificationBadge.GOLD -> "Gold BLINK status"
+                        activeBadge == VerificationBadge.BLUE -> "BLINK Verified"
                         else -> "Unlock BLINK Verified"
                     },
                     fontSize = 12.5.sp,
@@ -1896,12 +1897,12 @@ private fun TrustBanner(
             if (isMe) {
                 TextButton(onClick = onVerify) {
                     Text(
-                        when (profile.verificationBadge) {
+                        when (activeBadge) {
                             VerificationBadge.GOLD -> "VIP"
                             VerificationBadge.BLUE -> "Upgrade"
                             VerificationBadge.NONE -> "Verify"
                         },
-                        color = when (profile.verificationBadge) {
+                        color = when (activeBadge) {
                             VerificationBadge.GOLD -> BlinkGold
                             VerificationBadge.BLUE -> BlinkBlue
                             VerificationBadge.NONE -> BlinkPink
