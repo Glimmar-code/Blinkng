@@ -136,6 +136,7 @@ import coil.request.ImageRequest
 import com.example.data.models.FeedPost
 import com.example.data.models.PostPoll
 import com.example.data.models.VerificationBadge
+import com.example.data.models.activeVerificationBadgeFor
 import com.example.ui.theme.BlinkGold
 import com.example.ui.theme.FeedBlue
 import com.example.ui.theme.FeedBorder
@@ -363,11 +364,11 @@ fun PostCard(
                                 modifier = Modifier.weight(1f, fill = false)
                                     .clickable { onProfileClick(profileTarget) }
                             )
-                            if (authorVerificationBadge != VerificationBadge.NONE) {
+                            if (activeAuthorVerificationBadge != VerificationBadge.NONE) {
                                 Spacer(Modifier.width(3.dp))
                                 Icon(
                                     Icons.Default.Verified, contentDescription = "Verified",
-                                    tint = if (authorVerificationBadge == VerificationBadge.GOLD) BlinkGold else FeedBlue,
+                                    tint = if (activeAuthorVerificationBadge == VerificationBadge.GOLD) BlinkGold else FeedBlue,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -560,16 +561,16 @@ fun PostCard(
                                 .weight(1f, fill = false)
                                 .clickable { onProfileClick(profileTarget) }
                         )
-                        if (authorVerificationBadge != VerificationBadge.NONE) {
+                        if (activeAuthorVerificationBadge != VerificationBadge.NONE) {
                             Spacer(Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.Default.Verified,
-                                contentDescription = when (authorVerificationBadge) {
+                                contentDescription = when (activeAuthorVerificationBadge) {
                                     VerificationBadge.GOLD -> "Gold verified"
                                     VerificationBadge.BLUE -> "Blue verified"
                                     VerificationBadge.NONE -> null
                                 },
-                                tint = when (authorVerificationBadge) {
+                                tint = when (activeAuthorVerificationBadge) {
                                     VerificationBadge.GOLD -> BlinkGold
                                     VerificationBadge.BLUE -> socialBlue
                                     VerificationBadge.NONE -> socialBlue
@@ -1232,6 +1233,11 @@ private fun NaturalAspectPostImage(
     onDoubleTapLike: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    val activeAuthorVerificationBadge = activeVerificationBadgeFor(
+        activeAuthorVerificationBadge,
+        post.authorVerificationExpiresAtMillis,
+        post.authorVerificationTier
+    )
     val context = LocalContext.current
     // Show the original image ratio without changing card height mid-scroll.
     // Keep a small ratio-only cache; never keep decoded bitmaps in Compose state.
