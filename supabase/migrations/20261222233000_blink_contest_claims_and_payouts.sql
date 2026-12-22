@@ -576,48 +576,59 @@ $fn$;
 revoke all on function public.reconcile_blink_contest_payout(text,text,text) from public, anon, authenticated;
 grant execute on function public.reconcile_blink_contest_payout(text,text,text) to service_role;
 
--- Winner notice is queued transactionally and once per prize. This is a private,
--- system-authored payout inbox, not a user chat and it never includes bank information.
-create or replace function private.blink_contest_prize_notice_after_insert()
+-- Results are finalized at voting close but intentionally remain hidden until results_at.
+-- Notify winners only when the scheduler marks results_notified_at, not when prize rows
+-- are created during early finalization.
+create or replace function private.blink_contest_payout_notice_after_results()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $fn$
-declare v_title text;
 begin
-  select title into v_title from public.blink_contests where id=new.contest_id;
-  insert into public.blink_contest_payout_messages(
-    prize_id,user_id,contest_id,sender_label,title,body,message_kind
-  ) values(
-    new.id,new.user_id,new.contest_id,'BLINK Payouts',
-    '🏆 Congratulations — you won!',
-    'You placed #'||new.place||' in '||coalesce(v_title,'a BLINK Contest')||
-    '. Your prize is '||'₦'||to_char(new.amount_ngn,'FM999,999,999,990')||
-    '. Claim it securely in BLINK Payouts. BLINK will never ask you to send bank details in an ordinary chat.',
-    'winner_congratulations'
-  ) on conflict(prize_id) do nothing;
-
-  insert into public.notifications(
-    user_id,actor_id,type,target_type,target_id,text,sub_text,is_read,metadata
-  ) values(
-    new.user_id,null,'system'::public.notification_type_enum,
-    'contest_prize_claim',new.id,
-    'BLINK Payouts: Congratulations, you won!',
-    'Place #'||new.place||' · '||coalesce(v_title,'BLINK Contest')||
-    ' · ₦'||to_char(new.amount_ngn,'FM999,999,999,990'),
-    false,jsonb_build_object('kind','blink_contest_winner_claim','prize_id',new.id,
-      'contest_id',new.contest_id,'place',new.place,'amount_ngn',new.amount_ngn)
-  );
+  if old.results_notified_at is null
+     and new.results_notified_at is not null
+     and new.results_at <= now() then
+    with created as (
+      insert into public.blink_contest_payout_messages(
+        prize_id,user_id,contest_id,sender_label,title,body,message_kind
+      )
+      select p.id,p.user_id,p.contest_id,'BLINK Payouts',
+        '🏆 Congratulations — you won!',
+        'You placed #'||p.place||' in '||coalesce(new.title,'a BLINK Contest')||
+        '. Your prize is '||'₦'||to_char(p.amount_ngn,'FM999,999,999,990')||
+        '. Claim it securely in BLINK Payouts. BLINK will never ask you to send bank details in an ordinary chat.',
+        'winner_congratulations'
+      from public.blink_contest_prizes p
+      where p.contest_id=new.id
+      on conflict(prize_id) do nothing
+      returning prize_id,user_id,contest_id,title,body
+    )
+    insert into public.notifications(
+      user_id,actor_id,type,target_type,target_id,text,sub_text,is_read,metadata
+    )
+    select
+      created.user_id,null,'system'::public.notification_type_enum,
+      'contest_prize_claim',created.prize_id,
+      'BLINK Payouts: Congratulations, you won!',
+      'Place #'||p.place||' · '||coalesce(new.title,'BLINK Contest')||
+        ' · ₦'||to_char(p.amount_ngn,'FM999,999,999,990'),
+      false,jsonb_build_object(
+        'kind','blink_contest_winner_claim','prize_id',p.id,
+        'contest_id',p.contest_id,'place',p.place,'amount_ngn',p.amount_ngn
+      )
+    from created
+    join public.blink_contest_prizes p on p.id=created.prize_id;
+  end if;
   return new;
 end;
 $fn$;
-revoke all on function private.blink_contest_prize_notice_after_insert() from public, anon, authenticated;
+revoke all on function private.blink_contest_payout_notice_after_results() from public, anon, authenticated;
 drop trigger if exists blink_contest_prize_notice_after_insert on public.blink_contest_prizes;
-create trigger blink_contest_prize_notice_after_insert
-  after insert on public.blink_contest_prizes
-  for each row execute function private.blink_contest_prize_notice_after_insert();
-
+drop trigger if exists blink_contest_payout_notice_after_results on public.blink_contests;
+create trigger blink_contest_payout_notice_after_results
+  after update of results_notified_at on public.blink_contests
+  for each row execute function private.blink_contest_payout_notice_after_results();
 
 -- Edge Functions read the private runtime switches through this service-role-only RPC.
 -- There is no client or Finance UI that can turn these switches on.
