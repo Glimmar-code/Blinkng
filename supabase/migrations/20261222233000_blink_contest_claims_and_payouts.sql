@@ -388,6 +388,16 @@ begin
   insert into private.blink_contest_payout_audit(prize_id,contest_id,event,note)
   select id,contest_id,'processing','Paystack accepted transfer for processing.'
   from public.blink_contest_prizes where id=p_prize_id and v_count=1;
+  update public.blink_contest_payout_messages set message_kind='payment_processing',
+    title='Your prize payment is processing',
+    body='BLINK Finance submitted your approved prize to Paystack. We will send another official message when the provider confirms the transfer.'
+  where prize_id=p_prize_id and v_count=1;
+  insert into public.notifications(user_id,actor_id,type,target_type,target_id,text,sub_text,is_read,metadata)
+  select p.user_id,null,'system'::public.notification_type_enum,'contest_prize_claim',p.id,
+    'BLINK Payouts: Your prize payment is processing',
+    'Your approved transfer has been submitted to Paystack.',
+    false,jsonb_build_object('kind','blink_contest_prize_processing','prize_id',p.id)
+  from public.blink_contest_prizes p where p.id=p_prize_id and v_count=1;
   return v_count=1;
 end;
 $fn$;
@@ -415,6 +425,8 @@ begin
   select * into p from public.blink_contest_prizes where id=cl.prize_id for update;
   if cl.status='paid' and p_provider_status='success'
     then return jsonb_build_object('status','paid','already_final',true); end if;
+  if cl.status='failed' and p_provider_status in ('failed','reversed')
+    then return jsonb_build_object('status','failed','already_final',true); end if;
   v_status:=case when p_provider_status='success' then 'paid' else 'failed' end;
   update public.blink_contest_prize_claims set status=v_status,
     provider_transfer_id=coalesce(left(p_transfer_id,100),provider_transfer_id),
@@ -437,6 +449,14 @@ begin
       else 'Your prize transfer did not complete. BLINK Finance has been notified and will review the payout.'
     end
   where prize_id=cl.prize_id;
+  insert into public.notifications(user_id,actor_id,type,target_type,target_id,text,sub_text,is_read,metadata)
+  values(p.user_id,null,'system'::public.notification_type_enum,'contest_prize_claim',p.id,
+    case when v_status='paid' then 'BLINK Payouts: Prize payment confirmed'
+      else 'BLINK Payouts: Your transfer needs review' end,
+    case when v_status='paid' then 'Paystack confirmed your prize transfer.'
+      else 'BLINK Finance will review the failed transfer. Do not send bank details in chat.' end,
+    false,jsonb_build_object('kind',case when v_status='paid' then 'blink_contest_prize_paid'
+      else 'blink_contest_prize_payment_failed' end,'prize_id',p.id,'contest_id',p.contest_id));
   return jsonb_build_object('status',v_status,'prize_id',p.id);
 end;
 $fn$;
@@ -583,6 +603,10 @@ begin
     processed_by=v_admin,processed_at=now()
     where id=p_prize_id returning * into p;
   if p_status='paid' then
+    update public.blink_contest_payout_messages set message_kind='payment_paid',
+      title='Your prize payment was recorded',
+      body='BLINK Finance recorded an external payment and receipt. This was a manual transfer, not a Paystack automatic payout.'
+    where prize_id=p.id;
     insert into public.notifications(user_id,actor_id,type,target_type,target_id,
       text,sub_text,is_read,metadata)
     values(p.user_id,v_admin,'system'::public.notification_type_enum,
