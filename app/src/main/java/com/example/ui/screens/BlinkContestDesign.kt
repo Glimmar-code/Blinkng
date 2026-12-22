@@ -696,7 +696,10 @@ internal fun BlinkContestWinnerCard(winner: JSONObject) {
                 fontWeight = FontWeight.Bold)
             Text("Prize " + contestNaira(winner.optLong("prize_amount")),
                 color = Color(0xFFBBD9FF))
-            Text("Payment: " + winner.optString("payment_status") + " (admin recorded)",
+            Text("Claim: " + winner.optString("claim_status", "claim_required")
+                .replace('_', ' ').replaceFirstChar { it.uppercase() },
+                color = Color(0xFFADBFD2), fontSize = 10.sp)
+            Text("Transfer: " + winner.optString("payment_status"),
                 color = Color(0xFFADBFD2), fontSize = 10.sp)
         }
     }
