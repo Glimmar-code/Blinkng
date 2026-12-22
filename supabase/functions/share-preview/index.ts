@@ -77,6 +77,7 @@ type Preview = {
   description: string;
   image: string;
   video?: string;
+  imageAlt?: string;
   canonicalUrl: string;
 };
 
@@ -154,11 +155,18 @@ async function buildPreview(type: string, id: string): Promise<Preview | null> {
   const caption = cleanText(content.text, 180) || cleanText(content.caption, 180);
   const images = Array.isArray(content.imageUrls) ? content.imageUrls.filter(Boolean).map(String) : [];
   const video = type === "reel" ? String(content.videoUrl || "") : "";
+  // Prefer a real stored reel poster over a generic profile avatar. The public
+  // RPC returns only an explicitly public still/poster; private media is never
+  // used as a social preview.
+  const videoThumbnail = String(
+    content.videoThumbnailUrl || content.thumbnailUrl || content.posterUrl || ""
+  ).trim();
   return {
     type, id,
     title: `${type === "reel" ? "Reel" : "Post"}${username ? ` by @${username}` : ""} on Blink`,
     description: caption || `Open this ${type} on Blink.`,
-    image: String(images[0] || author.avatarUrl || ""),
+    image: String(images[0] || videoThumbnail || author.avatarUrl || ""),
+    imageAlt: cleanText(content.altText, 120) || caption || "Blink shared media",
     video: video || undefined,
     canonicalUrl,
   };
@@ -173,7 +181,9 @@ function html(preview: Preview | null, requestedUrl: string): string {
     image: "",
     canonicalUrl: requestedUrl,
   };
-  const imageMeta = p.image ? `<meta property="og:image" content="${escapeHtml(p.image)}"><meta name="twitter:image" content="${escapeHtml(p.image)}">` : "";
+  const imageMeta = p.image
+    ? `<meta property="og:image" content="${escapeHtml(p.image)}"><meta property="og:image:alt" content="${escapeHtml(p.imageAlt || p.description)}"><meta name="twitter:image" content="${escapeHtml(p.image)}"><meta name="twitter:image:alt" content="${escapeHtml(p.imageAlt || p.description)}">`
+    : "";
   const videoMeta = p.video ? `<meta property="og:video" content="${escapeHtml(p.video)}"><meta property="og:video:type" content="video/mp4">` : "";
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
