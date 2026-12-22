@@ -354,6 +354,47 @@ $fn$;
 revoke all on function public.get_blink_contest_payout_transfer_request(uuid) from public, anon;
 grant execute on function public.get_blink_contest_payout_transfer_request(uuid) to authenticated;
 
+-- Immutable provider-reference ledger. A claim row stores the latest attempt for
+-- the winner UX; each provider attempt remains independently addressable for late webhooks.
+create table if not exists private.blink_contest_payout_transfer_attempts (
+  id uuid primary key default gen_random_uuid(),
+  prize_id uuid not null references public.blink_contest_prizes(id) on delete restrict,
+  attempt_number integer not null check(attempt_number > 0),
+  provider_reference text not null unique,
+  recipient_code text not null,
+  amount_kobo bigint not null check(amount_kobo > 0),
+  status text not null default 'submitted'
+    check(status in ('submitted','processing','paid','failed','reversed')),
+  provider_transfer_id text,
+  submitted_at timestamptz not null default now(),
+  completed_at timestamptz,
+  updated_at timestamptz not null default now(),
+  unique(prize_id,attempt_number)
+);
+revoke all on private.blink_contest_payout_transfer_attempts from public, anon, authenticated;
+grant select,insert,update on private.blink_contest_payout_transfer_attempts to service_role;
+create index if not exists blink_contest_payout_attempts_prize_idx
+  on private.blink_contest_payout_transfer_attempts(prize_id,attempt_number desc);
+
+create or replace function public.get_blink_contest_payout_attempt(p_reference text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $fn$
+  select jsonb_build_object(
+    'prize_id',a.prize_id,'reference',a.provider_reference,
+    'amount_kobo',a.amount_kobo,'status',a.status,
+    'transfer_id',a.provider_transfer_id
+  )
+  from private.blink_contest_payout_transfer_attempts a
+  where a.provider_reference=p_reference
+    and coalesce(current_setting('request.jwt.claim.role',true),'')='service_role';
+$fn$;
+revoke all on function public.get_blink_contest_payout_attempt(text) from public, anon, authenticated;
+grant execute on function public.get_blink_contest_payout_attempt(text) to service_role;
+
 -- A transfer attempt is reserved before calling Paystack. An ambiguous timeout remains
 -- submitted and must be reconciled, never re-submitted under the same reference.
 create or replace function public.mark_blink_contest_payout_submitted(p_prize_id uuid)
