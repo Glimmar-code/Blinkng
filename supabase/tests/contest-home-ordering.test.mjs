@@ -18,7 +18,7 @@ test("contests are first and topic directory is hosted in a searchable bottom sh
   assert.ok(home >= 0 && discover > home && tabs > discover && topicsSheet > tabs);
   assert.match(screen, /ModalBottomSheet\(onDismissRequest = \{ topicsSheetOpen = false \}\)/);
   assert.match(screen, /Search 100\+ topics/);
-  assert.doesNotMatch(screen.slice(home, topicsSheet), /Explore contest topics/);
+  assert.doesNotMatch(screen.slice(home, topicsSheet), /topicRows\.filter|items\(filteredTopics/);
 });
 
 test("contest cards surface prizes, participants, voting progress and eligibility", () => {
