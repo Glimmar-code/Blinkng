@@ -8273,7 +8273,8 @@ private suspend fun restoreSupabaseSession() {
                 showSellerCongratulationsDialog = true
             )
             saveLocalProfile(fresh)
-            persistProfile(fresh)
+            // Seller application fields were committed atomically by the seller RPC.
+            // Do not follow it with a broad, stale profile PATCH.
             persistExtendedCache()
             showToast("Seller application submitted. BLINK will review it before listings can be published.")
         }

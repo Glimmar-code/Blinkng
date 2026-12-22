@@ -86,7 +86,7 @@ end;
 $$;
 
 revoke all on function public.get_public_web_content(uuid,text) from public, anon;
-grant execute on function public.get_public_web_content(uuid,text) to authenticated, service_role;
+grant execute on function public.get_public_web_content(uuid,text) to anon, authenticated, service_role;
 
 notify pgrst, 'reload schema';
 commit;

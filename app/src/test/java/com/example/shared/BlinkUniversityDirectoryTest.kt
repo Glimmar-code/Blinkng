@@ -9,6 +9,7 @@ class BlinkUniversityDirectoryTest {
     @Test fun directoryIsUniqueAndSupportsAllOwnershipTypes() {
         val records = BlinkNigerianUniversities.records
         assertTrue("At least several hundred institutions expected", records.size >= 290)
+        assertTrue("Seller onboarding must use the full shared catalogue", records.size >= 320)
         assertEquals(records.size, records.map { it.id }.toSet().size)
         assertEquals(records.size, records.map { it.name.lowercase() }.toSet().size)
         assertTrue(records.any { it.ownership == BlinkNigerianUniversities.Ownership.FEDERAL })

@@ -53,9 +53,20 @@ class FeedAuthorIdentityTest {
     @Test fun currentProfileBadgeRevocationOverridesStalePostBadge() {
         val revoked = UserProfile(id = "owner", verificationBadge = VerificationBadge.NONE)
         assertEquals(VerificationBadge.NONE, resolvedFeedAuthorBadge(post(badge = VerificationBadge.GOLD), revoked))
-        assertEquals(VerificationBadge.GOLD, resolvedFeedAuthorBadge(post(badge = VerificationBadge.GOLD), null))
+        assertEquals(VerificationBadge.NONE, resolvedFeedAuthorBadge(post(badge = VerificationBadge.GOLD), null))
         assertEquals(VerificationBadge.BLUE,
             resolvedFeedAuthorBadge(post(), UserProfile(verificationBadge = VerificationBadge.BLUE)))
+    }
+
+    @Test fun serverActiveStateOverridesStaleFeedBadgeSnapshot() {
+        val active = post(badge = VerificationBadge.BLUE).copy(
+            authorVerificationActiveFromServer = true
+        )
+        val expired = post(badge = VerificationBadge.GOLD).copy(
+            authorVerificationActiveFromServer = false
+        )
+        assertEquals(VerificationBadge.BLUE, resolvedFeedAuthorBadge(active, null))
+        assertEquals(VerificationBadge.NONE, resolvedFeedAuthorBadge(expired, null))
     }
 
     @Test fun freshAvatarReplacesOutdatedPostImage() {

@@ -30,6 +30,15 @@ class LeaderboardUserVerificationTest {
         assertTrue(student(VerificationBadge.BLUE, 1_001L).hasActiveVerification(1_000L))
     }
 
+    @Test fun serverExpiryStatusOverridesStaleLeaderboardBadgeSnapshot() {
+        assertFalse(student(VerificationBadge.BLUE, 9_999L).copy(
+            verificationActiveFromServer = false
+        ).hasActiveVerification(1_000L))
+        assertTrue(student(VerificationBadge.BLUE, 0L).copy(
+            verificationActiveFromServer = true
+        ).hasActiveVerification(1_000L))
+    }
+
     @Test fun legacyGoldWithoutExpiryRemainsPermanent() {
         assertTrue(student(VerificationBadge.GOLD, 0L).hasActiveVerification(1_000L))
     }

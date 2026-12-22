@@ -22,6 +22,18 @@ class UserProfileMarketVerificationTest {
         ).hasActiveMarketVerification(now))
     }
 
+    @Test fun serverExpiryStatusOverridesStaleLocalBadgeSnapshot() {
+        assertFalse(UserProfile(
+            verificationBadge = VerificationBadge.BLUE,
+            verificationExpiresAtMillis = now + 86_400_000,
+            verificationActiveFromServer = false
+        ).hasActiveMarketVerification(now))
+        assertTrue(UserProfile(
+            verificationBadge = VerificationBadge.BLUE,
+            verificationActiveFromServer = true
+        ).hasActiveMarketVerification(now))
+    }
+
     @Test fun unverifiedAccountCannotSell() {
         assertFalse(UserProfile(verificationBadge = VerificationBadge.NONE).hasActiveMarketVerification(now))
     }
