@@ -860,9 +860,11 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
             Text("Manual external payment only. This control does not call Paystack; record a receipt only after an independently confirmed transfer.",
                 style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(value=paymentReference,onValueChange={paymentReference=it.take(150)},
+                enabled=payoutFinanceAccess,
                 label={Text("External payment receipt/reference")},
                 modifier=Modifier.fillMaxWidth())
             OutlinedTextField(value=paymentNote,onValueChange={paymentNote=it.take(400)},
+                enabled=payoutFinanceAccess,
                 label={Text("Admin payment note (optional)")},
                 modifier=Modifier.fillMaxWidth())
         }
@@ -877,7 +879,7 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
                     Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                         listOf("processing","failed","paid").forEach { action ->
                             TextButton(
-                                enabled=!busy && prize.optString("payment_status") != "paid" &&
+                                enabled=payoutFinanceAccess && !busy && prize.optString("payment_status") != "paid" &&
                                     (action != "paid" || paymentReference.trim().length>=6),
                                 onClick={
                                     busy=true
