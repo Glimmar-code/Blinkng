@@ -6280,44 +6280,61 @@ private suspend fun restoreSupabaseSession() {
     }
 
     private fun retryAttachmentMessage(partnerUsername: String, failedMessage: ChatMessage) {
-        val localUri = failedMessage.localAttachmentUri?.takeIf { it.isNotBlank() } ?: run {
-            showToast("Choose the attachment again to resend it.")
+        val tempId = failedMessage.id
+        if (!tempId.startsWith("temp_attachment_")) {
+            showToast("This attachment has no recoverable upload ID. Choose it again to resend.")
             return
         }
+        val localUri = failedMessage.localAttachmentUri
+            ?.takeIf { it.isNotBlank() }
+            ?: failedMessage.attachedImageUrl?.takeIf { it.startsWith("file:") }
+            ?: failedMessage.attachedVideoUrl?.takeIf { it.startsWith("file:") }
+            ?: failedMessage.attachedAudioUrl?.takeIf { it.startsWith("file:") }
+            ?: failedMessage.voiceAudioUrl?.takeIf { it.startsWith("file:") }
+            ?: failedMessage.attachedDocumentUrl?.takeIf { it.startsWith("file:") }
+            ?: run {
+                showToast("Choose the attachment again to resend it.")
+                return
+            }
         val uri = runCatching { Uri.parse(localUri) }.getOrNull() ?: return
-        updateMessageStatusInState(partnerUsername, failedMessage.id, MessageStatus.SENDING)
-        persistConversations()
-        viewModelScope.launch(Dispatchers.IO) {
-            MessageMediaService.sendAttachmentMessage(
-                appContext,
-                partnerUsername.trim().removePrefix("@"),
-                uri,
-                failedMessage.messageType,
-                clientMessageId = failedMessage.id.removePrefix("temp_attachment_")
-            ).fold(
-                onSuccess = { serverMsg ->
-                    withContext(Dispatchers.Main) {
-                        replaceMessageInState(
-                            partnerUsername,
-                            failedMessage.id,
-                            serverMsg.copy(
-                                receiverUsername = partnerUsername.trim().removePrefix("@"),
-                                status = MessageStatus.SENT,
-                                localAttachmentUri = null
-                            )
-                        )
-                    }
-                    persistConversationsNow()
-                    chatRepository.triggerMessagePushBestEffort(serverMsg.id)
-                },
-                onFailure = { error ->
-                    withContext(Dispatchers.Main) {
-                        updateMessageStatusInState(partnerUsername, failedMessage.id, MessageStatus.FAILED)
-                        showToast("Attachment retry failed. Please try again.")
-                    }
-                }
+        val ownerId = supabaseService.getCurrentUserId().orEmpty()
+        if (ownerId.isBlank()) {
+            showToast("Sign in again before retrying this attachment.")
+            return
+        }
+        val kind = BlinkChatAttachmentKind.fromWireType(failedMessage.messageType)
+            ?: when {
+                failedMessage.isVoiceNote -> BlinkChatAttachmentKind.VOICE
+                failedMessage.attachedImageUrl?.startsWith("file:") == true -> BlinkChatAttachmentKind.IMAGE
+                failedMessage.attachedVideoUrl?.startsWith("file:") == true -> BlinkChatAttachmentKind.VIDEO
+                failedMessage.attachedDocumentUrl?.startsWith("file:") == true -> BlinkChatAttachmentKind.DOCUMENT
+                else -> null
+            }
+        if (kind == null) {
+            showToast("This attachment type cannot be retried. Choose the file again.")
+            return
+        }
+
+        // Keep every retry on the durable WorkManager outbox. Inline uploads made
+        // offline retries fail immediately and bypassed exponential network backoff.
+        restoreDurablePictureDrafts()
+        restoreDurableAttachmentDrafts()
+        if (!pendingAttachments.containsKey(tempId)) {
+            val album = runCatching {
+                val albumId = failedMessage.imageAlbumId.orEmpty()
+                if (albumId.isBlank()) BlinkChatPhotoAlbum.single()
+                else BlinkChatPhotoAlbum.of(
+                    albumId, failedMessage.imageAlbumPosition, failedMessage.imageAlbumSize
+                )
+            }.getOrDefault(BlinkChatPhotoAlbum.single())
+            pendingAttachments[tempId] = PendingAttachment(
+                uri, kind, 0L, ownerId, failedMessage.text.take(1024),
+                BlinkChatImageQuality.STANDARD, album
             )
         }
+        updateMessageStatusInState(partnerUsername, tempId, MessageStatus.SENDING)
+        persistConversations()
+        dispatchAttachment(partnerUsername.trim().removePrefix("@"), tempId)
     }
 
     fun retrySendMessage(partnerUsername: String, failedMessage: ChatMessage) {
