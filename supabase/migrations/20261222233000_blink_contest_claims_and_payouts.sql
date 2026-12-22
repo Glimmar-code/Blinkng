@@ -274,16 +274,18 @@ declare v_admin uuid := private.require_blink_contest_finance_admin();
 begin
   return (
     with rows as (
-      select cl.prize_id,p.contest_id,c.title as contest_title,p.user_id,u.username,u.full_name,
-        p.place,p.amount_ngn,p.payment_status,cl.status as claim_status,cl.bank_name,
-        cl.account_name,cl.masked_account,cl.provider_transfer_reference,cl.transfer_attempt,
-        cl.created_at,cl.approved_at,cl.submitted_at,cl.paid_at,cl.failure_code
-      from public.blink_contest_prize_claims cl
-      join public.blink_contest_prizes p on p.id=cl.prize_id
+      select p.id as prize_id,p.contest_id,c.title as contest_title,p.user_id,u.username,u.full_name,
+        p.place,p.amount_ngn,p.payment_status,coalesce(cl.status,'claim_required') as claim_status,
+        cl.bank_name,cl.account_name,cl.masked_account,cl.provider_transfer_reference,
+        coalesce(cl.transfer_attempt,0) as transfer_attempt,
+        coalesce(cl.created_at,p.announced_at) as created_at,
+        cl.approved_at,cl.submitted_at,cl.paid_at,cl.failure_code
+      from public.blink_contest_prizes p
       join public.blink_contests c on c.id=p.contest_id
-      join public.profiles u on u.id=cl.user_id
-      where p_status is null or cl.status=p_status
-      order by cl.created_at asc
+      join public.profiles u on u.id=p.user_id
+      left join public.blink_contest_prize_claims cl on cl.prize_id=p.id
+      where p_status is null or coalesce(cl.status,'claim_required')=p_status
+      order by coalesce(cl.created_at,p.announced_at) asc
       limit greatest(1,least(coalesce(p_limit,100),200))
     )
     select coalesce(jsonb_agg(jsonb_build_object(
