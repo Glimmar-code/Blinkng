@@ -78,8 +78,39 @@ Deno.serve(async req=>{
     }
     if(["transfer.success","transfer.failed","transfer.reversed"].includes(event.event)) {
       const ref=String(event.data?.reference||"");
-      if(!/^blink-seller-[0-9a-f]{32}$/.test(ref)) return json({received:true});
       const svc=serviceClient();
+
+      // Contest payout references are separate from seller settlement references.
+      // Reconcile only after Paystack's own transfer verification matches amount,
+      // currency, reference and merchant mode. The callback payload alone is not proof.
+      if(/^blink-contest-[0-9a-f]{32}-[1-9][0-9]*$/.test(ref)) {
+        const {data:claim,error:claimError}=await svc.from("blink_contest_prize_claims")
+          .select("prize_id,provider_transfer_reference,status")
+          .eq("provider_transfer_reference",ref).maybeSingle();
+        if(claimError || !claim) throw new Error("CONTEST_TRANSFER_LEDGER_NOT_FOUND");
+        const {data:prize,error:prizeError}=await svc.from("blink_contest_prizes")
+          .select("amount_ngn").eq("id",claim.prize_id).single();
+        if(prizeError || !prize) throw new Error("CONTEST_PRIZE_LEDGER_NOT_FOUND");
+        if(claim.status==="paid" && event.event==="transfer.success")
+          return json({received:true,status:"paid"});
+        const verified=await paystackApi(`transfer/verify/${encodeURIComponent(ref)}`);
+        const expectedMode=Deno.env.get("PAYSTACK_EXPECTED_DOMAIN")||"test";
+        if(!verified || verified.reference!==ref || verified.domain!==expectedMode ||
+          Number(verified.amount)!==Number(prize.amount_ngn)*100 || verified.currency!=="NGN")
+          throw new Error("CONTEST_TRANSFER_PROVIDER_MISMATCH");
+        const providerStatus=String(verified.status||"").toLowerCase();
+        if(!["success","failed","reversed"].includes(providerStatus))
+          return json({received:true,status:"processing"});
+        const {data:result,error:resultError}=await svc.rpc("reconcile_blink_contest_payout",{
+          p_reference:ref,
+          p_provider_status:providerStatus,
+          p_transfer_id:String(verified.id||""),
+        });
+        if(resultError) throw new Error("CONTEST_TRANSFER_RECONCILIATION_FAILED");
+        return json({received:true,status:result?.status||providerStatus});
+      }
+
+      if(!/^blink-seller-[0-9a-f]{32}$/.test(ref)) return json({received:true});
       const {data:payout,error:payoutError}=await svc.from("blink_paystack_seller_payouts")
         .select("id,payment_id,amount_kobo,status")
         .eq("provider_transfer_ref",ref).maybeSingle();
