@@ -402,6 +402,9 @@ as $function$
         )
       when k.result_type = 'connect_listing' then
         k.payload || jsonb_build_object(
+          'verification_badge', profile_row.verification_badge,
+          'verification_tier', profile_row.verification_tier,
+          'verification_expires_at', profile_row.verification_expires_at,
           'profile',
           coalesce(k.payload -> 'profile','{}'::jsonb) ||
           jsonb_build_object(
