@@ -423,7 +423,7 @@ as $function$
     select public_profile.*
     from public.get_public_profiles_with_verification_by_ids(
       case
-        when k.author_id_text ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+        when k.author_id_text ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
           then array[k.author_id_text::uuid]
         else array[]::uuid[]
       end
