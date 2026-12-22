@@ -485,4 +485,142 @@ create trigger blink_contest_prize_notice_after_insert
   after insert on public.blink_contest_prizes
   for each row execute function private.blink_contest_prize_notice_after_insert();
 
+
+-- Edge Functions read the private runtime switches through this service-role-only RPC.
+-- There is no client or Finance UI that can turn these switches on.
+create or replace function public.get_blink_contest_payout_runtime_flags()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $fn$
+  select jsonb_build_object(
+    'claims_enabled',coalesce((select bool_value from private.blink_economy_config
+      where key='blink_contest_claims_enabled'),false),
+    'payouts_enabled',coalesce((select bool_value from private.blink_economy_config
+      where key='blink_contest_payouts_enabled'),false)
+  )
+  where coalesce(current_setting('request.jwt.claim.role',true),'')='service_role';
+$fn$;
+revoke all on function public.get_blink_contest_payout_runtime_flags() from public, anon, authenticated;
+grant execute on function public.get_blink_contest_payout_runtime_flags() to service_role;
+
+-- List view gets counts for richer cards without exposing contestant contact information.
+create or replace function public.list_blink_contests()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',c.id,'title',c.title,'description',c.description,'rules',c.rules,
+    'category',c.category,'topic_id',c.topic_id,'competition_scope',c.competition_scope,
+    'season',c.season,'banner_url',c.banner_url,'university',c.university,
+    'prize_first',c.prize_first,'prize_second',c.prize_second,'prize_third',c.prize_third,
+    'start_at',c.voting_opens_at,'end_at',c.voting_closes_at,
+    'registration_opens_at',c.voting_opens_at,'registration_closes_at',c.voting_closes_at,
+    'voting_opens_at',c.voting_opens_at,'voting_closes_at',c.voting_closes_at,
+    'results_at',c.results_at,'finalized_at',c.finalized_at,
+    'status',case
+      when c.status='completed' and now()<c.results_at then 'review'
+      when c.status='completed' then 'completed'
+      when c.status='cancelled' then 'cancelled'
+      when c.status='paused' then 'paused'
+      when now()<c.voting_opens_at then 'upcoming'
+      when now()<c.voting_closes_at then 'voting'
+      else 'review' end,
+    'contestants',(select count(*) from public.blink_contest_entries e
+      where e.contest_id=c.id and e.status in ('approved','pending')),
+    'participants',(select count(*) from public.blink_contest_entries e
+      where e.contest_id=c.id and e.status='approved'),
+    'votes',(select count(*) from public.blink_contest_votes v
+      where v.contest_id=c.id and v.review_status='valid'),
+    'eligibility_label',case
+      when c.competition_scope='campus' and nullif(c.university,'') is not null
+        then 'Students at '||c.university
+      when c.competition_scope='campus' then 'Campus competition'
+      else 'Open competition' end
+  ) order by c.voting_opens_at desc),'[]'::jsonb)
+  from public.blink_contests c
+  where c.status in ('published','paused','completed')
+     or (c.status='cancelled' and c.has_been_published);
+$fn$;
+revoke all on function public.list_blink_contests() from public, anon;
+grant execute on function public.list_blink_contests() to authenticated;
+
+-- Manual receipt recording remains available, but only Finance can attest to an
+-- externally completed transfer. A prize with a secure claim cannot be paid manually.
+create or replace function public.admin_record_blink_contest_prize(
+  p_prize_id uuid,p_status text,p_reference text default null,p_note text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare v_admin uuid:=private.require_blink_contest_finance_admin();
+  p public.blink_contest_prizes%rowtype;
+begin
+  if p_status not in ('processing','failed','paid') or
+     length(coalesce(p_note,''))>400 or length(coalesce(p_reference,''))>150 then
+    raise exception 'INVALID_PRIZE_STATUS'; end if;
+  select * into p from public.blink_contest_prizes where id=p_prize_id for update;
+  if not found then raise exception 'PRIZE_NOT_FOUND'; end if;
+  if p.payment_status='paid' then raise exception 'PAID_PRIZE_LOCKED'; end if;
+  if exists(select 1 from public.blink_contest_prize_claims cl
+      where cl.prize_id=p_prize_id and cl.status in
+        ('verified','approved','submitted','processing','paid')) then
+    raise exception 'SECURE_CLAIM_EXISTS_USE_FINANCE_QUEUE';
+  end if;
+  if p_status='paid' and (p_reference is null or length(trim(p_reference))<6) then
+    raise exception 'RECEIPT_REFERENCE_REQUIRED'; end if;
+  update public.blink_contest_prizes set payment_status=p_status,
+    payment_reference=case when p_status='paid' then trim(p_reference)
+       else nullif(trim(coalesce(p_reference,'')),'') end,
+    payment_note=nullif(trim(coalesce(p_note,'')),''),
+    processed_by=v_admin,processed_at=now()
+    where id=p_prize_id returning * into p;
+  if p_status='paid' then
+    insert into public.notifications(user_id,actor_id,type,target_type,target_id,
+      text,sub_text,is_read,metadata)
+    values(p.user_id,v_admin,'system'::public.notification_type_enum,
+      'contest',p.contest_id,'BLINK Contest manual prize payment recorded',
+      'A Finance administrator recorded an external transfer. Keep the receipt reference.',
+      false,jsonb_build_object('kind','blink_contest_manual_prize_payment',
+        'contest_id',p.contest_id,'place',p.place,'prize_id',p.id));
+  end if;
+  insert into private.blink_contest_payout_audit(prize_id,contest_id,actor_id,event,provider_reference,note)
+  values(p.id,p.contest_id,v_admin,
+    case when p_status='paid' then 'paid' else 'manual_note' end,
+    nullif(trim(coalesce(p_reference,'')),''),coalesce(p_note,'Manual external payment record'));
+  return jsonb_build_object('id',p.id,'status',p.payment_status,
+    'amount_ngn',p.amount_ngn,'payment_reference',p.payment_reference,'method','manual_external');
+end;
+$fn$;
+revoke all on function public.admin_record_blink_contest_prize(uuid,text,text,text) from public, anon;
+grant execute on function public.admin_record_blink_contest_prize(uuid,text,text,text) to authenticated;
+
+-- A prize with an opened claim cannot be deleted by an audited winner correction.
+create or replace function private.prevent_claimed_blink_contest_prize_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+begin
+  if exists(select 1 from public.blink_contest_prize_claims cl where cl.prize_id=old.id) then
+    raise exception 'PRIZE_CLAIM_LOCKS_WINNER_CORRECTION';
+  end if;
+  return old;
+end;
+$fn$;
+revoke all on function private.prevent_claimed_blink_contest_prize_delete() from public, anon, authenticated;
+drop trigger if exists blink_contest_prize_claim_delete_guard on public.blink_contest_prizes;
+create trigger blink_contest_prize_claim_delete_guard
+  before delete on public.blink_contest_prizes
+  for each row execute function private.prevent_claimed_blink_contest_prize_delete();
+
+
 commit;
