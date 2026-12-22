@@ -89,7 +89,6 @@ object BlinkItemNotificationManager {
 
         val today = LocalDate.now().toString()
         BlinkItemPreferences.resetDailyMilestoneIfNeeded(context, today)
-        BlinkItemPreferences.saveStepSnapshot(context, today, steps)
 
         val goal = BlinkItemPreferences.dailyStepGoal(context)
         val milestone = BlinkItemsPolicy.nextReachedMilestone(
