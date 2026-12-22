@@ -137,6 +137,11 @@ verify_jwt = true
 [functions.blink-contest-private-media]
 verify_jwt = false
 
+# Winner claim and finance-only Paystack payout actions require an authenticated session.
+# The database/provider switches remain off until test-mode acceptance and finance setup finish.
+[functions.blink-contest-payouts]
+verify_jwt = true
+
 # Transactional email worker has a private, high-entropy header credential;
 # only trusted server-side scheduling may call this endpoint.
 [functions.send-essential-email]
