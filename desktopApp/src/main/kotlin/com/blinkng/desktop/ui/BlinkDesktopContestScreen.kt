@@ -1293,13 +1293,8 @@ fun BlinkDesktopContestAdminScreen(state: DesktopAppState) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                val contestPrizes = insights?.optJSONArray("prizes")?.rows().orEmpty()
                 val contestClaims = payoutRows.filter { it.optString("contest_id") == inspectId }
-                val claimPrizeIds = payoutRows.map { it.optString("prize_id") }.toSet()
-                val pendingClaims = contestPrizes.count {
-                    it.optString("payment_status") !in listOf("paid", "processing") &&
-                        it.optString("id") !in claimPrizeIds
-                }
+                val pendingClaims = contestClaims.count { it.optString("claim_status") == "claim_required" }
                 Text(
                     "Pending claims: $pendingClaims · Verified: ${contestClaims.count { it.optString("claim_status") in listOf("verified", "approved") }} · " +
                         "Processing: ${contestClaims.count { it.optString("claim_status") in listOf("submitted", "processing") }} · " +
