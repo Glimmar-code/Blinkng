@@ -80,7 +80,7 @@ class BlinkChatAttachmentUploadWorker(
             onFailure = { failure ->
                 if (isStopped) return@fold Result.failure()
                 val networkFailure = generateSequence(failure) { it.cause }.any { it is IOException }
-                val statusRetry = Regex("\\b(408|425|429|500|502|503|504)\\b")
+                val statusRetry = Regex("""\b(408|425|429|500|502|503|504)\b""")
                     .containsMatchIn(failure.message.orEmpty())
                 if (networkFailure || statusRetry) Result.retry()
                 else Result.failure(workDataOf("error" to "Attachment could not be sent."))

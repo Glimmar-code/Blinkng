@@ -47,6 +47,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.R
 import com.example.data.models.LeaderboardUser
+import com.example.data.repository.UserInteractionRepository
 import com.example.data.models.UserProfile
 import com.example.data.models.VerificationBadge
 import com.example.ui.components.BlinkVipMarkForUsername
@@ -75,9 +76,17 @@ fun LeaderboardScreen(
     activityPulsePolicy: BlinkActivityPulsePolicy = BlinkActivityPulseDefaults.policy,
     onActivityPulseEvent: (surface: String, eventType: String, realCount: Int, displayedValue: Int?, metadata: Map<String, String>) -> Unit = { _, _, _, _, _ -> },
     onRefresh: () -> Unit = {},
-    isLoading: Boolean = false
+    isLoading: Boolean = false,
+    availableCoins: Long = 0L,
+    onGiftSuccess: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val giftRepository = remember { UserInteractionRepository() }
+    val giftScope = rememberCoroutineScope()
+    var giftTarget by remember { mutableStateOf<LeaderboardUser?>(null) }
+    var giftAmount by remember { mutableIntStateOf(20) }
+    var giftSending by remember { mutableStateOf(false) }
+    val pendingGiftRequests = remember { mutableStateMapOf<String, String>() }
     var scope by remember { mutableStateOf(LeaderboardScope.WORLD) }
     var verifiedOnly by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -253,6 +262,73 @@ fun LeaderboardScreen(
     }
 
 
+    giftTarget?.let { recipient ->
+        AlertDialog(
+            onDismissRequest = { if (!giftSending) giftTarget = null },
+            title = { Text("Gift BLINK Coins") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Send Coins to ${recipient.fullName.ifBlank { recipient.username }} (@${recipient.username}).")
+                    Text("Available balance: ${"%,d".format(availableCoins)} Coins",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(20, 50, 100).forEach { amount ->
+                            FilterChip(
+                                selected = giftAmount == amount,
+                                onClick = { giftAmount = amount },
+                                enabled = !giftSending && availableCoins >= amount.toLong(),
+                                label = { Text("$amount") }
+                            )
+                        }
+                    }
+                    if (recipient.userId.isBlank()) {
+                        Text("This student's account ID is unavailable. The gift cannot be sent.",
+                            color = MaterialTheme.colorScheme.error)
+                    } else if (availableCoins < giftAmount.toLong()) {
+                        Text("You do not have enough Coins for this gift.",
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !giftSending && recipient.userId.isNotBlank() &&
+                        availableCoins >= giftAmount.toLong(),
+                    onClick = {
+                        val requestKey = "${recipient.userId}:$giftAmount"
+                        val requestId = pendingGiftRequests.getOrPut(requestKey) {
+                            java.util.UUID.randomUUID().toString()
+                        }
+                        giftSending = true
+                        giftScope.launch {
+                            val sent = giftRepository.giftCoinsOnce(
+                                recipient.userId, giftAmount, requestId
+                            )
+                            giftSending = false
+                            if (sent) {
+                                pendingGiftRequests.remove(requestKey)
+                                giftTarget = null
+                                onGiftSuccess()
+                            }
+                            android.widget.Toast.makeText(
+                                context,
+                                if (sent) "Gift of $giftAmount BLINK Coins sent."
+                                else "Gift not confirmed. You can safely retry.",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                ) {
+                    if (giftSending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    else Text("Send $giftAmount Coins")
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !giftSending, onClick = { giftTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     BlinkReferenceLeaderboard(
         visibleRankings = visibleTopTwenty,
         campusPodiumUsers = if (campusName.isBlank()) emptyList() else {
@@ -351,6 +427,7 @@ fun LeaderboardScreen(
             onProfileClick(username)
         },
         onShare = { shareLeaderboardUser(context, it) },
+        onGiftCoins = { student -> if (student.userId.isNotBlank()) { giftTarget = student; giftAmount = 20 } },
         onInfo = { showInfo = true },
         onRefresh = {
             onActivityPulseEvent(
