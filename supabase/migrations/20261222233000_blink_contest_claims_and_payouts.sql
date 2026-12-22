@@ -139,20 +139,26 @@ stable
 security definer
 set search_path = ''
 as $fn$
+  with rows as (
+    select p.id,p.contest_id,c.title as contest_title,p.place,p.amount_ngn,p.payment_status,
+      coalesce(cl.status,'claim_required') as claim_status,cl.bank_name,cl.account_name,
+      cl.masked_account,cl.provider_transfer_reference,cl.paid_at,p.announced_at
+    from public.blink_contest_prizes p
+    join public.blink_contests c on c.id=p.contest_id
+    left join public.blink_contest_prize_claims cl on cl.prize_id=p.id
+    where p.user_id=(select auth.uid())
+      and c.status='completed' and c.finalized_at is not null and c.results_at<=now()
+    order by p.announced_at desc
+    limit greatest(1,least(coalesce(p_limit,50),100))
+  )
   select coalesce(jsonb_agg(jsonb_build_object(
-    'prize_id',p.id,'contest_id',p.contest_id,'contest_title',c.title,
-    'place',p.place,'amount_ngn',p.amount_ngn,'payment_status',p.payment_status,
-    'claim_status',coalesce(cl.status,'claim_required'),
-    'bank_name',cl.bank_name,'account_name',cl.account_name,
-    'masked_account',cl.masked_account,'provider_transfer_reference',cl.provider_transfer_reference,
-    'paid_at',cl.paid_at,'created_at',p.announced_at
-  ) order by p.announced_at desc),'[]'::jsonb)
-  from public.blink_contest_prizes p
-  join public.blink_contests c on c.id=p.contest_id
-  left join public.blink_contest_prize_claims cl on cl.prize_id=p.id
-  where p.user_id=(select auth.uid())
-    and c.status='completed' and c.finalized_at is not null and c.results_at<=now()
-  limit greatest(1,least(coalesce(p_limit,50),100));
+    'prize_id',id,'contest_id',contest_id,'contest_title',contest_title,
+    'place',place,'amount_ngn',amount_ngn,'payment_status',payment_status,
+    'claim_status',claim_status,'bank_name',bank_name,'account_name',account_name,
+    'masked_account',masked_account,'provider_transfer_reference',provider_transfer_reference,
+    'paid_at',paid_at,'created_at',announced_at
+  ) order by announced_at desc),'[]'::jsonb)
+  from rows;
 $fn$;
 revoke all on function public.get_my_blink_contest_prize_claims(integer) from public, anon;
 grant execute on function public.get_my_blink_contest_prize_claims(integer) to authenticated;
@@ -261,22 +267,30 @@ as $fn$
 declare v_admin uuid := private.require_blink_contest_finance_admin();
 begin
   return (
+    with rows as (
+      select cl.prize_id,p.contest_id,c.title as contest_title,p.user_id,u.username,u.full_name,
+        p.place,p.amount_ngn,p.payment_status,cl.status as claim_status,cl.bank_name,
+        cl.account_name,cl.masked_account,cl.provider_transfer_reference,cl.transfer_attempt,
+        cl.created_at,cl.approved_at,cl.submitted_at,cl.paid_at,cl.failure_code
+      from public.blink_contest_prize_claims cl
+      join public.blink_contest_prizes p on p.id=cl.prize_id
+      join public.blink_contests c on c.id=p.contest_id
+      join public.profiles u on u.id=cl.user_id
+      where p_status is null or cl.status=p_status
+      order by cl.created_at asc
+      limit greatest(1,least(coalesce(p_limit,100),200))
+    )
     select coalesce(jsonb_agg(jsonb_build_object(
-      'prize_id',p.id,'contest_id',p.contest_id,'contest_title',c.title,
-      'user_id',p.user_id,'username',u.username,'full_name',u.full_name,
-      'place',p.place,'amount_ngn',p.amount_ngn,'payment_status',p.payment_status,
-      'claim_status',cl.status,'bank_name',cl.bank_name,'account_name',cl.account_name,
-      'masked_account',cl.masked_account,'transfer_reference',cl.provider_transfer_reference,
-      'transfer_attempt',cl.transfer_attempt,'created_at',cl.created_at,
-      'approved_at',cl.approved_at,'submitted_at',cl.submitted_at,'paid_at',cl.paid_at,
-      'failure_code',cl.failure_code
-    ) order by cl.created_at asc),'[]'::jsonb)
-    from public.blink_contest_prize_claims cl
-    join public.blink_contest_prizes p on p.id=cl.prize_id
-    join public.blink_contests c on c.id=p.contest_id
-    join public.profiles u on u.id=cl.user_id
-    where p_status is null or cl.status=p_status
-    limit greatest(1,least(coalesce(p_limit,100),200))
+      'prize_id',prize_id,'contest_id',contest_id,'contest_title',contest_title,
+      'user_id',user_id,'username',username,'full_name',full_name,
+      'place',place,'amount_ngn',amount_ngn,'payment_status',payment_status,
+      'claim_status',claim_status,'bank_name',bank_name,'account_name',account_name,
+      'masked_account',masked_account,'transfer_reference',provider_transfer_reference,
+      'transfer_attempt',transfer_attempt,'created_at',created_at,
+      'approved_at',approved_at,'submitted_at',submitted_at,'paid_at',paid_at,
+      'failure_code',failure_code
+    ) order by created_at asc),'[]'::jsonb)
+    from rows
   );
 end;
 $fn$;
