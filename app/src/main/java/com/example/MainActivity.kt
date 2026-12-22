@@ -2971,6 +2971,7 @@ fun MainAppContent(
                 initialWhatsapp = uiState.myProfile.whatsapp.value,
                 initialUniversity = uiState.myProfile.university,
                 initialCityState = uiState.myProfile.currentCityState,
+                initialDraft = uiState.sellerApplicationDraft,
                 isVerified = uiState.myProfile.hasActiveMarketVerification(),
                 isSubmitting = uiState.isSellerActivationLoading,
                 applicationStatus = uiState.sellerApplicationStatus,

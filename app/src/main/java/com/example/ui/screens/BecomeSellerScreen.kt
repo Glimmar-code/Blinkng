@@ -35,45 +35,48 @@ fun BecomeSellerScreen(
     initialWhatsapp: String = "",
     initialUniversity: String = "",
     initialCityState: String = "",
+    initialDraft: SellerApplicationDraft? = null,
     isVerified: Boolean = false,
     isSubmitting: Boolean = false,
     applicationStatus: String = "not_started",
     reviewReason: String = "",
     isDark: Boolean = true
 ) {
-    val locationPrefill = remember(initialCityState) {
+    val locationPrefill = remember(initialCityState, initialDraft) {
         val parts = initialCityState.split(",").map { it.trim() }.filter { it.isNotBlank() }
-        val state = parts.lastOrNull()?.takeIf { item ->
+        val profileState = parts.lastOrNull()?.takeIf { item ->
             kNigerianStatesList.any { it.equals(item, ignoreCase = true) }
         }.orEmpty()
-        val city = if (state.isNotBlank()) parts.dropLast(1).joinToString(", ") else initialCityState
-        city to state
+        val profileCity = if (profileState.isNotBlank()) parts.dropLast(1).joinToString(", ") else initialCityState
+        (initialDraft?.city?.takeIf(String::isNotBlank) ?: profileCity) to
+            (initialDraft?.state?.takeIf(String::isNotBlank) ?: profileState)
     }
     var step by remember { mutableIntStateOf(0) }
-    var storeName by remember(initialStoreName) { mutableStateOf(initialStoreName) }
-    var sellerKind by remember { mutableStateOf("individual") }
-    var logoUrl by remember { mutableStateOf("") }
-    var bannerUrl by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
+    var storeName by remember(initialStoreName, initialDraft) { mutableStateOf(initialDraft?.storeName?.ifBlank { initialStoreName } ?: initialStoreName) }
+    var sellerKind by remember(initialDraft) { mutableStateOf(initialDraft?.sellerKind ?: "individual") }
+    var logoUrl by remember(initialDraft) { mutableStateOf(initialDraft?.logoUrl.orEmpty()) }
+    var bannerUrl by remember(initialDraft) { mutableStateOf(initialDraft?.bannerUrl.orEmpty()) }
+    var description by remember(initialDraft) { mutableStateOf(initialDraft?.description.orEmpty()) }
     var selectedState by remember(locationPrefill) { mutableStateOf(locationPrefill.second) }
     var city by remember(locationPrefill) { mutableStateOf(locationPrefill.first) }
-    var university by remember(initialUniversity) {
-        mutableStateOf(BlinkUniversitySearch.canonical(initialUniversity) ?: initialUniversity)
+    var university by remember(initialUniversity, initialDraft) {
+        val value = initialDraft?.university?.takeIf(String::isNotBlank) ?: initialUniversity
+        mutableStateOf(BlinkUniversitySearch.canonical(value) ?: value)
     }
-    var pickupLocation by remember { mutableStateOf("") }
+    var pickupLocation by remember(initialDraft) { mutableStateOf(initialDraft?.pickupLocation.orEmpty()) }
     var universitySearch by remember { mutableStateOf("") }
     var universityExpanded by remember { mutableStateOf(false) }
     var ownershipFilter by remember { mutableStateOf<BlinkNigerianUniversities.Ownership?>(null) }
-    var categories by remember { mutableStateOf(setOf("Electronics")) }
-    var offersDelivery by remember { mutableStateOf(false) }
-    var offersPickup by remember { mutableStateOf(true) }
-    var deliveryAreas by remember { mutableStateOf("") }
-    var deliveryFee by remember { mutableStateOf("0") }
-    var operatingHours by remember { mutableStateOf("") }
-    var phone by remember(initialPhone) { mutableStateOf(initialPhone) }
-    var whatsapp by remember(initialWhatsapp) { mutableStateOf(initialWhatsapp) }
-    var showPhone by remember { mutableStateOf(false) }
-    var showWhatsapp by remember { mutableStateOf(false) }
+    var categories by remember(initialDraft) { mutableStateOf(initialDraft?.categories?.toSet()?.ifEmpty { setOf("Electronics") } ?: setOf("Electronics")) }
+    var offersDelivery by remember(initialDraft) { mutableStateOf(initialDraft?.offersDelivery ?: false) }
+    var offersPickup by remember(initialDraft) { mutableStateOf(initialDraft?.offersPickup ?: true) }
+    var deliveryAreas by remember(initialDraft) { mutableStateOf(initialDraft?.deliveryAreas?.joinToString(", ").orEmpty()) }
+    var deliveryFee by remember(initialDraft) { mutableStateOf((initialDraft?.deliveryFee ?: 0L).toString()) }
+    var operatingHours by remember(initialDraft) { mutableStateOf(initialDraft?.operatingHours.orEmpty()) }
+    var phone by remember(initialPhone, initialDraft) { mutableStateOf(initialDraft?.phone?.ifBlank { initialPhone } ?: initialPhone) }
+    var whatsapp by remember(initialWhatsapp, initialDraft) { mutableStateOf(initialDraft?.whatsapp?.ifBlank { initialWhatsapp } ?: initialWhatsapp) }
+    var showPhone by remember(initialDraft) { mutableStateOf(initialDraft?.showPhone ?: false) }
+    var showWhatsapp by remember(initialDraft) { mutableStateOf(initialDraft?.showWhatsapp ?: false) }
     var appealReason by remember { mutableStateOf("") }
     var stateExpanded by remember { mutableStateOf(false) }
 

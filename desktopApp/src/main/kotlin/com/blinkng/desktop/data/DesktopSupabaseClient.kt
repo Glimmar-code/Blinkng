@@ -3286,6 +3286,48 @@ class DesktopSupabaseClient(
         } ?: throw IllegalStateException("Marketplace view was not recorded.")
     }
 
+    /** Desktop enrolment uses the same transactional application RPC as Android. */
+    suspend fun saveMarketSellerApplication(
+        storeName: String,
+        kind: String,
+        description: String,
+        category: String,
+        phone: String,
+        whatsapp: String,
+        stateName: String,
+        city: String,
+        university: String,
+        delivery: Boolean,
+        pickup: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        require(storeName.trim().length in 2..80)
+        require(description.trim().length in 20..1000)
+        require(university.trim().length >= 3)
+        val areas = JSONArray().apply { if (delivery) put(city.trim()) }
+        val payload = JSONObject()
+            .put("p_store_name", storeName.trim())
+            .put("p_kind", kind)
+            .put("p_logo_url", JSONObject.NULL)
+            .put("p_banner_url", JSONObject.NULL)
+            .put("p_description", description.trim())
+            .put("p_state", stateName.trim())
+            .put("p_city", city.trim())
+            .put("p_university", university.trim())
+            .put("p_pickup_location", if (pickup) city.trim() else "")
+            .put("p_categories", JSONArray().put(category))
+            .put("p_delivery", delivery)
+            .put("p_pickup", pickup)
+            .put("p_delivery_areas", areas)
+            .put("p_delivery_fee", 0)
+            .put("p_operating_hours", "")
+            .put("p_phone", phone.trim())
+            .put("p_whatsapp", whatsapp.trim())
+            .put("p_show_phone", false)
+            .put("p_show_whatsapp", false)
+            .put("p_submit", true)
+        rpcBoolean(postObject("/rest/v1/rpc/save_market_seller_application", payload))
+    }
+
     suspend fun registerVerifiedMarketSeller(
         storeName: String,
         phone: String,

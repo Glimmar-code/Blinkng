@@ -170,6 +170,7 @@ data class BlinkUiState(
     val isSellerActivationLoading: Boolean = false,
     val sellerApplicationStatus: String = "not_started",
     val sellerApplicationReviewReason: String = "",
+    val sellerApplicationDraft: SellerApplicationDraft? = null,
     val leaderboardUsers: List<LeaderboardUser> = emptyList(),
     val gameLeaderboardUsers: List<LeaderboardUser> = emptyList(),
     val conversations: List<ChatConversation> = emptyList(),
@@ -3684,6 +3685,36 @@ private suspend fun restoreSupabaseSession() {
     fun openCreatePost(open: Boolean) { _uiState.value = _uiState.value.copy(isCreatePostOpen = open) }
     fun openCreateStory(open: Boolean) { _uiState.value = _uiState.value.copy(isCreateStoryOpen = open) }
     fun openPostItem(open: Boolean) { _uiState.value = _uiState.value.copy(isPostItemOpen = open) }
+    private fun sellerApplicationDraftFromJson(json: JSONObject): SellerApplicationDraft {
+        fun readList(key: String): List<String> {
+            val values = json.optJSONArray(key) ?: return emptyList()
+            return (0 until values.length()).mapNotNull { index ->
+                values.optString(index).takeIf(String::isNotBlank)
+            }
+        }
+        return SellerApplicationDraft(
+            storeName = json.optString("store_name"),
+            sellerKind = json.optString("seller_kind", "individual"),
+            logoUrl = json.optString("logo_url"),
+            bannerUrl = json.optString("banner_url"),
+            description = json.optString("description"),
+            state = json.optString("state"),
+            city = json.optString("city"),
+            university = json.optString("university"),
+            pickupLocation = json.optString("pickup_location"),
+            categories = readList("categories"),
+            offersDelivery = json.optBoolean("offers_delivery", false),
+            offersPickup = json.optBoolean("offers_pickup", true),
+            deliveryAreas = readList("delivery_areas"),
+            deliveryFee = json.optLong("delivery_fee", 0L),
+            operatingHours = json.optString("operating_hours"),
+            phone = json.optString("phone"),
+            whatsapp = json.optString("whatsapp"),
+            showPhone = json.optBoolean("show_phone", false),
+            showWhatsapp = json.optBoolean("show_whatsapp", false)
+        )
+    }
+
     fun openBecomeSeller(open: Boolean) {
         _uiState.value = _uiState.value.copy(isBecomeSellerOpen = open)
         if (open) {
@@ -3693,7 +3724,8 @@ private suspend fun restoreSupabaseSession() {
                     if (_uiState.value.myProfile.id == owner) {
                         _uiState.value = _uiState.value.copy(
                             sellerApplicationStatus = application.optString("status", "not_started"),
-                            sellerApplicationReviewReason = application.optString("review_reason", "")
+                            sellerApplicationReviewReason = application.optString("review_reason", ""),
+                            sellerApplicationDraft = application.takeIf { it.has("store_name") }?.let(::sellerApplicationDraftFromJson)
                         )
                     }
                 }.onFailure { Log.w(TAG, "MARKET_APPLICATION_LOAD failed", it) }
@@ -8168,6 +8200,7 @@ private suspend fun restoreSupabaseSession() {
                     myProfile = fresh ?: _uiState.value.myProfile,
                     sellerApplicationStatus = status,
                     sellerApplicationReviewReason = reason,
+                    sellerApplicationDraft = draft,
                     isSellerActivationLoading = false,
                     isBecomeSellerOpen = !submit,
                     showSellerCongratulationsDialog = submit

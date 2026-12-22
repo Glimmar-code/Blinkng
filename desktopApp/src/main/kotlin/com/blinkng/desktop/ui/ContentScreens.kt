@@ -2120,21 +2120,21 @@ fun MarketplaceScreen(state: DesktopAppState) {
                         Button(
                             enabled = !sellerSubmitting && sellerStore.trim().length >= 2 &&
                                 sellerUniversity.trim().length >= 3 && sellerState.trim().length >= 2 &&
-                                sellerCity.trim().length >= 2 && sellerPhone.length in 10..15 &&
-                                sellerWhatsapp.length in 10..15 && sellerDescription.trim().length >= 20 &&
+                                sellerCity.trim().length >= 2 &&
+                                (sellerPhone.isBlank() || sellerPhone.filter(Char::isDigit).length in 10..15) &&
+                                (sellerWhatsapp.isBlank() || sellerWhatsapp.filter(Char::isDigit).length in 10..15) &&
+                                sellerDescription.trim().length >= 20 &&
                                 sellerCategory.isNotBlank() && (sellerDelivery || sellerPickup),
                             onClick = {
                                 sellerSubmitting = true
                                 scope.launch {
                                     runCatching {
-                                        val registered = state.client.registerVerifiedMarketSeller(
-                                            sellerStore,sellerPhone,sellerWhatsapp,sellerState,sellerCity,sellerUniversity
+                                        val submitted = state.client.saveMarketSellerApplication(
+                                            sellerStore,sellerKind,sellerDescription,sellerCategory,
+                                            sellerPhone,sellerWhatsapp,sellerState,sellerCity,sellerUniversity,
+                                            sellerDelivery,sellerPickup
                                         )
-                                        check(registered) { "Seller registration was not confirmed. Please try again." }
-                                        val profileCompleted = state.client.completeMarketSellerProfile(
-                                            sellerKind,sellerDescription,sellerCategory,sellerDelivery,sellerPickup
-                                        )
-                                        check(profileCompleted) { "Your seller account was created, but the seller profile could not be saved. Retry registration to finish setup." }
+                                        check(submitted) { "The seller application was not confirmed. Please retry; an unsuccessful attempt does not create a partial seller account." }
                                     }.onSuccess {
                                         sellerReady = true
                                         showSellerEnrollment = false
@@ -2147,7 +2147,7 @@ fun MarketplaceScreen(state: DesktopAppState) {
                                                 "An active Blue or Gold verification badge is required to register as a BLINK seller. Check your verification status and expiry date."
                                             serverMessage.contains("SELLER_REQUIRES_REVIEW", ignoreCase = true) ->
                                                 "Your seller account needs a review. Contact BLINK support for assistance."
-                                            serverMessage.contains("INVALID_SELLER_DETAILS", ignoreCase = true) ->
+                                            serverMessage.contains("INVALID_SELLER_DETAILS", ignoreCase = true) || serverMessage.contains("INCOMPLETE_SELLER_APPLICATION", ignoreCase = true) || serverMessage.contains("INVALID_SELLER_APPLICATION", ignoreCase = true) ->
                                                 "Some seller details are invalid. Check your phone numbers, location and store information."
                                             serverMessage.contains("AUTHENTICATION_REQUIRED", ignoreCase = true) ->
                                                 "Your session has expired. Sign in again and retry."
