@@ -4424,7 +4424,9 @@ suspend fun uploadPostMedia(
             streakDays = obj.optInt("streak", 0),
             coins = obj.optInt("coins", 0),
             bestStreak = obj.optInt("best_streak", 0),
-            verificationBadge = badge
+            verificationBadge = badge,
+            userId = obj.cleanString("user_id"),
+            verificationExpiresAtMillis = parseTimestampMillis(obj.cleanString("verification_expires_at"))
         )
     }
 

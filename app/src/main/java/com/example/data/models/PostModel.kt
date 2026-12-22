@@ -229,8 +229,15 @@ data class LeaderboardUser(
     val coins: Int = 0,
     val bestStreak: Int = 0,
     val verificationBadge: VerificationBadge = VerificationBadge.NONE,
-    val isVip: Boolean = false
-)
+    val isVip: Boolean = false,
+    val userId: String = "",
+    val verificationExpiresAtMillis: Long = 0L
+) {
+    fun hasActiveVerification(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        verificationBadge != VerificationBadge.NONE &&
+            (verificationExpiresAtMillis > nowMillis ||
+                (verificationBadge == VerificationBadge.GOLD && verificationExpiresAtMillis == 0L))
+}
 
 data class GameActionResult(
     val awardedScore: Int = 0,
