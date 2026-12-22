@@ -31,24 +31,32 @@ function safeError(error: unknown) {
   return json({ error: "PAYOUT_REQUEST_COULD_NOT_BE_COMPLETED" }, 503);
 }
 
+async function runtimeFlags() {
+  const { data, error } = await serviceClient().rpc("get_blink_contest_payout_runtime_flags");
+  if (error || !data) return { claimsEnabled: false, payoutsEnabled: false };
+  return {
+    claimsEnabled: data.claims_enabled === true,
+    payoutsEnabled: data.payouts_enabled === true,
+  };
+}
+
 async function financePayoutsEnabled() {
-  if (Deno.env.get("BLINK_CONTEST_PAYOUTS_ENABLED") !== "true") return false;
-  const { data, error } = await serviceClient().schema("private")
-    .from("blink_economy_config")
-    .select("bool_value")
-    .eq("key", "blink_contest_payouts_enabled")
-    .maybeSingle();
-  return !error && data?.bool_value === true;
+  const flags = await runtimeFlags();
+  return Deno.env.get("BLINK_CONTEST_PAYOUTS_ENABLED") === "true" && flags.payoutsEnabled;
 }
 
 async function claimsEnabled() {
-  if (Deno.env.get("BLINK_CONTEST_CLAIMS_ENABLED") !== "true") return false;
-  const { data, error } = await serviceClient().schema("private")
-    .from("blink_economy_config")
-    .select("bool_value")
-    .eq("key", "blink_contest_claims_enabled")
-    .maybeSingle();
-  return !error && data?.bool_value === true;
+  const flags = await runtimeFlags();
+  return Deno.env.get("BLINK_CONTEST_CLAIMS_ENABLED") === "true" && flags.claimsEnabled;
+}
+
+async function bankCatalog() {
+  const raw = await paystackApi("bank?country=nigeria&perPage=200");
+  const rows = Array.isArray(raw) ? raw : [];
+  return rows.filter((bank: any) =>
+    bank && typeof bank.name === "string" && typeof bank.code === "string" &&
+    bank.currency === "NGN" && bank.active !== false
+  );
 }
 
 async function resolvePaystackAccount(accountNumber: string, bankCode: string) {
@@ -88,12 +96,8 @@ Deno.serve(async (req: Request) => {
   try {
     if (action === "banks") {
       if (!await claimsEnabled()) return json({ error: "PRIZE_CLAIMS_NOT_ENABLED" }, 503);
-      const raw = await paystackApi("bank?country=nigeria&perPage=200");
-      const rows = Array.isArray(raw) ? raw : [];
-      const banks = rows.filter((bank: any) =>
-        bank && typeof bank.name === "string" && typeof bank.code === "string" &&
-        bank.currency === "NGN" && bank.active !== false
-      ).map((bank: any) => ({ name: bank.name, code: bank.code }))
+      const banks = (await bankCatalog())
+        .map((bank: any) => ({ name: bank.name, code: bank.code }))
         .sort((a: any, b: any) => a.name.localeCompare(b.name));
       return json({ banks });
     }
@@ -109,6 +113,8 @@ Deno.serve(async (req: Request) => {
       if (!/^[A-Za-z0-9_-]{2,20}$/.test(bankCode) || !/^\d{10}$/.test(accountNumber)) {
         return json({ error: "CHECK_BANK_AND_10_DIGIT_ACCOUNT_NUMBER" }, 400);
       }
+      const bank = (await bankCatalog()).find((item: any) => String(item.code) === bankCode);
+      if (!bank) return json({ error: "SELECT_A_VALID_NIGERIAN_BANK" }, 400);
 
       const { data: prize, error: prizeError } = await caller.rpc(
         "get_blink_contest_prize_claim_context",
@@ -125,7 +131,7 @@ Deno.serve(async (req: Request) => {
           account_name: resolved.accountName,
           masked_account: maskedAccount(accountNumber),
           bank_code: bankCode,
-          bank_name: typeof body.bankName === "string" ? body.bankName.trim().slice(0, 100) : "",
+          bank_name: String(bank.name),
         });
       }
 
@@ -134,8 +140,7 @@ Deno.serve(async (req: Request) => {
       if (!confirmedName || normalizeName(confirmedName) !== normalizeName(resolved.accountName)) {
         return json({ error: "ACCOUNT_NAME_CONFIRMATION_MISMATCH", account_name: resolved.accountName }, 409);
       }
-      const bankName = typeof body.bankName === "string" ? body.bankName.trim().slice(0, 100) : "";
-      if (bankName.length < 2) return json({ error: "SELECT_A_VALID_BANK" }, 400);
+      const bankName = String(bank.name);
 
       const recipient = await paystackApi("transferrecipient", "POST", {
         type: "nuban",
