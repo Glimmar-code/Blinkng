@@ -1,10 +1,13 @@
 package com.example.items
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.example.util.safeBoolean
 import com.example.util.safeInt
 import com.example.util.safeLong
 import com.example.util.safeString
+import org.json.JSONArray
+import org.json.JSONObject
 
 object BlinkItemPreferences {
     private const val PREFS = "blink_items"
@@ -26,6 +29,7 @@ object BlinkItemPreferences {
     private const val LAST_STEP_DATE = "last_step_date"
     private const val LAST_STEP_MILESTONE = "last_step_milestone"
     private const val LAST_STEP_MILESTONE_DATE = "last_step_milestone_date"
+    private const val STEP_HISTORY_JSON = "step_history_json"
     private const val STEP_SENSOR_DATE = "step_sensor_date"
     private const val STEP_SENSOR_BASE = "step_sensor_base"
     private const val STEP_SENSOR_LAST_RAW = "step_sensor_last_raw"
@@ -121,12 +125,46 @@ object BlinkItemPreferences {
     fun lastWeatherFetchMillis(context: Context): Long =
         prefs(context).safeLong(LAST_WEATHER_FETCH_MS, 0L)
 
+    @Synchronized
     fun saveStepSnapshot(context: Context, date: String, steps: Long) {
-        prefs(context).edit()
+        val p = prefs(context)
+        val safeSteps = steps.coerceAtLeast(0L)
+        val history = BlinkItemsPolicy.updateStepHistory(readStepHistory(p), date, safeSteps)
+        p.edit()
             .putString(LAST_STEP_DATE, date)
-            .putLong(LAST_STEP_COUNT, steps.coerceAtLeast(0L))
+            .putLong(LAST_STEP_COUNT, safeSteps)
+            .putString(STEP_HISTORY_JSON, encodeStepHistory(history))
             .apply()
     }
+
+    /** Local-only snapshots; days without tracking are intentionally absent, not zero. */
+    fun stepHistory(context: Context): List<BlinkDailyStepSummary> = readStepHistory(prefs(context))
+
+    private fun readStepHistory(prefs: SharedPreferences): List<BlinkDailyStepSummary> {
+        val raw = prefs.safeString(STEP_HISTORY_JSON, "").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val date = item.optString("date").trim()
+                    val steps = item.optLong("steps", -1L)
+                    if (date.isNotBlank() && steps >= 0L) {
+                        runCatching { java.time.LocalDate.parse(date) }.getOrNull()
+                            ?.let { add(BlinkDailyStepSummary(date, steps)) }
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeStepHistory(history: List<BlinkDailyStepSummary>): String =
+        JSONArray().apply {
+            history.forEach { item ->
+                put(JSONObject().put("date", item.date).put("steps", item.steps))
+            }
+        }.toString()
 
     fun lastStepDate(context: Context): String = prefs(context).safeString(LAST_STEP_DATE, "").orEmpty()
 
@@ -159,57 +197,35 @@ object BlinkItemPreferences {
         cumulativeCounter: Long
     ): Long {
         val p = prefs(context)
-        val raw = cumulativeCounter.coerceAtLeast(0L)
         val sensorDate = p.safeString(STEP_SENSOR_DATE, "").orEmpty()
-        val previousBase = p.safeLong(STEP_SENSOR_BASE, raw)
-        val previousRaw = p.safeLong(STEP_SENSOR_LAST_RAW, raw)
-        val previousOffset = p.safeLong(STEP_SENSOR_OFFSET, 0L).coerceAtLeast(0L)
-
-        val base: Long
-        val offset: Long
-        val steps: Long
-
-        when {
-            sensorDate.isBlank() -> {
-                base = raw
-                offset = 0L
-                steps = 0L
-            }
-
-            sensorDate != date -> {
-                // The periodic worker normally samples within about 15 minutes of midnight.
-                // Using the previous sample as the new baseline avoids discarding all steps
-                // taken just after midnight while keeping the estimate bounded.
-                base = if (raw >= previousRaw) previousRaw else raw
-                offset = 0L
-                steps = (raw - base).coerceAtLeast(0L)
-            }
-
-            raw < previousRaw -> {
-                // TYPE_STEP_COUNTER resets after reboot. Preserve today's already-counted
-                // steps, then continue from the new boot's counter.
-                base = raw
-                offset = p.safeLong(LAST_STEP_COUNT, 0L).coerceAtLeast(0L)
-                steps = offset
-            }
-
-            else -> {
-                base = previousBase.coerceAtMost(raw)
-                offset = previousOffset
-                steps = (offset + (raw - base)).coerceAtLeast(0L)
-            }
+        val previous = sensorDate.takeIf { it.isNotBlank() }?.let {
+            BlinkStepCounterState(
+                date = it,
+                base = p.safeLong(STEP_SENSOR_BASE, cumulativeCounter).coerceAtLeast(0L),
+                lastRaw = p.safeLong(STEP_SENSOR_LAST_RAW, cumulativeCounter).coerceAtLeast(0L),
+                offset = p.safeLong(STEP_SENSOR_OFFSET, 0L).coerceAtLeast(0L)
+            )
         }
+        val update = BlinkItemsPolicy.updateStepCounter(
+            date = date,
+            cumulativeCounter = cumulativeCounter,
+            previous = previous,
+            lastRecordedSteps = p.safeLong(LAST_STEP_COUNT, 0L)
+        )
+        val state = update.state
+        val history = BlinkItemsPolicy.updateStepHistory(readStepHistory(p), date, update.steps)
 
         p.edit()
-            .putString(STEP_SENSOR_DATE, date)
-            .putLong(STEP_SENSOR_BASE, base)
-            .putLong(STEP_SENSOR_LAST_RAW, raw)
-            .putLong(STEP_SENSOR_OFFSET, offset)
+            .putString(STEP_SENSOR_DATE, state.date)
+            .putLong(STEP_SENSOR_BASE, state.base)
+            .putLong(STEP_SENSOR_LAST_RAW, state.lastRaw)
+            .putLong(STEP_SENSOR_OFFSET, state.offset)
             .putString(LAST_STEP_DATE, date)
-            .putLong(LAST_STEP_COUNT, steps)
+            .putLong(LAST_STEP_COUNT, update.steps)
+            .putString(STEP_HISTORY_JSON, encodeStepHistory(history))
             .apply()
 
-        return steps
+        return update.steps
     }
 
     fun lastWeatherAlertId(context: Context): String =
