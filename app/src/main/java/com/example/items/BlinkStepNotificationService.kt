@@ -95,6 +95,9 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
     private val periodicUpdate = object : Runnable {
         override fun run() {
             if (!shouldRun()) {
+                if (!canPostStepNotifications(this@BlinkStepNotificationService)) {
+                    BlinkItemPreferences.setStepNotificationEnabled(this@BlinkStepNotificationService, false)
+                }
                 stopTracking()
                 return
             }
