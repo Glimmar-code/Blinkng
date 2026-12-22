@@ -5620,6 +5620,50 @@ suspend fun uploadPostMedia(
         }
     }
 
+    /** Atomically saves seller identity, fulfilment and the pending merchant review. */
+    suspend fun submitMarketSellerApplication(
+        storeName: String,
+        phone: String,
+        whatsapp: String,
+        state: String,
+        city: String,
+        university: String,
+        kind: String,
+        description: String,
+        category: String,
+        delivery: Boolean,
+        pickup: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("p_store_name", storeName.trim())
+            .put("p_phone", phone.trim())
+            .put("p_whatsapp", whatsapp.trim())
+            .put("p_state", state.trim())
+            .put("p_city", city.trim())
+            .put("p_university", university.trim())
+            .put("p_kind", kind)
+            .put("p_description", description.trim())
+            .put("p_categories", JSONArray().put(category))
+            .put("p_delivery", delivery)
+            .put("p_pickup", pickup)
+            .put("p_logo_url", JSONObject.NULL)
+        executeRequest(
+            newRequestBuilder("/rest/v1/rpc/submit_market_seller_application", true)
+                .post(payload.toString().toRequestBody(jsonMediaType)).build()
+        ).use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException(
+                    parseSupabaseError(raw, "Seller application failed (HTTP ${response.code}).")
+                )
+            }
+            if (raw.trim().trim('"') != "true") {
+                throw IllegalStateException("The server did not confirm your seller application.")
+            }
+            true
+        }
+    }
+
     suspend fun requestMarketModerationReview(itemId: String, reason: String): Boolean =
         withContext(Dispatchers.IO) {
             if (!isValidUuid(itemId) || reason.trim().length !in 15..1000) {

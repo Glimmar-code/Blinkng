@@ -8233,12 +8233,13 @@ private suspend fun restoreSupabaseSession() {
                 university = cleanUni,
                 currentCityState = listOf(city.trim(), state.trim()).joinToString(", ")
             )
-            val registrationResult = runCatching {
-                supabaseService.registerVerifiedMarketSeller(
-                    cleanStore, phone, whatsapp, state, city, cleanUni
+            val applicationResult = runCatching {
+                supabaseService.submitMarketSellerApplication(
+                    cleanStore, phone, whatsapp, state, city, cleanUni,
+                    sellerKind, businessDescription, productCategory, delivery, pickup
                 )
             }
-            val registered = registrationResult.getOrElse { failure ->
+            val submitted = applicationResult.getOrElse { failure ->
                 _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
                 val serverMessage = failure.message.orEmpty()
                 showToast(
@@ -8248,33 +8249,19 @@ private suspend fun restoreSupabaseSession() {
                         serverMessage.contains("SELLER_REQUIRES_REVIEW", ignoreCase = true) ->
                             "Your seller account needs a review. Contact BLINK support for assistance."
                         serverMessage.contains("INVALID_SELLER_DETAILS", ignoreCase = true) ->
-                            "Some seller details are invalid. Check your phone numbers, state, city and university."
+                            "Check your store name, contact numbers, state, city and university."
+                        serverMessage.contains("INVALID_SELLER_PROFILE", ignoreCase = true) ->
+                            "Check your seller type, store description, category and pickup/delivery options."
                         serverMessage.contains("AUTHENTICATION_REQUIRED", ignoreCase = true) ->
                             "Your session has expired. Sign in again and retry."
-                        else -> serverMessage.ifBlank { "Seller registration failed. Please try again." }
+                        else -> serverMessage.ifBlank { "Seller application failed. Please try again." }
                     }
                 )
                 return@launch
             }
-            if (!registered) {
+            if (!submitted) {
                 _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast("Seller registration was not confirmed. Please try again.")
-                return@launch
-            }
-            val profileResult = runCatching {
-                supabaseService.completeMarketSellerProfile(
-                    sellerKind, businessDescription, productCategory, delivery, pickup
-                )
-            }
-            val profileCompleted = profileResult.getOrElse { failure ->
-                _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast(failure.message?.takeIf(String::isNotBlank)
-                    ?: "Seller profile setup failed. Please try again.")
-                return@launch
-            }
-            if (!profileCompleted) {
-                _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast("Your seller account was created, but the seller profile could not be saved. Retry to finish setup.")
+                showToast("BLINK did not confirm your seller application. Please retry.")
                 return@launch
             }
             val fresh = runCatching { profileRepository.fetchById(current.id) }.getOrNull()
