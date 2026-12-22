@@ -32,9 +32,8 @@ internal fun resolvedFeedAuthorId(post: FeedPost, profile: UserProfile?): String
 internal fun resolvedFeedAuthorBadge(
     post: FeedPost,
     profile: UserProfile?
-): VerificationBadge = profile?.verificationBadge ?: when {
-    post.verificationBadge != VerificationBadge.NONE -> post.verificationBadge
-    post.isVerified -> VerificationBadge.BLUE
+): VerificationBadge = profile?.effectiveVerificationBadge() ?: when {
+    post.hasActiveVerification() -> post.verificationBadge
     else -> VerificationBadge.NONE
 }
 
