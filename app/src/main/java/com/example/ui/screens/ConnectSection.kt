@@ -229,7 +229,7 @@ fun ConnectSection(
             val matchesFilter = when (filter) {
                 LivePeopleFilter.ALL -> true
                 LivePeopleFilter.ONLINE -> isLiveDataAvailable && profile.onlineNow
-                LivePeopleFilter.VERIFIED -> profile.verificationBadge != VerificationBadge.NONE
+                LivePeopleFilter.VERIFIED -> profile.hasActiveMarketVerification()
                 LivePeopleFilter.SAME_CAMPUS -> myCampus.isNotBlank() &&
                     !myCampus.equals("null", ignoreCase = true) &&
                     profile.university.equals(myCampus, ignoreCase = true)

@@ -171,10 +171,10 @@ internal fun BlinkReferenceProfileDashboard(
                             color = ink, fontWeight = FontWeight.Black, fontSize = 17.sp,
                             maxLines = 2, overflow = TextOverflow.Ellipsis
                         )
-                        if (profile.verificationBadge != VerificationBadge.NONE) {
+                        if (profile.hasActiveMarketVerification()) {
                             Spacer(Modifier.width(5.dp))
                             com.example.ui.components.VerifiedMark(
-                                badge = profile.verificationBadge, size = 18.dp
+                                badge = profile.effectiveVerificationBadge(), size = 18.dp
                             )
                         }
                     }
@@ -264,7 +264,7 @@ internal fun BlinkReferenceProfileDashboard(
                             color = ink, fontWeight = FontWeight.Black, fontSize = if (compactProfile) 17.sp else 19.sp,
                             maxLines = if (compactProfile) 2 else 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false))
-                        if (profile.verificationBadge != VerificationBadge.NONE) {
+                        if (profile.hasActiveMarketVerification()) {
                             Spacer(Modifier.width(5.dp))
                             com.example.ui.components.VerifiedMark(
                                 badge = profile.verificationBadge, size = 18.dp
