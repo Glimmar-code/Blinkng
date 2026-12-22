@@ -5851,11 +5851,7 @@ private suspend fun restoreSupabaseSession() {
         }
     }
 
-    /**
-     * Images are staged in app-private durable storage, then delivered through
-     * WorkManager only when the device has internet. Unique names plus the
-     * server-provided client UUID prevent duplicate message rows on retries.
-     */
+    /** Restore durable non-image attachment metadata so cancel/retry still works after restart. */
     private fun enqueueImageAttachment(partner: String, tempId: String, pending: PendingAttachment) {
         viewModelScope.launch(Dispatchers.IO) {
             val messageId = tempId.removePrefix("temp_attachment_")

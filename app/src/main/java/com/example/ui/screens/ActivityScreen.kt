@@ -505,17 +505,11 @@ fun ActivityScreen(
                                                             locallyArchivedIds = locallyArchivedIds - item.id
                                                             onRefresh()
                                                         } else {
-                                                            snackbarHostState.showSnackbar(
-                                                                message = "Could not restore notification."
-                                                            )
+                                                            snackbarHostState.showSnackbar(message = "Could not restore notification.")
                                                         }
-                                                    } else {
-                                                        onRefresh()
-                                                    }
+                                                    } else onRefresh()
                                                 } else {
-                                                    snackbarHostState.showSnackbar(
-                                                        message = "Could not archive notification."
-                                                    )
+                                                    snackbarHostState.showSnackbar(message = "Could not archive notification.")
                                                 }
                                             }
                                         }
