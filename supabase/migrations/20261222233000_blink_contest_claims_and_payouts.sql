@@ -661,4 +661,78 @@ create trigger blink_contest_prize_claim_delete_guard
   for each row execute function private.prevent_claimed_blink_contest_prize_delete();
 
 
+
+-- Keep public contest results useful while exposing no bank destination fields.
+create or replace function public.get_blink_contest(p_contest_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare c public.blink_contests%rowtype; v_top jsonb; v_myrank integer;
+  v_entry uuid; v_vote uuid; v_total integer; v_winners jsonb;
+begin
+  select * into c from public.blink_contests where id=p_contest_id
+    and status in ('published','paused','completed','cancelled')
+    and (status<>'cancelled' or has_been_published);
+  if not found then raise exception 'CONTEST_NOT_AVAILABLE'; end if;
+  with scores as (
+    select e.id,e.user_id,e.statement,e.media_url,e.submitted_at,
+      count(v.id) filter(where v.review_status='valid')::integer votes
+    from public.blink_contest_entries e
+    left join public.blink_contest_votes v on v.entry_id=e.id
+    where e.contest_id=p_contest_id and e.status='approved'
+    group by e.id
+  ), ranking as (
+    select s.*,row_number() over(order by votes desc,submitted_at asc,id asc)::integer rank
+    from scores s
+  )
+  select coalesce((select jsonb_agg(jsonb_build_object(
+      'id',r.id,'user_id',r.user_id,'username',p.username,'full_name',p.full_name,
+      'avatar_url',p.avatar_url,'statement',r.statement,'media_url',r.media_url,
+      'votes',r.votes,'rank',r.rank,
+      'rank_delta',(select b.rank-r.rank from public.blink_contest_rank_baselines b
+        where b.contest_id=p_contest_id and b.entry_id=r.id)
+    ) order by r.rank) from ranking r left join public.profiles p on p.id=r.user_id
+      where r.rank<=20),'[]'::jsonb),
+    (select rank from ranking where user_id=auth.uid()),
+    (select count(*)::integer from ranking)
+  into v_top,v_myrank,v_total;
+
+  select id into v_entry from public.blink_contest_entries
+    where contest_id=p_contest_id and user_id=auth.uid();
+  select entry_id into v_vote from public.blink_contest_votes
+    where contest_id=p_contest_id and voter_id=auth.uid();
+  if c.status='completed' and now()>=c.results_at then
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'place',w.place,'user_id',w.user_id,'username',p.username,
+      'avatar_url',p.avatar_url,'prize_amount',w.amount_ngn,
+      'payment_status',w.payment_status,
+      'claim_status',coalesce(cl.status,'claim_required'),
+      'announced_at',w.announced_at
+    ) order by w.place),'[]'::jsonb) into v_winners
+    from public.blink_contest_prizes w
+    left join public.profiles p on p.id=w.user_id
+    left join public.blink_contest_prize_claims cl on cl.prize_id=w.id
+    where w.contest_id=p_contest_id;
+  else
+    v_winners := '[]'::jsonb;
+  end if;
+  return jsonb_build_object(
+    'contest',(select value from jsonb_array_elements(public.list_blink_contests()) j(value)
+      where value->>'id'=p_contest_id::text limit 1),
+    'leaderboard',v_top,'my_rank',v_myrank,
+    'my_rank_delta',(select b.rank-v_myrank from public.blink_contest_rank_baselines b
+      where b.contest_id=p_contest_id and b.entry_id=v_entry),
+    'my_entry_id',v_entry,'my_vote_entry_id',v_vote,'total_ranked',v_total,
+    'my_entry_status',(select status from public.blink_contest_entries where id=v_entry),
+    'winners',v_winners
+  );
+end;
+$fn$;
+revoke all on function public.get_blink_contest(uuid) from public, anon;
+grant execute on function public.get_blink_contest(uuid) to authenticated;
+
+
 commit;
