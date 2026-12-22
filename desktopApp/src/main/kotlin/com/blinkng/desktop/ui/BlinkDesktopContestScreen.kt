@@ -1026,6 +1026,9 @@ fun BlinkDesktopContestAdminScreen(state: DesktopAppState) {
     var previewEntryMedia by remember { mutableStateOf<String?>(null) }
     var paymentReference by remember { mutableStateOf("") }
     var paymentNote by remember { mutableStateOf("") }
+    var payoutRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var payoutFinanceAccess by remember { mutableStateOf(false) }
+    var payoutApprovalReason by remember { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -1070,6 +1073,8 @@ fun BlinkDesktopContestAdminScreen(state: DesktopAppState) {
         entries = emptyList()
         appeals = emptyList()
         insights = null
+        payoutRows = emptyList()
+        payoutFinanceAccess = false
         inspectId?.let { id ->
             runCatching { api.adminContestAppeals(id) }
                 .onSuccess { appeals = it.rows(); appealReviewError = "" }
@@ -1078,6 +1083,9 @@ fun BlinkDesktopContestAdminScreen(state: DesktopAppState) {
                 .onFailure { message = it.message.orEmpty() }
             runCatching { api.adminContestInsights(id) }.onSuccess { insights = it }
                 .onFailure { message = it.message.orEmpty() }
+            runCatching { api.adminContestPayouts() }
+                .onSuccess { payoutRows = it.rows(); payoutFinanceAccess = true }
+                .onFailure { payoutRows = emptyList(); payoutFinanceAccess = false }
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
