@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS public.market_university_requests (
 );
 ALTER TABLE public.market_university_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.market_university_requests FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON public.market_university_requests FROM service_role;
 GRANT SELECT ON public.market_university_requests TO authenticated;
 DROP POLICY IF EXISTS market_university_request_owner_read ON public.market_university_requests;
 CREATE POLICY market_university_request_owner_read ON public.market_university_requests
