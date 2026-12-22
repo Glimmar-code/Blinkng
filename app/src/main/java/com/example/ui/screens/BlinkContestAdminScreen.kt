@@ -98,6 +98,10 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
     var previewEntryMedia by remember { mutableStateOf<String?>(null) }
     var pendingContestDecision by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingContestError by remember { mutableStateOf<String?>(null) }
+    var winnerOverrideOpen by remember { mutableStateOf(false) }
+    var winnerOverrideReason by remember { mutableStateOf("") }
+    val winnerOverrideEntries = remember { mutableStateListOf<String>() }
+    var winnerOverrideError by remember { mutableStateOf<String?>(null) }
 
     var topicRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var topicsLoading by remember { mutableStateOf(false) }
@@ -724,6 +728,23 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
         }
         if (selectedContest != null) item {
             Text("Prize payment ledger",style=MaterialTheme.typography.titleLarge)
+            val activeContestStatus = contests.firstOrNull { it.optString("id") == selectedContest }
+                ?.optString("status").orEmpty()
+            if (activeContestStatus == "completed") {
+                val prizeRows = insights?.optJSONArray("prizes")?.contestObjects().orEmpty()
+                val payoutLocked = prizeRows.any { it.optString("payment_status") in listOf("processing", "paid") }
+                Text("Winner corrections are audited and allowed only before any prize payment starts.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(enabled = !busy && !payoutLocked && entries.any { it.optString("status") == "approved" },
+                    onClick = {
+                        winnerOverrideEntries.clear()
+                        winnerOverrideReason = ""
+                        winnerOverrideError = null
+                        winnerOverrideOpen = true
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Correct contest winners") }
+                if (payoutLocked) Text("Winner correction is locked because a prize is processing or paid.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
             Text("Record confirmed external payments only. This does not send funds.",
                 style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(value=paymentReference,onValueChange={paymentReference=it.take(150)},
@@ -915,6 +936,68 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
                     pendingEntryDecision = null
                     pendingEntryReason = ""
                 }) { Text("Go back") }
+            }
+        )
+    }
+    if (winnerOverrideOpen) {
+        val eligible = entries.filter { it.optString("status") == "approved" }
+        AlertDialog(
+            onDismissRequest = { if (!busy) winnerOverrideOpen = false },
+            title = { Text("Correct contest winners") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Choose up to three approved contestants. Their selection order assigns first, second and third place. Supabase checks prize eligibility and payment locks again.")
+                    eligible.forEach { candidate ->
+                        val id = candidate.optString("id")
+                        val selected = id in winnerOverrideEntries
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = selected, enabled = selected || winnerOverrideEntries.size < 3,
+                                onCheckedChange = { checked ->
+                                    if (checked && id !in winnerOverrideEntries && winnerOverrideEntries.size < 3) winnerOverrideEntries.add(id)
+                                    else winnerOverrideEntries.remove(id)
+                                })
+                            Column(Modifier.weight(1f)) {
+                                Text("@" + candidate.optString("username"), fontWeight = FontWeight.SemiBold)
+                                Text(candidate.optString("statement"), style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                            }
+                            if (selected) Text("#" + (winnerOverrideEntries.indexOf(id) + 1),
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    OutlinedTextField(value = winnerOverrideReason,
+                        onValueChange = { winnerOverrideReason = it.take(500) },
+                        label = { Text("Audit reason (10–500 characters)") }, minLines = 2,
+                        modifier = Modifier.fillMaxWidth())
+                    winnerOverrideError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && winnerOverrideEntries.isNotEmpty() && winnerOverrideReason.trim().length in 10..500,
+                    onClick = {
+                        val winners = JSONArray()
+                        winnerOverrideEntries.forEachIndexed { index, entryId ->
+                            winners.put(JSONObject().put("place", index + 1).put("entry_id", entryId))
+                        }
+                        busy = true
+                        winnerOverrideError = null
+                        scope.launch {
+                            api.adminOverrideWinners(selectedContest.orEmpty(), winners, winnerOverrideReason)
+                                .onSuccess {
+                                    message = "Winner correction saved to the audit trail."
+                                    winnerOverrideOpen = false
+                                    winnerOverrideEntries.clear()
+                                    winnerOverrideReason = ""
+                                    revision++
+                                }.onFailure {
+                                    winnerOverrideError = it.message ?: "Winner correction failed."
+                                }
+                            busy = false
+                        }
+                    }) { Text(if (busy) "Saving…" else "Save audited correction") }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { winnerOverrideOpen = false }) { Text("Cancel") }
             }
         )
     }
