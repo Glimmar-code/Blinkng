@@ -1,0 +1,480 @@
+-- BLINK Contest winner claims, official payout inbox and Paystack transfer ledger.
+-- Bank account numbers are passed directly to Paystack for resolution/recipient creation.
+-- BLINK stores only the provider recipient code, verified name and a masked account.
+-- Automatic transfers are fail-closed until merchant/configuration and acceptance tests pass.
+
+begin;
+
+create table if not exists public.blink_contest_prize_claims (
+  prize_id uuid primary key references public.blink_contest_prizes(id) on delete restrict,
+  contest_id uuid not null references public.blink_contests(id) on delete restrict,
+  user_id uuid not null references auth.users(id) on delete restrict,
+  bank_code text not null check(length(bank_code) between 2 and 20),
+  bank_name text not null check(length(trim(bank_name)) between 2 and 100),
+  account_name text not null check(length(trim(account_name)) between 2 and 120),
+  masked_account text not null check(masked_account ~ '^••••[0-9]{4}$'),
+  provider_recipient_code text not null unique check(provider_recipient_code ~ '^RCP_[A-Za-z0-9]+$'),
+  status text not null default 'verified'
+    check(status in ('verified','approved','submitted','processing','paid','failed','rejected')),
+  approval_reason text,
+  approved_by uuid references auth.users(id),
+  approved_at timestamptz,
+  provider_transfer_reference text unique,
+  provider_transfer_id text,
+  transfer_attempt integer not null default 0 check(transfer_attempt >= 0),
+  submitted_at timestamptz,
+  paid_at timestamptz,
+  failed_at timestamptz,
+  failure_code text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(prize_id, user_id)
+);
+alter table public.blink_contest_prize_claims enable row level security;
+revoke all on public.blink_contest_prize_claims from public, anon, authenticated;
+grant select, insert, update on public.blink_contest_prize_claims to service_role;
+create index if not exists blink_contest_prize_claims_finance_idx
+  on public.blink_contest_prize_claims(status, created_at desc);
+
+create table if not exists private.blink_contest_payout_audit (
+  id uuid primary key default gen_random_uuid(),
+  prize_id uuid not null references public.blink_contest_prizes(id) on delete restrict,
+  contest_id uuid not null references public.blink_contests(id) on delete restrict,
+  actor_id uuid references auth.users(id),
+  event text not null check(event in ('claim_verified','approved','submitted','processing','paid','failed','reversed','manual_note')),
+  provider_reference text,
+  note text,
+  created_at timestamptz not null default now()
+);
+revoke all on private.blink_contest_payout_audit from public, anon, authenticated;
+
+create table if not exists public.blink_contest_payout_messages (
+  id uuid primary key default gen_random_uuid(),
+  prize_id uuid not null unique references public.blink_contest_prizes(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  contest_id uuid not null references public.blink_contests(id) on delete cascade,
+  sender_label text not null default 'BLINK Payouts',
+  sender_is_official boolean not null default true check(sender_is_official),
+  title text not null,
+  body text not null,
+  message_kind text not null default 'winner_congratulations'
+    check(message_kind in ('winner_congratulations','claim_received','payment_processing','payment_paid','payment_failed','results_corrected')),
+  created_at timestamptz not null default now(),
+  read_at timestamptz
+);
+alter table public.blink_contest_payout_messages enable row level security;
+revoke all on public.blink_contest_payout_messages from public, anon;
+grant select on public.blink_contest_payout_messages to authenticated;
+drop policy if exists blink_contest_payout_messages_read_own on public.blink_contest_payout_messages;
+create policy blink_contest_payout_messages_read_own
+  on public.blink_contest_payout_messages for select to authenticated
+  using(user_id = (select auth.uid()));
+
+-- Finance is a distinct privilege. A normal contest moderator cannot approve or execute cash prizes.
+create or replace function private.require_blink_contest_finance_admin()
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'AUTH_REQUIRED' using errcode='42501'; end if;
+  if not exists (
+    select 1 from private.admin_roles r
+    where r.user_id = v_uid
+      and (r.role = 'owner' or 'contest_payouts' = any(r.permissions))
+      and (r.role = 'owner' or r.expires_at is null or r.expires_at > now())
+      and (r.suspended_until is null or r.suspended_until <= now())
+  ) then raise exception 'CONTEST_FINANCE_PERMISSION_REQUIRED' using errcode='42501'; end if;
+  return v_uid;
+end;
+$fn$;
+revoke all on function private.require_blink_contest_finance_admin() from public, anon, authenticated;
+
+-- The only claim data available to the winner is their own prize and their own redacted destination.
+create or replace function public.get_blink_contest_prize_claim_context(p_prize_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare v_uid uuid := auth.uid(); p public.blink_contest_prizes%rowtype; c public.blink_contests%rowtype;
+  cl public.blink_contest_prize_claims%rowtype;
+begin
+  if v_uid is null then raise exception 'AUTH_REQUIRED' using errcode='42501'; end if;
+  select * into p from public.blink_contest_prizes where id=p_prize_id and user_id=v_uid;
+  if not found then raise exception 'PRIZE_NOT_FOUND' using errcode='42501'; end if;
+  select * into c from public.blink_contests where id=p.contest_id;
+  if not found or c.status <> 'completed' or c.finalized_at is null or c.results_at > now()
+    then raise exception 'CONTEST_RESULTS_NOT_FINAL' using errcode='42501'; end if;
+  select * into cl from public.blink_contest_prize_claims where prize_id=p.id;
+  return jsonb_build_object(
+    'prize_id',p.id,'contest_id',p.contest_id,'contest_title',c.title,
+    'user_id',p.user_id,'place',p.place,'amount_ngn',p.amount_ngn,
+    'payment_status',p.payment_status,
+    'claim_status',case when cl.prize_id is null then 'claim_required' else cl.status end,
+    'bank_name',cl.bank_name,'account_name',cl.account_name,
+    'masked_account',cl.masked_account,'paid_at',cl.paid_at
+  );
+end;
+$fn$;
+revoke all on function public.get_blink_contest_prize_claim_context(uuid) from public, anon;
+grant execute on function public.get_blink_contest_prize_claim_context(uuid) to authenticated;
+
+create or replace function public.get_my_blink_contest_prize_claims(p_limit integer default 50)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'prize_id',p.id,'contest_id',p.contest_id,'contest_title',c.title,
+    'place',p.place,'amount_ngn',p.amount_ngn,'payment_status',p.payment_status,
+    'claim_status',coalesce(cl.status,'claim_required'),
+    'bank_name',cl.bank_name,'account_name',cl.account_name,
+    'masked_account',cl.masked_account,'provider_transfer_reference',cl.provider_transfer_reference,
+    'paid_at',cl.paid_at,'created_at',p.announced_at
+  ) order by p.announced_at desc),'[]'::jsonb)
+  from public.blink_contest_prizes p
+  join public.blink_contests c on c.id=p.contest_id
+  left join public.blink_contest_prize_claims cl on cl.prize_id=p.id
+  where p.user_id=(select auth.uid())
+    and c.status='completed' and c.finalized_at is not null and c.results_at<=now()
+  limit greatest(1,least(coalesce(p_limit,50),100));
+$fn$;
+revoke all on function public.get_my_blink_contest_prize_claims(integer) from public, anon;
+grant execute on function public.get_my_blink_contest_prize_claims(integer) to authenticated;
+
+create or replace function public.get_my_blink_contest_payout_messages(p_limit integer default 50)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',m.id,'prize_id',m.prize_id,'contest_id',m.contest_id,
+    'sender_label',m.sender_label,'sender_is_official',m.sender_is_official,
+    'title',m.title,'body',m.body,'message_kind',m.message_kind,
+    'created_at',m.created_at,'read_at',m.read_at
+  ) order by m.created_at desc),'[]'::jsonb)
+  from public.blink_contest_payout_messages m
+  where m.user_id=(select auth.uid())
+  limit greatest(1,least(coalesce(p_limit,50),100));
+$fn$;
+revoke all on function public.get_my_blink_contest_payout_messages(integer) from public, anon;
+grant execute on function public.get_my_blink_contest_payout_messages(integer) to authenticated;
+
+create or replace function public.mark_blink_contest_payout_message_read(p_message_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare v_uid uuid := auth.uid(); v_count integer;
+begin
+  if v_uid is null then raise exception 'AUTH_REQUIRED' using errcode='42501'; end if;
+  update public.blink_contest_payout_messages set read_at=coalesce(read_at,now())
+  where id=p_message_id and user_id=v_uid;
+  get diagnostics v_count = row_count;
+  return v_count=1;
+end;
+$fn$;
+revoke all on function public.mark_blink_contest_payout_message_read(uuid) from public, anon;
+grant execute on function public.mark_blink_contest_payout_message_read(uuid) to authenticated;
+
+-- Only the authenticated winner may begin a claim; the Edge Function re-resolves the
+-- account with Paystack and passes only the returned recipient code plus masked details here.
+create or replace function public.record_blink_contest_prize_claim(
+  p_prize_id uuid,p_user_id uuid,p_bank_code text,p_bank_name text,
+  p_account_name text,p_masked_account text,p_recipient_code text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare p public.blink_contest_prizes%rowtype; c public.blink_contests%rowtype;
+  existing public.blink_contest_prize_claims%rowtype;
+begin
+  if coalesce(current_setting('request.jwt.claim.role',true),'') <> 'service_role'
+    then raise exception 'SERVICE_ROLE_REQUIRED' using errcode='42501'; end if;
+  if p_bank_code !~ '^[A-Za-z0-9_-]{2,20}$' or
+    length(trim(coalesce(p_bank_name,''))) not between 2 and 100 or
+    length(trim(coalesce(p_account_name,''))) not between 2 and 120 or
+    p_masked_account !~ '^••••[0-9]{4}$' or
+    p_recipient_code !~ '^RCP_[A-Za-z0-9]+$'
+    then raise exception 'INVALID_VERIFIED_DESTINATION'; end if;
+  select * into p from public.blink_contest_prizes where id=p_prize_id and user_id=p_user_id for update;
+  if not found then raise exception 'PRIZE_NOT_FOUND'; end if;
+  select * into c from public.blink_contests where id=p.contest_id;
+  if not found or c.status<>'completed' or c.finalized_at is null or c.results_at>now()
+    then raise exception 'CONTEST_RESULTS_NOT_FINAL'; end if;
+  if p.payment_status in ('processing','paid') then raise exception 'PRIZE_PAYMENT_LOCKED'; end if;
+  select * into existing from public.blink_contest_prize_claims where prize_id=p_prize_id for update;
+  if found and existing.status not in ('verified','failed')
+    then raise exception 'CLAIM_ALREADY_LOCKED'; end if;
+  insert into public.blink_contest_prize_claims(
+    prize_id,contest_id,user_id,bank_code,bank_name,account_name,masked_account,
+    provider_recipient_code,status,updated_at
+  ) values(
+    p.id,p.contest_id,p.user_id,trim(p_bank_code),trim(p_bank_name),trim(p_account_name),
+    p_masked_account,p_recipient_code,'verified',now()
+  )
+  on conflict(prize_id) do update set
+    bank_code=excluded.bank_code,bank_name=excluded.bank_name,account_name=excluded.account_name,
+    masked_account=excluded.masked_account,provider_recipient_code=excluded.provider_recipient_code,
+    status='verified',failure_code=null,updated_at=now();
+  insert into private.blink_contest_payout_audit(prize_id,contest_id,actor_id,event,note)
+  values(p.id,p.contest_id,p.user_id,'claim_verified','Paystack account name and recipient verified; BLINK stores no full account number.');
+  update public.blink_contest_payout_messages set
+    message_kind='claim_received',
+    title='Prize claim received',
+    body='Your bank destination has been verified. Your prize is awaiting BLINK Finance approval.'
+  where prize_id=p.id;
+  return jsonb_build_object('status','verified','prize_id',p.id,'bank_name',trim(p_bank_name),
+    'account_name',trim(p_account_name),'masked_account',p_masked_account);
+end;
+$fn$;
+revoke all on function public.record_blink_contest_prize_claim(uuid,uuid,text,text,text,text,text) from public, anon, authenticated;
+grant execute on function public.record_blink_contest_prize_claim(uuid,uuid,text,text,text,text,text) to service_role;
+
+create or replace function public.admin_list_blink_contest_payouts(p_status text default null,p_limit integer default 100)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare v_admin uuid := private.require_blink_contest_finance_admin();
+begin
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'prize_id',p.id,'contest_id',p.contest_id,'contest_title',c.title,
+      'user_id',p.user_id,'username',u.username,'full_name',u.full_name,
+      'place',p.place,'amount_ngn',p.amount_ngn,'payment_status',p.payment_status,
+      'claim_status',cl.status,'bank_name',cl.bank_name,'account_name',cl.account_name,
+      'masked_account',cl.masked_account,'transfer_reference',cl.provider_transfer_reference,
+      'transfer_attempt',cl.transfer_attempt,'created_at',cl.created_at,
+      'approved_at',cl.approved_at,'submitted_at',cl.submitted_at,'paid_at',cl.paid_at,
+      'failure_code',cl.failure_code
+    ) order by cl.created_at asc),'[]'::jsonb)
+    from public.blink_contest_prize_claims cl
+    join public.blink_contest_prizes p on p.id=cl.prize_id
+    join public.blink_contests c on c.id=p.contest_id
+    join public.profiles u on u.id=cl.user_id
+    where p_status is null or cl.status=p_status
+    limit greatest(1,least(coalesce(p_limit,100),200))
+  );
+end;
+$fn$;
+revoke all on function public.admin_list_blink_contest_payouts(text,integer) from public, anon;
+grant execute on function public.admin_list_blink_contest_payouts(text,integer) to authenticated;
+
+create or replace function public.admin_approve_blink_contest_payout(p_prize_id uuid,p_reason text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare v_admin uuid := private.require_blink_contest_finance_admin();
+  cl public.blink_contest_prize_claims%rowtype; p public.blink_contest_prizes%rowtype;
+begin
+  if length(trim(coalesce(p_reason,''))) not between 8 and 300
+    then raise exception 'PAYOUT_APPROVAL_REASON_REQUIRED'; end if;
+  select * into p from public.blink_contest_prizes where id=p_prize_id for update;
+  if not found or p.payment_status not in ('pending','failed')
+    then raise exception 'PRIZE_NOT_APPROVABLE'; end if;
+  select * into cl from public.blink_contest_prize_claims where prize_id=p_prize_id for update;
+  if not found or cl.status not in ('verified','failed')
+    then raise exception 'VERIFIED_CLAIM_REQUIRED'; end if;
+  update public.blink_contest_prize_claims set status='approved',
+    approved_by=v_admin,approved_at=now(),approval_reason=trim(p_reason),
+    failure_code=null,updated_at=now()
+  where prize_id=p_prize_id;
+  insert into private.blink_contest_payout_audit(prize_id,contest_id,actor_id,event,note)
+  values(p.id,p.contest_id,v_admin,'approved',trim(p_reason));
+  return jsonb_build_object('prize_id',p.id,'status','approved');
+end;
+$fn$;
+revoke all on function public.admin_approve_blink_contest_payout(uuid,text) from public, anon;
+grant execute on function public.admin_approve_blink_contest_payout(uuid,text) to authenticated;
+
+-- Finance-only lookup used by the authenticated Edge Function immediately before transfer.
+create or replace function public.get_blink_contest_payout_transfer_request(p_prize_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare cl public.blink_contest_prize_claims%rowtype; p public.blink_contest_prizes%rowtype;
+begin
+  perform private.require_blink_contest_finance_admin();
+  select * into p from public.blink_contest_prizes where id=p_prize_id;
+  select * into cl from public.blink_contest_prize_claims where prize_id=p_prize_id;
+  if not found or cl.status<>'approved' or p.payment_status not in ('pending','failed')
+    then raise exception 'PAYOUT_NOT_APPROVED'; end if;
+  return jsonb_build_object('prize_id',p.id,'amount_kobo',p.amount_ngn::bigint*100,
+    'recipient_code',cl.provider_recipient_code,'claim_status',cl.status);
+end;
+$fn$;
+revoke all on function public.get_blink_contest_payout_transfer_request(uuid) from public, anon;
+grant execute on function public.get_blink_contest_payout_transfer_request(uuid) to authenticated;
+
+-- A transfer attempt is reserved before calling Paystack. An ambiguous timeout remains
+-- submitted and must be reconciled, never re-submitted under the same reference.
+create or replace function public.mark_blink_contest_payout_submitted(p_prize_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare cl public.blink_contest_prize_claims%rowtype; p public.blink_contest_prizes%rowtype;
+  v_ref text; v_attempt integer;
+begin
+  if coalesce(current_setting('request.jwt.claim.role',true),'') <> 'service_role'
+    then raise exception 'SERVICE_ROLE_REQUIRED' using errcode='42501'; end if;
+  select * into p from public.blink_contest_prizes where id=p_prize_id for update;
+  select * into cl from public.blink_contest_prize_claims where prize_id=p_prize_id for update;
+  if not found or cl.status<>'approved' or p.payment_status not in ('pending','failed')
+    then raise exception 'PAYOUT_NOT_APPROVED'; end if;
+  v_attempt:=cl.transfer_attempt+1;
+  v_ref:='blink-contest-'||replace(p_prize_id::text,'-','')||'-'||v_attempt::text;
+  update public.blink_contest_prize_claims set status='submitted',
+    transfer_attempt=v_attempt,provider_transfer_reference=v_ref,
+    submitted_at=now(),updated_at=now()
+  where prize_id=p_prize_id;
+  update public.blink_contest_prizes set payment_status='processing',
+    payment_reference=v_ref,processed_at=now()
+  where id=p_prize_id;
+  insert into private.blink_contest_payout_audit(prize_id,contest_id,event,provider_reference)
+  values(p.id,p.contest_id,'submitted',v_ref);
+  return jsonb_build_object('prize_id',p.id,'reference',v_ref,
+    'amount_kobo',p.amount_ngn::bigint*100,'recipient_code',cl.provider_recipient_code);
+end;
+$fn$;
+revoke all on function public.mark_blink_contest_payout_submitted(uuid) from public, anon, authenticated;
+grant execute on function public.mark_blink_contest_payout_submitted(uuid) to service_role;
+
+create or replace function public.mark_blink_contest_payout_processing(
+  p_prize_id uuid,p_transfer_id text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare v_count integer;
+begin
+  if coalesce(current_setting('request.jwt.claim.role',true),'') <> 'service_role'
+    then raise exception 'SERVICE_ROLE_REQUIRED' using errcode='42501'; end if;
+  update public.blink_contest_prize_claims set status='processing',
+    provider_transfer_id=left(coalesce(p_transfer_id,''),100),updated_at=now()
+  where prize_id=p_prize_id and status='submitted';
+  get diagnostics v_count=row_count;
+  insert into private.blink_contest_payout_audit(prize_id,contest_id,event,note)
+  select id,contest_id,'processing','Paystack accepted transfer for processing.'
+  from public.blink_contest_prizes where id=p_prize_id and v_count=1;
+  return v_count=1;
+end;
+$fn$;
+revoke all on function public.mark_blink_contest_payout_processing(uuid,text) from public, anon, authenticated;
+grant execute on function public.mark_blink_contest_payout_processing(uuid,text) to service_role;
+
+create or replace function public.reconcile_blink_contest_payout(
+  p_reference text,p_provider_status text,p_transfer_id text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare cl public.blink_contest_prize_claims%rowtype; p public.blink_contest_prizes%rowtype;
+  v_status text;
+begin
+  if coalesce(current_setting('request.jwt.claim.role',true),'') <> 'service_role'
+    then raise exception 'SERVICE_ROLE_REQUIRED' using errcode='42501'; end if;
+  if p_provider_status not in ('success','failed','reversed') then
+    raise exception 'INVALID_PROVIDER_STATUS'; end if;
+  select * into cl from public.blink_contest_prize_claims
+  where provider_transfer_reference=p_reference for update;
+  if not found then raise exception 'PAYOUT_REFERENCE_NOT_FOUND'; end if;
+  select * into p from public.blink_contest_prizes where id=cl.prize_id for update;
+  if cl.status='paid' and p_provider_status='success'
+    then return jsonb_build_object('status','paid','already_final',true); end if;
+  v_status:=case when p_provider_status='success' then 'paid' else 'failed' end;
+  update public.blink_contest_prize_claims set status=v_status,
+    provider_transfer_id=coalesce(left(p_transfer_id,100),provider_transfer_id),
+    paid_at=case when v_status='paid' then coalesce(paid_at,now()) else paid_at end,
+    failed_at=case when v_status='failed' then now() else failed_at end,
+    failure_code=case when v_status='failed' then p_provider_status else null end,
+    updated_at=now()
+  where prize_id=cl.prize_id;
+  update public.blink_contest_prizes set payment_status=v_status,
+    processed_at=now(),payment_reference=p_reference
+  where id=cl.prize_id;
+  insert into private.blink_contest_payout_audit(prize_id,contest_id,event,provider_reference,note)
+  values(p.id,p.contest_id,case when p_provider_status='reversed' then 'reversed' when v_status='paid' then 'paid' else 'failed' end,
+    p_reference,'Paystack transfer status independently verified.');
+  update public.blink_contest_payout_messages set
+    message_kind=case when v_status='paid' then 'payment_paid' else 'payment_failed' end,
+    title=case when v_status='paid' then 'Your prize has been paid' else 'Prize payment needs attention' end,
+    body=case when v_status='paid' then
+      'Paystack has confirmed your prize transfer. Keep this message as your payment confirmation.'
+      else 'Your prize transfer did not complete. BLINK Finance has been notified and will review the payout.'
+    end
+  where prize_id=cl.prize_id;
+  return jsonb_build_object('status',v_status,'prize_id',p.id);
+end;
+$fn$;
+revoke all on function public.reconcile_blink_contest_payout(text,text,text) from public, anon, authenticated;
+grant execute on function public.reconcile_blink_contest_payout(text,text,text) to service_role;
+
+-- Winner notice is queued transactionally and once per prize. This is a private,
+-- system-authored payout inbox, not a user chat and it never includes bank information.
+create or replace function private.blink_contest_prize_notice_after_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare v_title text;
+begin
+  select title into v_title from public.blink_contests where id=new.contest_id;
+  insert into public.blink_contest_payout_messages(
+    prize_id,user_id,contest_id,sender_label,title,body,message_kind
+  ) values(
+    new.id,new.user_id,new.contest_id,'BLINK Payouts',
+    '🏆 Congratulations — you won!',
+    'You placed #'||new.place||' in '||coalesce(v_title,'a BLINK Contest')||
+    '. Your prize is '||'₦'||to_char(new.amount_ngn,'FM999,999,999,990')||
+    '. Claim it securely in BLINK Payouts. BLINK will never ask you to send bank details in an ordinary chat.',
+    'winner_congratulations'
+  ) on conflict(prize_id) do nothing;
+
+  insert into public.notifications(
+    user_id,actor_id,type,target_type,target_id,text,sub_text,is_read,metadata
+  ) values(
+    new.user_id,null,'system'::public.notification_type_enum,
+    'contest_prize_claim',new.id,
+    'BLINK Payouts: Congratulations, you won!',
+    'Place #'||new.place||' · '||coalesce(v_title,'BLINK Contest')||
+    ' · ₦'||to_char(new.amount_ngn,'FM999,999,999,990'),
+    false,jsonb_build_object('kind','blink_contest_winner_claim','prize_id',new.id,
+      'contest_id',new.contest_id,'place',new.place,'amount_ngn',new.amount_ngn)
+  );
+  return new;
+end;
+$fn$;
+revoke all on function private.blink_contest_prize_notice_after_insert() from public, anon, authenticated;
+drop trigger if exists blink_contest_prize_notice_after_insert on public.blink_contest_prizes;
+create trigger blink_contest_prize_notice_after_insert
+  after insert on public.blink_contest_prizes
+  for each row execute function private.blink_contest_prize_notice_after_insert();
+
+commit;
