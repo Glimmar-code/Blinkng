@@ -1522,28 +1522,31 @@ fun getCurrentUserId(): String? {
                 put("p_after_username", afterUsername ?: JSONObject.NULL)
                 put("p_after_id", afterId ?: JSONObject.NULL)
             }
-            val request = newRequestBuilder(
-                "/rest/v1/rpc/search_profiles_page",
-                authenticated = true
-            )
-                .addHeader("Content-Type", "application/json")
-                .post(body.toString().toRequestBody(jsonMediaType))
-                .build()
-
-            executeRequest(request).use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    Log.e(TAG, "PROFILE_SEARCH_PAGE failed status=${response.code} body=$raw")
-                    return@withContext emptyList()
+            suspend fun requestProfiles(rpc: String): JSONArray? {
+                val request = newRequestBuilder(
+                    "/rest/v1/rpc/$rpc",
+                    authenticated = true
+                )
+                    .addHeader("Content-Type", "application/json")
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+                return executeRequest(request).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        Log.w(TAG, "PROFILE_SEARCH_PAGE $rpc unavailable status=${response.code}")
+                        null
+                    } else JSONArray(if (raw.isBlank()) "[]" else raw)
                 }
-                val array = JSONArray(if (raw.isBlank()) "[]" else raw)
-                buildList {
-                    for (i in 0 until array.length()) {
-                        parseUserProfile(array.getJSONObject(i)).let { profile ->
-                            if (profile.username.isNotBlank() &&
-                                !profile.username.equals("null", ignoreCase = true)
-                            ) add(profile)
-                        }
+            }
+            val array = requestProfiles("search_profiles_page_with_verification")
+                ?: requestProfiles("search_profiles_page")
+                ?: return@withContext emptyList()
+            buildList {
+                for (i in 0 until array.length()) {
+                    parseUserProfile(array.getJSONObject(i)).let { profile ->
+                        if (profile.username.isNotBlank() &&
+                            !profile.username.equals("null", ignoreCase = true)
+                        ) add(profile)
                     }
                 }
             }
@@ -1936,8 +1939,11 @@ fun getCurrentUserId(): String? {
                     put("author_avatar", profile.avatarUrl)
                     put("username", profile.username)
                     put("author_username", profile.username)
-                    put("is_verified", profile.verificationBadge != VerificationBadge.NONE)
+                    put("is_verified", profile.activeVerificationBadge() != VerificationBadge.NONE)
                     put("verification_badge", profile.verificationBadge.name)
+                    put("verification_tier", profile.verificationTier)
+                    put("verification_expires_at", profile.verificationExpiresAtMillis
+                        .takeIf { it > 0L }?.let { Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
                 }
                 posts += parseFeedPost(mapped)
             }
@@ -1995,8 +2001,11 @@ fun getCurrentUserId(): String? {
                         put("author_avatar", profile.avatarUrl)
                         put("username", profile.username)
                         put("author_username", profile.username)
-                        put("is_verified", profile.verificationBadge != VerificationBadge.NONE)
+                        put("is_verified", profile.activeVerificationBadge() != VerificationBadge.NONE)
                         put("verification_badge", profile.verificationBadge.name)
+                        put("verification_tier", profile.verificationTier)
+                        put("verification_expires_at", profile.verificationExpiresAtMillis
+                            .takeIf { it > 0L }?.let { Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
                     }
                     val id = row.cleanString("id")
                     output += parseFeedPost(mapped).copy(isLiked = id in likedSet, isBookmarked = id in savedSet)
@@ -2054,8 +2063,11 @@ fun getCurrentUserId(): String? {
             put("author_avatar", profile.avatarUrl)
             put("username", profile.username)
             put("author_username", profile.username)
-            put("is_verified", profile.verificationBadge != VerificationBadge.NONE)
+            put("is_verified", profile.activeVerificationBadge() != VerificationBadge.NONE)
             put("verification_badge", profile.verificationBadge.name)
+            put("verification_tier", profile.verificationTier)
+            put("verification_expires_at", profile.verificationExpiresAtMillis
+                .takeIf { it > 0L }?.let { Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
         }
 
         val liked = executeRequest(
@@ -2276,19 +2288,21 @@ fun getCurrentUserId(): String? {
             // Profiles contain email, phone and other private data. Always use the
             // server's redacted author projection, never raw rows of other users.
             val authorBody = JSONObject().put("p_ids", JSONArray(userIds.toList()))
-            val authorRows = executeRequest(
-                newRequestBuilder("/rest/v1/rpc/get_public_profiles_by_ids", true)
+            suspend fun fetchAuthorProjection(rpc: String): JSONArray? {
+                val request = newRequestBuilder("/rest/v1/rpc/$rpc", true)
                     .post(authorBody.toString().toRequestBody(jsonMediaType))
                     .build()
-            ).use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    throw IllegalStateException(
-                        parseSupabaseError(raw, "Could not securely load post authors.")
-                    )
+                return executeRequest(request).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        Log.w(TAG, "Author projection $rpc unavailable status=${response.code}")
+                        null
+                    } else JSONArray(raw.ifBlank { "[]" })
                 }
-                JSONArray(raw.ifBlank { "[]" })
             }
+            val authorRows = fetchAuthorProjection("get_public_profiles_with_verification_by_ids")
+                ?: fetchAuthorProjection("get_public_profiles_by_ids")
+                ?: throw IllegalStateException("Could not securely load post authors.")
             for (i in 0 until authorRows.length()) {
                 val author = authorRows.getJSONObject(i)
                 profiles[author.optString("id")] = author
@@ -2474,6 +2488,10 @@ fun getCurrentUserId(): String? {
                     put("saves_count", saveCounts?.get(source.cleanString("id")) ?: if (saveCounts != null) 0 else JSONObject.NULL)
                     put("is_verified", profile.optBoolean("is_verified"))
                     put("verification_badge", profile.cleanString("verification_badge"))
+                    put("verification_tier", profile.cleanString("verification_tier"))
+                    put("author_verification_tier", profile.cleanString("verification_tier"))
+                    put("verification_expires_at", profile.cleanString("verification_expires_at"))
+                    put("author_verification_expires_at", profile.cleanString("verification_expires_at"))
                     source.cleanString("poll_id")
                         .takeIf { it.isNotBlank() }
                         ?.let { pollId ->
@@ -3632,10 +3650,25 @@ suspend fun uploadPostMedia(
 
     suspend fun fetchLeaderboard(): List<LeaderboardUser> = withContext(Dispatchers.IO) {
         try {
-            val raw = executeRequest(newRequestBuilder("/rest/v1/game_leaderboard?select=*&order=world_rank.asc&limit=50", true).get().build()).use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    Log.w(TAG, "Leaderboard HTTP status: " + resp.code)
+            val expiryAware = runCatching {
+                executeRequest(
+                    newRequestBuilder("/rest/v1/rpc/get_leaderboard_with_verification_expiry", true)
+                        .addHeader("Content-Type", "application/json")
+                        .post("{}".toRequestBody(jsonMediaType))
+                        .build()
+                ).use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) null else body
+                }
+            }.getOrNull()
+            val raw = expiryAware ?: executeRequest(
+                newRequestBuilder(
+                    "/rest/v1/game_leaderboard?select=*&order=world_rank.asc&limit=50", true
+                ).get().build()
+            ).use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Leaderboard HTTP status: " + response.code)
                     return@withContext emptyList()
                 }
                 body
@@ -4345,13 +4378,22 @@ suspend fun uploadPostMedia(
         val parsedIsReel = !parsedVideoUrl.isNullOrBlank()
 
         val badgeStr = obj.cleanString("verification_badge").uppercase(Locale.US)
-        val isVerified = obj.optBoolean("is_verified", false) ||
+        val rawVerified = obj.optBoolean("is_verified", false) ||
             badgeStr == "BLUE" || badgeStr == "GOLD"
         val badge = when (badgeStr) {
             "GOLD" -> VerificationBadge.GOLD
             "BLUE" -> VerificationBadge.BLUE
-            else -> if (isVerified) VerificationBadge.BLUE else VerificationBadge.NONE
+            else -> if (rawVerified) VerificationBadge.BLUE else VerificationBadge.NONE
         }
+        val authorVerificationTier = obj.cleanString("author_verification_tier")
+            .ifBlank { obj.cleanString("verification_tier") }
+        val authorVerificationExpiresAt = parseTimestampMillis(
+            obj.cleanString("author_verification_expires_at")
+                .ifBlank { obj.cleanString("verification_expires_at") }
+        )
+        val activeBadge = activeVerificationBadgeFor(
+            badge, authorVerificationExpiresAt, authorVerificationTier
+        )
 
         return FeedPost(
             id = obj.cleanString("id"),
@@ -4361,8 +4403,10 @@ suspend fun uploadPostMedia(
                 .ifBlank { obj.cleanString("creator_id") },
             authorAvatar = obj.cleanString("author_avatar").ifBlank { obj.cleanString("avatar_url") },
             facultyTag = obj.cleanString("faculty_tag").ifBlank { obj.cleanString("faculty") },
-            isVerified = isVerified,
+            isVerified = activeBadge != VerificationBadge.NONE,
             verificationBadge = badge,
+            authorVerificationExpiresAtMillis = authorVerificationExpiresAt,
+            authorVerificationTier = authorVerificationTier,
             timeAgo = obj.cleanString("created_at").takeIf { it.isNotBlank() }?.let(TimeFormatters::relativeOrDate)
                 ?: obj.cleanString("time_ago", "Recently"),
             text = obj.cleanString("text").ifBlank { obj.cleanString("caption") },
@@ -4425,7 +4469,9 @@ suspend fun uploadPostMedia(
             streakDays = obj.optInt("streak", 0),
             coins = obj.optInt("coins", 0),
             bestStreak = obj.optInt("best_streak", 0),
-            verificationBadge = badge
+            verificationBadge = badge,
+            verificationTier = obj.cleanString("verification_tier"),
+            verificationExpiresAtMillis = parseTimestampMillis(obj.cleanString("verification_expires_at"))
         )
     }
 
@@ -4653,6 +4699,7 @@ suspend fun uploadPostMedia(
             lastSeenAt = obj.cleanString("last_seen_at").ifBlank { obj.cleanString("last_seen") },
             verifiedAtMillis = verifiedAtMillis,
             verificationExpiresAtMillis = parseTimestampMillis(obj.cleanString("verification_expires_at")),
+            verificationTier = obj.cleanString("verification_tier"),
             createdAt = obj.cleanString("created_at"),
             joinedLabel = obj.cleanString("joined_label"),
             isSellerActive = obj.optBoolean("is_seller_active", false),
