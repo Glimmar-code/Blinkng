@@ -63,10 +63,6 @@ data class DesktopProfile(
     val profileTheme: String = "black",
     val verificationExpiresAtMillis: Long = 0L,
     val verificationEntitlementTier: String = "",
-    val isVerificationActive: Boolean
-        get() = desktopVerificationActive(
-            isVerified, verificationTier, verificationExpiresAtMillis, verificationEntitlementTier
-        ),
     val currentJobTitle: String? = null,
     val courseOfStudy: String? = null,
     val graduationYear: String? = null,
@@ -80,7 +76,12 @@ data class DesktopProfile(
     val instagram: String? = null,
     val featuredLink: String? = null,
     val featuredLinkLabel: String? = null,
-)
+) {
+    val isVerificationActive: Boolean
+        get() = desktopVerificationActive(
+            isVerified, verificationTier, verificationExpiresAtMillis, verificationEntitlementTier
+        )
+}
 
 data class DesktopProfileFollowerPoint(
     val date: String,
@@ -347,18 +348,19 @@ data class DesktopLeaderboardEntry(
     val verificationTier: String,
     val verificationEntitlementTier: String = "",
     val verificationExpiresAtMillis: Long = 0L,
+    val worldScore: Long,
+    val worldRank: Int?,
+    val campusScore: Long,
+    val campusRank: Int?,
+) {
     val isVerificationActive: Boolean
         get() = desktopVerificationActive(
             isVerified = verificationTier.isNotBlank() && !verificationTier.equals("NONE", true),
             badge = verificationTier,
             expiresAtMillis = verificationExpiresAtMillis,
             entitlementTier = verificationEntitlementTier,
-        ),
-    val worldScore: Long,
-    val worldRank: Int?,
-    val campusScore: Long,
-    val campusRank: Int?,
-)
+        )
+}
 
 data class DesktopUserSettings(
     val theme: String,
