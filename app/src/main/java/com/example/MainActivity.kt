@@ -2065,6 +2065,7 @@ fun MainAppContent(
                     LeaderboardScreen(
                         users = uiState.leaderboardUsers,
                         userProfile = uiState.myProfile,
+                        availableCoins = uiState.blinkCoinBalance,
                         onProfileClick = { viewModel.openProfile(it) },
                         isDark = uiState.isDarkMode,
                         isLoading = uiState.isFeedLoading && uiState.leaderboardUsers.isEmpty(),
