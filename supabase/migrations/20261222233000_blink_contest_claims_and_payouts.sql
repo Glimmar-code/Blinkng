@@ -568,6 +568,8 @@ as $fn$
       when c.status='completed' then 'completed'
       when c.status='cancelled' then 'cancelled'
       when c.status='paused' then 'paused'
+      when now()<c.registration_opens_at then 'upcoming'
+      when now()<c.registration_closes_at then 'registration'
       when now()<c.voting_opens_at then 'upcoming'
       when now()<c.voting_closes_at then 'voting'
       else 'review' end,
