@@ -423,7 +423,19 @@ as $function$
     select public_profile.*
     from public.get_public_profiles_with_verification_by_ids(
       case
-        when k.author_id_text ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
+        when k.author_id_text ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+          then array[k.author_id_text::uuid]
+        else array[]::uuid[]
+      end
+    ) public_profile
+    limit 1
+  ) profile_row on true;
+$function$;
+revoke all on function public.search_discovery_with_verification(text,text[],integer,numeric,text,uuid,timestamptz) from public, anon, authenticated;
+grant execute on function public.search_discovery_with_verification(text,text[],integer,numeric,text,uuid,timestamptz) to authenticated;
+
+commit;
+
           then array[k.author_id_text::uuid]
         else array[]::uuid[]
       end
