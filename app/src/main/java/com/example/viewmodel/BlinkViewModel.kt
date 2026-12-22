@@ -1749,7 +1749,7 @@ private suspend fun restoreSupabaseSession() {
             showToast("Secure cash checkout is not enabled yet.")
             return
         }
-        if (current.myProfile.verificationBadge == VerificationBadge.GOLD) {
+        if (current.myProfile.activeVerificationBadge() == VerificationBadge.GOLD) {
             showToast("Gold verification is already active on this account.")
             return
         }
@@ -1822,7 +1822,7 @@ private suspend fun restoreSupabaseSession() {
 
     fun verifyBlueWithCoins() {
         val current = _uiState.value
-        if (current.myProfile.verificationBadge != VerificationBadge.NONE) {
+        if (current.myProfile.activeVerificationBadge() != VerificationBadge.NONE) {
             showToast("BLINK Verified is already active on your account.")
             return
         }
@@ -7867,8 +7867,8 @@ private suspend fun restoreSupabaseSession() {
                 // Buyers can contact the seller through the in-app DM.
                 sellerPhone = "",
                 sellerWhatsapp = "",
-                sellerIsVerified = p.verificationBadge != VerificationBadge.NONE,
-                verificationBadge = p.verificationBadge,
+                sellerIsVerified = p.activeVerificationBadge() != VerificationBadge.NONE,
+                verificationBadge = p.activeVerificationBadge(),
                 university = p.university,
                 location = p.currentCityState,
                 category = category,
@@ -8501,7 +8501,7 @@ private suspend fun restoreSupabaseSession() {
     fun closeStory() { _uiState.value = _uiState.value.copy(activeViewingStory = null) }
     fun createStory(storyImage: String, caption: String, faculty: String = "") {
         val p=_uiState.value.myProfile
-        val s=Story(UUID.randomUUID().toString(),p.username,p.avatarUrl,false,true,storyImage,caption,"Just now",faculty.ifBlank{p.faculty},p.university,0,false,p.verificationBadge)
+        val s=Story(UUID.randomUUID().toString(),p.username,p.avatarUrl,false,true,storyImage,caption,"Just now",faculty.ifBlank{p.faculty},p.university,0,false,p.activeVerificationBadge())
         viewModelScope.launch(Dispatchers.IO){
             if(postRepository.createStory(s,false)){
                 _uiState.value=_uiState.value.copy(stories=listOf(s)+_uiState.value.stories.filter{it.id!="story_me"&&it.id!=s.id})
@@ -8521,7 +8521,7 @@ private suspend fun restoreSupabaseSession() {
                 val bytes=withContext(Dispatchers.IO){appContext.contentResolver.openInputStream(uri)?.use{it.readBytes()}}?:throw IllegalStateException("Unable to read selected media.")
                 val url=postRepository.uploadStoryMedia(uid,bytes,mime,isVideo)?:throw IllegalStateException("Story upload failed.")
                 val p=_uiState.value.myProfile
-                val story=Story(UUID.randomUUID().toString(),p.username,p.avatarUrl,false,true,url,caption.trim(),"Just now",p.faculty,p.university,0,false,p.verificationBadge)
+                val story=Story(UUID.randomUUID().toString(),p.username,p.avatarUrl,false,true,url,caption.trim(),"Just now",p.faculty,p.university,0,false,p.activeVerificationBadge())
                 if(!postRepository.createStory(story,isVideo))throw IllegalStateException("Story save failed.")
                 _uiState.value=_uiState.value.copy(stories=listOf(story)+_uiState.value.stories.filter{it.id!="story_me"&&it.id!=story.id},isCreateStoryOpen=false)
                 showToast("Story shared.")
