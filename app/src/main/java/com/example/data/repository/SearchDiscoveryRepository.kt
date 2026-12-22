@@ -12,6 +12,8 @@ import com.example.data.models.DiscoveryResultType
 import com.example.data.models.DiscoverySearchPage
 import com.example.data.models.DiscoverySearchRequest
 import com.example.data.models.SearchHistoryEntry
+import com.example.data.models.VerificationBadge
+import com.example.data.models.activeVerificationBadgeFor
 import com.example.data.supabase.SupabaseConfig
 import com.example.data.supabase.SupabaseService
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +88,7 @@ class SearchDiscoveryRepository {
                         fullName = row.optString("full_name"),
                         avatarUrl = row.optString("avatar_url"),
                         university = row.optString("university"),
-                        isVerified = row.optBoolean("is_verified"),
+                        isVerified = isProjectionVerified(row),
                         trendScore = row.optDouble("trend_score"),
                     )
                 }.distinctBy { it.id }.take(3)
@@ -329,7 +331,10 @@ class SearchDiscoveryRepository {
             matchedMomentMs = row.optNullableInt("matched_moment_ms") ?: payload.optNullableInt("matched_moment_ms"),
             saved = row.optBoolean("is_saved", payload.optBoolean("is_saved", payload.optBoolean("saved"))),
             following = row.optBoolean("is_following", payload.optBoolean("is_following", payload.optBoolean("following", payload.optBoolean("joined", payload.optBoolean("attending"))))),
-            verified = payload.optBoolean("is_verified") || payload.optBoolean("seller_is_verified"),
+            verified = isProjectionVerified(
+                if (type == DiscoveryResultType.POST || type == DiscoveryResultType.REEL) author else payload,
+                fallbackBadge = payload.optString("verification_badge")
+            ),
             memberCount = payload.optInt("member_count", 0),
             attendeeCount = payload.optInt("attendee_count", 0),
             followerCount = payload.optInt("follower_count", 0),
@@ -343,6 +348,27 @@ class SearchDiscoveryRepository {
             shareCount = payload.optInt("share_count", 0),
             viewCount = payload.optInt("view_count", 0),
         )
+    }
+
+    private fun isProjectionVerified(
+        source: JSONObject,
+        fallbackBadge: String = ""
+    ): Boolean {
+        val rawBadge = source.optString("verification_badge")
+            .ifBlank { fallbackBadge }
+            .uppercase()
+        val badge = when (rawBadge) {
+            "GOLD" -> VerificationBadge.GOLD
+            "BLUE" -> VerificationBadge.BLUE
+            else -> if (source.optBoolean("is_verified")) VerificationBadge.BLUE
+                else VerificationBadge.NONE
+        }
+        val tier = source.optString("verification_tier")
+        val expiryText = source.optString("verification_expires_at")
+        val expiryMillis = runCatching {
+            java.time.Instant.parse(expiryText).toEpochMilli()
+        }.getOrDefault(0L)
+        return activeVerificationBadgeFor(badge, expiryMillis, tier) != VerificationBadge.NONE
     }
 
     private fun firstImage(payload: JSONObject): String? {
