@@ -1287,8 +1287,98 @@ fun BlinkDesktopContestAdminScreen(state: DesktopAppState) {
                     }
                 }
             }
+            Text("BLINK Payouts · Finance queue", style = MaterialTheme.typography.titleLarge)
+            if (!payoutFinanceAccess) {
+                Text("Requires the separate contest_payouts Finance permission. General contest-admin access does not grant payout rights.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text("Beneficiary details are masked. The full account number is never shown to Finance or stored by BLINK.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    payoutApprovalReason,
+                    { payoutApprovalReason = it.take(300) },
+                    label = { Text("Finance approval reason (8–300 characters)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Automatic transfers are off by default until Paystack test-mode and Finance acceptance checks pass.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall)
+                payoutRows.filter { it.optString("contest_id") == inspectId }.forEach { row ->
+                    ElevatedCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Place #${row.optInt("place")} · @${row.optString("username")}",
+                                fontWeight = FontWeight.Bold)
+                            Text(prize(row.optInt("amount_ngn")) + " · " +
+                                row.optString("payment_status"))
+                            Text(
+                                row.optString("account_name") + " · " +
+                                    row.optString("bank_name") + " · " +
+                                    row.optString("masked_account"),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text("Claim: " + row.optString("claim_status") +
+                                " · Transfer: " + row.optString("payment_status"),
+                                color = MaterialTheme.colorScheme.primary)
+                            when (row.optString("claim_status")) {
+                                "verified", "failed" -> Button(
+                                    enabled = !busy && payoutApprovalReason.trim().length >= 8,
+                                    onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            runCatching {
+                                                api.adminApproveContestPayout(
+                                                    row.optString("prize_id"), payoutApprovalReason
+                                                )
+                                            }.onSuccess {
+                                                payoutApprovalReason = ""
+                                                message = "Winner payout approved by Finance."
+                                                revision++
+                                            }.onFailure { message = it.message ?: "Finance approval failed." }
+                                            busy = false
+                                        }
+                                    }
+                                ) { Text("Approve payout") }
+                                "approved" -> Button(
+                                    enabled = !busy,
+                                    onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            runCatching { api.adminExecuteContestPayout(row.optString("prize_id")) }
+                                                .onSuccess {
+                                                    message = "Paystack accepted the transfer request for processing."
+                                                    revision++
+                                                }.onFailure { message = it.message ?: "Transfer was not submitted." }
+                                            busy = false
+                                        }
+                                    }
+                                ) { Text("Execute transfer") }
+                                "submitted", "processing" -> OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            runCatching { api.adminReconcileContestPayout(row.optString("prize_id")) }
+                                                .onSuccess {
+                                                    message = "Provider transfer status reconciled."
+                                                    revision++
+                                                }.onFailure { message = it.message ?: "Transfer reconciliation failed." }
+                                            busy = false
+                                        }
+                                    }
+                                ) { Text("Reconcile transfer") }
+                                "paid" -> Text("Provider-confirmed payment complete.",
+                                    color = Color(0xFF27AE60), fontWeight = FontWeight.SemiBold)
+                                else -> Text("Awaiting winner claim.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
             Text("Prize payment ledger",style=MaterialTheme.typography.titleLarge)
-            Text("Manual bookkeeping only; these controls do not transfer funds.",
+            Text("Manual external payment only. These controls do not call Paystack; record a receipt only after an independently confirmed transfer.",
                 style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(paymentReference,{paymentReference=it.take(150)},
                 label={Text("External receipt / transfer reference")},modifier=Modifier.fillMaxWidth())
