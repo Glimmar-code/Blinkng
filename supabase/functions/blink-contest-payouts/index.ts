@@ -27,7 +27,7 @@ function normalizeName(value: string) {
 
 function safeError(error: unknown) {
   // Never log request bodies, account numbers, names, or Paystack recipient payloads.
-  console.error("blink-contest-payouts:", String(error).slice(0, 120));
+  console.error("blink-contest-payouts: provider or ledger operation failed");
   return json({ error: "PAYOUT_REQUEST_COULD_NOT_BE_COMPLETED" }, 503);
 }
 
@@ -244,7 +244,7 @@ Deno.serve(async (req: Request) => {
         return json({ error: "PROVIDER_TRANSFER_MISMATCH" }, 409);
       }
       const status = String(verified.status || "").toLowerCase();
-      if (status !== "success" && status !== "failed") {
+      if (status !== "success" && status !== "failed" && status !== "reversed") {
         return json({ status: "processing", prize_id: body.prizeId });
       }
       const { data, error } = await service.rpc("reconcile_blink_contest_payout", {
