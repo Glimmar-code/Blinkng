@@ -629,10 +629,6 @@ private fun BlinkStepsItem() {
     var goalAlerts by remember { mutableStateOf(BlinkItemPreferences.stepGoalEnabled(context)) }
     var ongoingSteps by remember { mutableStateOf(BlinkItemPreferences.stepNotificationEnabled(context)) }
 
-    val stepNotificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
-
     val ongoingPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -646,17 +642,8 @@ private fun BlinkStepsItem() {
         }
     }
 
-    fun requestStepNotificationsIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            stepNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-
     fun refresh() {
-        if (!enabled) return
+        if (!enabled || loading) return
         loading = true
         ongoingSteps = BlinkItemPreferences.stepNotificationEnabled(context)
         message = null
@@ -677,6 +664,20 @@ private fun BlinkStepsItem() {
         }
     }
 
+    fun startBackgroundTracking() {
+        if (!enabled || !repository.isAvailable() || !repository.hasReadPermission()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            ongoingPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        val result = BlinkStepNotificationService.start(context)
+        ongoingSteps = result.isSuccess
+        message = result.exceptionOrNull()?.message
+    }
+
     val activityPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -684,15 +685,33 @@ private fun BlinkStepsItem() {
         BlinkItemPreferences.setStepsEnabled(context, canRead)
         enabled = canRead
         if (canRead) {
-            requestStepNotificationsIfNeeded()
             refresh()
+            startBackgroundTracking()
         } else {
             message = "Physical activity access was not granted."
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (enabled && repository.isAvailable() && repository.hasReadPermission()) refresh()
+    LaunchedEffect(enabled) {
+        if (enabled && repository.isAvailable() && repository.hasReadPermission()) {
+            refresh()
+            // Reconcile the user-enabled foreground tracker whenever this settings
+            // surface is opened. The notification permission is requested only by an
+            // explicit enable action, never from a background effect.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) startBackgroundTracking()
+        }
+    }
+
+    LaunchedEffect(enabled, ongoingSteps) {
+        if (enabled) {
+            while (true) {
+                kotlinx.coroutines.delay(30_000L)
+                refresh()
+            }
+        }
     }
 
     if (editingGoal) {
@@ -771,7 +790,7 @@ private fun BlinkStepsItem() {
                         editingGoal = true
                     }) { Text("Change daily goal") }
                     Text(
-                        "Counts are estimates from your phone sensor and may start from zero when first enabled.",
+                        "Counts come from your phone's step sensor. BLINK starts from its first recorded baseline; steps taken before tracking begins cannot be inferred without authorized health history.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -796,8 +815,8 @@ private fun BlinkStepsItem() {
                         if (repository.hasReadPermission()) {
                             BlinkItemPreferences.setStepsEnabled(context, true)
                             enabled = true
-                            requestStepNotificationsIfNeeded()
                             refresh()
+                            startBackgroundTracking()
                         } else {
                             activityPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
                         }
@@ -806,30 +825,35 @@ private fun BlinkStepsItem() {
             )
         }
         item {
-            BlinkSettingSwitch(
-                title = "Steps in notification panel",
-                subtitle = "Optional • updates offline using your phone sensor. Usually stays after Clear all; Android may still let you dismiss it.",
-                checked = enabled && ongoingSteps,
-                onCheckedChange = { turnOn ->
-                    if (!turnOn) {
-                        BlinkStepNotificationService.stop(context)
-                        ongoingSteps = false
-                        message = null
-                    } else if (!enabled || !repository.hasReadPermission() || !repository.isAvailable()) {
-                        message = "Enable Steps and physical activity permission first."
-                    } else if (
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                            android.content.pm.PackageManager.PERMISSION_GRANTED
-                    ) {
-                        ongoingPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        val result = BlinkStepNotificationService.start(context)
-                        ongoingSteps = result.isSuccess
-                        message = result.exceptionOrNull()?.message
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Background step tracking", fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f))
+                        Text(
+                            if (enabled && ongoingSteps) "ACTIVE" else if (enabled) "FOREGROUND ONLY" else "OFF",
+                            color = if (enabled && ongoingSteps) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
+                    Text(
+                        if (enabled && ongoingSteps)
+                            "The phone sensor updates the same saved total shown here and in BLINK's ongoing notification. Android may still let you dismiss the notification."
+                        else if (enabled)
+                            "Allow BLINK notifications to keep sensor tracking active in the background. While it is off, the count refreshes when BLINK is open."
+                        else "Turn on Steps to enable counting and background tracking.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-            )
+            }
         }
         item {
             BlinkSettingSwitch(
