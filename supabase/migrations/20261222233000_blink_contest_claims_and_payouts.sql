@@ -404,16 +404,26 @@ security definer
 set search_path = ''
 as $fn$
 declare cl public.blink_contest_prize_claims%rowtype; p public.blink_contest_prizes%rowtype;
-  v_ref text; v_attempt integer;
+  v_ref text; v_attempt integer; v_open_attempts integer;
 begin
   if coalesce(current_setting('request.jwt.claim.role',true),'') <> 'service_role'
     then raise exception 'SERVICE_ROLE_REQUIRED' using errcode='42501'; end if;
   select * into p from public.blink_contest_prizes where id=p_prize_id for update;
+  if not found then raise exception 'PRIZE_NOT_FOUND'; end if;
   select * into cl from public.blink_contest_prize_claims where prize_id=p_prize_id for update;
   if not found or cl.status<>'approved' or p.payment_status not in ('pending','failed')
     then raise exception 'PAYOUT_NOT_APPROVED'; end if;
+  select count(*)::integer into v_open_attempts
+  from private.blink_contest_payout_transfer_attempts
+  where prize_id=p_prize_id and status not in ('failed','reversed');
+  if v_open_attempts > 0 then raise exception 'PREVIOUS_TRANSFER_ATTEMPT_NOT_TERMINAL'; end if;
   v_attempt:=cl.transfer_attempt+1;
   v_ref:='blink-contest-'||replace(p_prize_id::text,'-','')||'-'||v_attempt::text;
+  insert into private.blink_contest_payout_transfer_attempts(
+    prize_id,attempt_number,provider_reference,recipient_code,amount_kobo,status
+  ) values(
+    p.id,v_attempt,v_ref,cl.provider_recipient_code,p.amount_ngn::bigint*100,'submitted'
+  );
   update public.blink_contest_prize_claims set status='submitted',
     transfer_attempt=v_attempt,provider_transfer_reference=v_ref,
     submitted_at=now(),updated_at=now()
@@ -438,14 +448,22 @@ language plpgsql
 security definer
 set search_path = ''
 as $fn$
-declare v_count integer;
+declare v_count integer; v_attempt_count integer; v_reference text;
 begin
   if coalesce(current_setting('request.jwt.claim.role',true),'') <> 'service_role'
     then raise exception 'SERVICE_ROLE_REQUIRED' using errcode='42501'; end if;
   update public.blink_contest_prize_claims set status='processing',
     provider_transfer_id=left(coalesce(p_transfer_id,''),100),updated_at=now()
-  where prize_id=p_prize_id and status='submitted';
+  where prize_id=p_prize_id and status='submitted'
+  returning provider_transfer_reference into v_reference;
   get diagnostics v_count=row_count;
+  if v_count=1 then
+    update private.blink_contest_payout_transfer_attempts set status='processing',
+      provider_transfer_id=left(coalesce(p_transfer_id,''),100),updated_at=now()
+    where prize_id=p_prize_id and provider_reference=v_reference and status='submitted';
+    get diagnostics v_attempt_count=row_count;
+    if v_attempt_count<>1 then raise exception 'PAYOUT_ATTEMPT_LEDGER_MISMATCH'; end if;
+  end if;
   insert into private.blink_contest_payout_audit(prize_id,contest_id,event,note)
   select id,contest_id,'processing','Paystack accepted transfer for processing.'
   from public.blink_contest_prizes where id=p_prize_id and v_count=1;
