@@ -50,6 +50,96 @@ class BlinkContestService {
                 raw
             }
         }
+    private suspend fun payoutAction(action: String, payload: JSONObject = JSONObject()): JSONObject =
+        withContext(Dispatchers.IO) {
+            val auth = SupabaseService()
+            if (!auth.restoreSession()) error("Sign in to use BLINK Payouts.")
+            fun request(): Request {
+                val token = SupabaseService.accessToken()?.takeIf { it.isNotBlank() }
+                    ?: error("Your session has expired. Sign in again.")
+                val body = JSONObject(payload.toString()).put("action", action)
+                return Request.Builder()
+                    .url(SupabaseConfig.url.trimEnd('/') + "/functions/v1/blink-contest-payouts")
+                    .header("apikey", SupabaseConfig.anonKey)
+                    .header("Authorization", "Bearer " + token)
+                    .header("Accept", "application/json")
+                    .post(body.toString().toRequestBody(jsonType)).build()
+            }
+            var response = http.newCall(request()).execute()
+            if (response.code == 401) {
+                response.close()
+                if (!auth.refreshSession()) error("Sign in again to continue.")
+                response = http.newCall(request()).execute()
+            }
+            response.use {
+                val raw = it.body?.string().orEmpty()
+                val parsed = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+                if (!it.isSuccessful) {
+                    val reason = parsed.optString("error").ifBlank {
+                        "BLINK Payouts request failed (" + it.code + ")."
+                    }
+                    error(reason.replace('_', ' ').lowercase().replaceFirstChar { ch -> ch.uppercase() })
+                }
+                parsed
+            }
+        }
+
+    suspend fun payoutBanks(): Result<JSONArray> = contestResult {
+        payoutAction("banks").optJSONArray("banks") ?: JSONArray()
+    }
+
+    suspend fun resolvePrizeAccount(
+        prizeId: String, bankCode: String, bankName: String, accountNumber: String
+    ): Result<JSONObject> = contestResult {
+        payoutAction("resolve_account", JSONObject()
+            .put("prizeId", prizeId)
+            .put("bankCode", bankCode)
+            .put("bankName", bankName)
+            .put("accountNumber", accountNumber))
+    }
+
+    suspend fun submitPrizeClaim(
+        prizeId: String, bankCode: String, bankName: String,
+        accountNumber: String, confirmedAccountName: String
+    ): Result<JSONObject> = contestResult {
+        payoutAction("submit_claim", JSONObject()
+            .put("prizeId", prizeId)
+            .put("bankCode", bankCode)
+            .put("bankName", bankName)
+            .put("accountNumber", accountNumber)
+            .put("confirmedAccountName", confirmedAccountName))
+    }
+
+    suspend fun myPrizeClaims(): Result<JSONArray> = contestResult {
+        JSONArray(call("get_my_blink_contest_prize_claims", JSONObject().put("p_limit", 100)))
+    }
+
+    suspend fun myPayoutMessages(): Result<JSONArray> = contestResult {
+        JSONArray(call("get_my_blink_contest_payout_messages", JSONObject().put("p_limit", 100)))
+    }
+
+    suspend fun markPayoutMessageRead(messageId: String): Result<Boolean> = contestResult {
+        call("mark_blink_contest_payout_message_read", JSONObject().put("p_message_id", messageId))
+            .trim().trim('"').equals("true", ignoreCase = true)
+    }
+
+    suspend fun adminPayouts(status: String? = null): Result<JSONArray> = contestResult {
+        JSONArray(call("admin_list_blink_contest_payouts", JSONObject()
+            .put("p_status", status ?: JSONObject.NULL).put("p_limit", 200)))
+    }
+
+    suspend fun adminApprovePayout(prizeId: String, reason: String): Result<JSONObject> = contestResult {
+        payoutAction("approve", JSONObject().put("prizeId", prizeId).put("reason", reason.trim()))
+    }
+
+    suspend fun adminExecutePayout(prizeId: String): Result<JSONObject> = contestResult {
+        payoutAction("execute", JSONObject().put("prizeId", prizeId))
+    }
+
+    suspend fun adminReconcilePayout(prizeId: String): Result<JSONObject> = contestResult {
+        payoutAction("reconcile", JSONObject().put("prizeId", prizeId))
+    }
+
     /** Reveal pending entry media only after the Edge Function verifies the admin JWT. */
     suspend fun adminMediaPreview(mediaUrl: String): Result<String> = contestResult {
         if (!mediaUrl.contains("/functions/v1/blink-contest-private-media/")) {
