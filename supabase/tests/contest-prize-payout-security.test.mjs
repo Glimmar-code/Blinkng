@@ -78,7 +78,11 @@ test("official payout inbox is private and deduplicated by prize", () => {
   assert.match(migration, /sender_is_official boolean not null default true/);
   assert.match(migration, /revoke all on public\.blink_contest_payout_messages from public, anon, service_role/);
   assert.match(migration, /user_id = \(select auth\.uid\(\)\)/);
-  assert.match(migration, /blink_contest_prize_notice_after_insert/);
+  assert.match(migration, /blink_contest_payout_notice_after_results/);
+  assert.match(migration, /after update of results_notified_at on public\.blink_contests/);
+  assert.match(migration, /old\.results_notified_at is null/);
+  assert.match(migration, /new\.results_at <= now\(\)/);
+  assert.doesNotMatch(migration, /after insert on public\.blink_contest_prizes/);
   assert.match(migration, /'contest_prize_claim'/);
   assert.doesNotMatch(migration, /account_number text/i);
 });
