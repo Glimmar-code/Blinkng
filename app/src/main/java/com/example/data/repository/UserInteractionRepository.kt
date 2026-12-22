@@ -50,19 +50,23 @@ class UserInteractionRepository {
 
     /** Uses a caller-stable receipt UUID for retry-safe 20, 50 and 100 Coin gifts. */
     suspend fun giftCoinsOnce(profileId: String, amount: Int, requestId: String): Boolean =
+        giftCoinsOnceWithBalance(profileId, amount, requestId) != null
+
+    /** Returns the server-confirmed sender balance so every surface can refresh the shared wallet cache. */
+    suspend fun giftCoinsOnceWithBalance(profileId: String, amount: Int, requestId: String): Long? =
         withContext(Dispatchers.IO) {
             val receiver = profileId.trim()
             if (receiver.isBlank() || amount !in setOf(20, 50, 100) ||
                 runCatching { java.util.UUID.fromString(requestId) }.isFailure
-            ) return@withContext false
+            ) return@withContext null
             runCatching {
                 rpc(
                     "gift_blink_coins_once",
                     JSONObject().put("p_receiver_id", receiver)
                         .put("p_amount", amount)
                         .put("p_request_id", requestId)
-                ).toLongOrNull() != null
-            }.getOrDefault(false)
+                ).toLongOrNull()
+            }.getOrNull()
         }
 
     private fun rpc(name: String, body: JSONObject): String {
