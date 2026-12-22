@@ -251,7 +251,7 @@ fun DesktopUserProfileDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(profile.fullName.ifBlank { profile.username }, fontWeight = FontWeight.Black, fontSize = 20.sp)
-                            if (profile.isVerified) {
+                            if (profile.isVerificationActive) {
                                 Spacer(Modifier.width(6.dp))
                                 Text("✓", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black)
                             }
@@ -259,7 +259,7 @@ fun DesktopUserProfileDialog(
                         Text("@${profile.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         com.blinkng.shared.BlinkVerifiedIdentitySignature.label(
                             profile.verificationTier,
-                            profile.isVerified &&
+                            profile.isVerificationActive &&
                                 (profile.verificationExpiresAtMillis == 0L ||
                                     profile.verificationExpiresAtMillis > System.currentTimeMillis())
                         )?.let { signature ->
