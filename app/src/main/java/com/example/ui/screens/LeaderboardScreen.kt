@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import com.blinkng.shared.BlinkDesignTokens
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
@@ -44,8 +46,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.example.R
 import com.example.data.models.LeaderboardUser
+import com.example.data.repository.UserInteractionRepository
+import com.example.data.supabase.BlinkWalletStore
 import com.example.data.models.UserProfile
 import com.example.data.models.VerificationBadge
 import com.example.ui.components.BlinkVipMarkForUsername
@@ -77,6 +82,12 @@ fun LeaderboardScreen(
     isLoading: Boolean = false
 ) {
     val context = LocalContext.current
+    val uiScope = rememberCoroutineScope()
+    val interactionRepository = remember { UserInteractionRepository() }
+    var giftRecipient by remember(userProfile.id) { mutableStateOf<LeaderboardUser?>(null) }
+    var giftAmount by remember(userProfile.id) { mutableIntStateOf(20) }
+    var giftSending by remember(userProfile.id) { mutableStateOf(false) }
+    val pendingGiftRequests = remember(userProfile.id) { mutableStateMapOf<String, String>() }
     var scope by remember { mutableStateOf(LeaderboardScope.WORLD) }
     var verifiedOnly by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -251,6 +262,75 @@ fun LeaderboardScreen(
         )
     }
 
+    giftRecipient?.let { recipient ->
+        AlertDialog(
+            onDismissRequest = { if (!giftSending) giftRecipient = null },
+            icon = { Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = BlinkGold) },
+            title = { Text("Send BLINK Coins", fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Send a Coin gift to " + recipient.fullName.ifBlank { "@" + recipient.username } + ".")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(20, 50, 100).forEach { amount ->
+                            FilterChip(
+                                selected = giftAmount == amount,
+                                onClick = { giftAmount = amount },
+                                enabled = !giftSending,
+                                label = { Text(amount.toString()) }
+                            )
+                        }
+                    }
+                    Text(
+                        "Your available balance is checked securely by BLINK. Gifts cannot be reversed.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (giftSending) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !giftSending,
+                    onClick = {
+                        val target = giftRecipient ?: return@TextButton
+                        if (!canSendLeaderboardGift(userProfile.id, target.id, giftAmount)) {
+                            Toast.makeText(context, "This Coin gift is not available.", Toast.LENGTH_SHORT).show()
+                            giftRecipient = null
+                            return@TextButton
+                        }
+                        val amount = giftAmount
+                        val requestKey = target.id + ":" + amount
+                        val requestId = pendingGiftRequests.getOrPut(requestKey) {
+                            java.util.UUID.randomUUID().toString()
+                        }
+                        giftSending = true
+                        uiScope.launch {
+                            val confirmedBalance = interactionRepository.giftCoinsOnceWithBalance(
+                                target.id, amount, requestId
+                            )
+                            if (confirmedBalance != null) {
+                                pendingGiftRequests.remove(requestKey)
+                                BlinkWalletStore.publish(confirmedBalance)
+                            }
+                            Toast.makeText(
+                                context,
+                                if (confirmedBalance != null) "Sent $amount BLINK Coins"
+                                else "Coin gift not confirmed. No transfer shown.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            giftSending = false
+                            if (confirmedBalance != null) giftRecipient = null
+                        }
+                    }
+                ) { Text(if (giftSending) "Sending…" else "Send $giftAmount Coins") }
+            },
+            dismissButton = {
+                TextButton(enabled = !giftSending, onClick = { giftRecipient = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     BlinkReferenceLeaderboard(
         visibleRankings = visibleTopTwenty,
@@ -350,6 +430,12 @@ fun LeaderboardScreen(
             onProfileClick(username)
         },
         onShare = { shareLeaderboardUser(context, it) },
+        onGift = { recipient ->
+            if (canSendLeaderboardGift(userProfile.id, recipient.id, 20)) {
+                giftAmount = 20
+                giftRecipient = recipient
+            }
+        },
         onInfo = { showInfo = true },
         onRefresh = {
             onActivityPulseEvent(
@@ -693,6 +779,11 @@ private fun LeaderboardRow(
         }
     }
 }
+
+internal fun canSendLeaderboardGift(senderId: String, receiverId: String, amount: Int): Boolean =
+    senderId.isNotBlank() && receiverId.isNotBlank() &&
+        !senderId.trim().equals(receiverId.trim(), ignoreCase = true) &&
+        amount in setOf(20, 50, 100)
 
 private fun String.cleanLabel(): String =
     takeUnless { isBlank() || equals("null", ignoreCase = true) }?.trim().orEmpty()
