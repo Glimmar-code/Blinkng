@@ -8217,9 +8217,10 @@ private suspend fun restoreSupabaseSession() {
         university: String,
         sellerKind: String,
         businessDescription: String,
-        productCategory: String,
+        productCategories: List<String>,
         delivery: Boolean,
-        pickup: Boolean
+        pickup: Boolean,
+        policiesAccepted: Boolean
     ) {
         val snapshot = _uiState.value
         val current = snapshot.myProfile
@@ -8233,7 +8234,9 @@ private suspend fun restoreSupabaseSession() {
         val cleanUni = university.trim()
         if (cleanStore.length !in 2..80 ||
             cleanPhone.length !in 10..15 || cleanWhatsapp.length !in 10..15 ||
-            cleanUni.length < 3 || state.isBlank() || city.trim().length < 2
+            cleanUni.length < 3 || state.isBlank() || city.trim().length < 2 ||
+            productCategories.isEmpty() || productCategories.size > 6 ||
+            productCategories.any { it.isBlank() } || !policiesAccepted
         ) {
             showToast("Enter your business details, contact information and university.")
             return
@@ -8253,7 +8256,7 @@ private suspend fun restoreSupabaseSession() {
             val applicationResult = runCatching {
                 supabaseService.submitMarketSellerApplication(
                     cleanStore, phone, whatsapp, state, city, cleanUni,
-                    sellerKind, businessDescription, productCategory, delivery, pickup
+                    sellerKind, businessDescription, productCategories, delivery, pickup, policiesAccepted
                 )
             }
             val submitted = applicationResult.getOrElse { failure ->

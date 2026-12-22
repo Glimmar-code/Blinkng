@@ -29,7 +29,7 @@ import com.example.ui.theme.BlinkPink
 @Composable
 fun BecomeSellerScreen(
     onBack: () -> Unit,
-    onSuccess: (storeName: String, phone: String, whatsapp: String, state: String, city: String, university: String, sellerKind: String, businessDescription: String, productCategory: String, delivery: Boolean, pickup: Boolean) -> Unit,
+    onSuccess: (storeName: String, phone: String, whatsapp: String, state: String, city: String, university: String, sellerKind: String, businessDescription: String, productCategories: List<String>, delivery: Boolean, pickup: Boolean, policiesAccepted: Boolean) -> Unit,
     initialStoreName: String = "",
     initialPhone: String = "",
     initialWhatsapp: String = "",
@@ -58,7 +58,7 @@ fun BecomeSellerScreen(
     var universitySearch by remember { mutableStateOf("") }
     var sellerKind by remember { mutableStateOf("individual") }
     var businessDescription by remember { mutableStateOf("") }
-    var productCategory by remember { mutableStateOf("Electronics") }
+    val selectedProductCategories = remember { mutableStateListOf("Electronics") }
     var offersDelivery by remember { mutableStateOf(false) }
     var offersPickup by remember { mutableStateOf(true) }
     var agreedToTerms by remember { mutableStateOf(false) }
@@ -80,7 +80,7 @@ fun BecomeSellerScreen(
         if (canonicalUniversity == null) add("university (pick it from the list)")
         if (city.trim().length < 2) add("campus or area")
         if (businessDescription.trim().length !in 20..1000) add("store description (20+ characters)")
-        if (productCategory.isBlank()) add("category")
+        if (selectedProductCategories.isEmpty() || selectedProductCategories.size > 6) add("1–6 product categories")
         if (!offersDelivery && !offersPickup) add("pickup or delivery")
         if (!agreedToTerms) add("policy agreement")
     }
@@ -346,10 +346,11 @@ fun BecomeSellerScreen(
                     onExpandedChange = { categoryMenuExpanded = !categoryMenuExpanded }
                 ) {
                     OutlinedTextField(
-                        value = productCategory,
+                        value = selectedProductCategories.joinToString(" · "),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Main product category") },
+                        label = { Text("Product categories (select up to 6)") },
+                        supportingText = { Text("${selectedProductCategories.size}/6 selected") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryMenuExpanded) },
                         modifier = Modifier.fillMaxWidth().menuAnchor()
                     )
@@ -358,9 +359,23 @@ fun BecomeSellerScreen(
                         onDismissRequest = { categoryMenuExpanded = false }
                     ) {
                         com.example.data.models.kMarketCategoriesList.drop(1).forEach { category ->
+                            val selected = category.name in selectedProductCategories
                             DropdownMenuItem(
-                                text = { Text(category.name) },
-                                onClick = { productCategory = category.name; categoryMenuExpanded = false }
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(checked = selected, onCheckedChange = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(category.name)
+                                    }
+                                },
+                                onClick = {
+                                    if (selected) {
+                                        selectedProductCategories.remove(category.name)
+                                    } else if (selectedProductCategories.size < 6) {
+                                        selectedProductCategories.add(category.name)
+                                    }
+                                },
+                                enabled = selected || selectedProductCategories.size < 6
                             )
                         }
                     }
@@ -421,9 +436,10 @@ fun BecomeSellerScreen(
                                 (canonicalUniversity ?: university).trim(),
                                 sellerKind,
                                 businessDescription.trim(),
-                                productCategory,
+                                selectedProductCategories.toList(),
                                 offersDelivery,
-                                offersPickup
+                                offersPickup,
+                                agreedToTerms
                             )
                         },
                         enabled = canSubmit,

@@ -2963,10 +2963,10 @@ fun MainAppContent(
         ) {
             BecomeSellerScreen(
                 onBack = { viewModel.openBecomeSeller(false) },
-                onSuccess = { storeName, phone, whatsapp, state, city, university, sellerKind, description, category, delivery, pickup ->
+                onSuccess = { storeName, phone, whatsapp, state, city, university, sellerKind, description, categories, delivery, pickup, policiesAccepted ->
                     viewModel.activateSellerAccount(
                         storeName, phone, whatsapp, state, city, university,
-                        sellerKind, description, category, delivery, pickup
+                        sellerKind, description, categories, delivery, pickup, policiesAccepted
                     )
                 },
                 initialStoreName = uiState.myProfile.sellerStoreName,

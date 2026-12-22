@@ -5663,16 +5663,18 @@ suspend fun uploadPostMedia(
     suspend fun completeMarketSellerProfile(
         kind: String,
         description: String,
-        category: String,
+        categories: List<String>,
         delivery: Boolean,
-        pickup: Boolean
+        pickup: Boolean,
+        policiesAccepted: Boolean
     ): Boolean = withContext(Dispatchers.IO) {
         val payload = JSONObject()
             .put("p_kind", kind)
             .put("p_description", description)
-            .put("p_categories", JSONArray().put(category))
+            .put("p_categories", JSONArray(categories.distinct().take(6)))
             .put("p_delivery", delivery)
             .put("p_pickup", pickup)
+            .put("p_policies_accepted", policiesAccepted)
             .put("p_logo_url", JSONObject.NULL)
         executeRequest(
             newRequestBuilder("/rest/v1/rpc/complete_market_seller_profile", true)

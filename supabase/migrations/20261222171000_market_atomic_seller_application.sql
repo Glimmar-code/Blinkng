@@ -2,6 +2,9 @@
 -- Merchant approval stays independent from BLUE/GOLD profile verification.
 begin;
 
+alter table public.market_seller_profiles
+  add column if not exists policies_accepted_at timestamptz;
+
 create or replace function public.submit_market_seller_application(
   p_store_name text,
   p_phone text,
@@ -14,6 +17,7 @@ create or replace function public.submit_market_seller_application(
   p_categories text[],
   p_delivery boolean,
   p_pickup boolean,
+  p_policies_accepted boolean,
   p_logo_url text default null
 )
 returns boolean
@@ -43,6 +47,7 @@ begin
      or length(trim(coalesce(p_description,''))) not between 20 and 1000
      or coalesce(array_length(p_categories,1),0) not between 1 and 6
      or (not coalesce(p_delivery,false) and not coalesce(p_pickup,false))
+     or coalesce(p_policies_accepted,false) is not true
      or (p_logo_url is not null and
          (length(p_logo_url)>500 or p_logo_url !~ '^https://'))
   then
@@ -88,10 +93,10 @@ begin
 
   insert into public.market_seller_profiles
     (user_id, seller_kind, description, product_categories,
-     offers_delivery, offers_campus_pickup, logo_url)
+     offers_delivery, offers_campus_pickup, logo_url, policies_accepted_at)
   values
     (v_user, p_kind, trim(p_description), p_categories,
-     coalesce(p_delivery,false), coalesce(p_pickup,false), p_logo_url)
+     coalesce(p_delivery,false), coalesce(p_pickup,false), p_logo_url, now())
   on conflict (user_id) do update set
     seller_kind = excluded.seller_kind,
     description = excluded.description,
@@ -99,6 +104,7 @@ begin
     offers_delivery = excluded.offers_delivery,
     offers_campus_pickup = excluded.offers_campus_pickup,
     logo_url = excluded.logo_url,
+    policies_accepted_at = now(),
     updated_at = now();
 
   -- First submission enters review. A retry/edit never resets an existing
@@ -112,10 +118,10 @@ end;
 $market_application$;
 
 revoke all on function public.submit_market_seller_application(
-  text,text,text,text,text,text,text,text,text[],boolean,boolean,text
+  text,text,text,text,text,text,text,text,text[],boolean,boolean,boolean,text
 ) from public, anon;
 grant execute on function public.submit_market_seller_application(
-  text,text,text,text,text,text,text,text,text[],boolean,boolean,text
+  text,text,text,text,text,text,text,text,text[],boolean,boolean,boolean,text
 ) to authenticated;
 
 notify pgrst, 'reload schema';
