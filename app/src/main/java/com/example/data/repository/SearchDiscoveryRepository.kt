@@ -155,7 +155,12 @@ class SearchDiscoveryRepository {
                 putNullable("p_as_of", cursor?.asOf)
             }
             recordTagSearch(request.query)
-            val rows = JSONArray(rpc(BlinkSearchPhase3.DISCOVERY_RPC, body))
+            val rawRows = runCatching {
+                rpc("search_discovery_with_verification", body)
+            }.getOrElse {
+                rpc(BlinkSearchPhase3.DISCOVERY_RPC, body)
+            }
+            val rows = JSONArray(rawRows)
             pageFromRows(rows, request.limit)
         }
     }
