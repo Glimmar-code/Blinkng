@@ -155,6 +155,7 @@ import com.example.ui.theme.LightTextPrimary
 import com.example.ui.theme.LightTextSecondary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /** A second double-tap must never undo an existing Like. */
 internal fun shouldApplyPostDoubleTapLike(alreadyLiked: Boolean): Boolean = !alreadyLiked
@@ -1259,6 +1260,19 @@ private fun NaturalAspectPostImage(
     var isLoading by remember(imageUrl) { mutableStateOf(true) }
     var loadFailed by remember(imageUrl) { mutableStateOf(false) }
     var retryNonce by remember(imageUrl) { mutableIntStateOf(0) }
+    var transientRetryCount by remember(imageUrl) { mutableIntStateOf(0) }
+
+    // Bounded retries absorb short Storage/network hiccups even when Android
+    // still reports connectivity. Invalid/missing media reaches the manual fallback.
+    LaunchedEffect(imageUrl, loadFailed, transientRetryCount) {
+        if (loadFailed && transientRetryCount < 2) {
+            delay(900L * (transientRetryCount + 1))
+            isLoading = true
+            loadFailed = false
+            transientRetryCount += 1
+            retryNonce += 1
+        }
+    }
 
     // Keep one observer while an image is failed. An already-connected network
     // does not trigger a retry loop; only an offline -> online transition does.
