@@ -1,5 +1,11 @@
 package com.example.items
 
+/** A local-only daily step snapshot. Missing dates mean tracking was unavailable or disabled. */
+data class BlinkDailyStepSummary(
+    val date: String,
+    val steps: Long
+)
+
 data class BlinkWeatherAlert(
     val id: String,
     val title: String,
