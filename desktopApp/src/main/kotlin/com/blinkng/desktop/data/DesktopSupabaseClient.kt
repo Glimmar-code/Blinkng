@@ -3693,9 +3693,14 @@ class DesktopSupabaseClient(
         }
 
     suspend fun fetchLeaderboard(): List<DesktopLeaderboardEntry> = withContext(Dispatchers.IO) {
-        val rows = getArray(
-            "/rest/v1/game_leaderboard?select=user_id,name,username,university,verification_badge,score,world_rank,campus_rank&order=world_rank.asc&limit=200",
-        )
+        val rows = runCatching {
+            // The SECURITY DEFINER RPC is STABLE and returns only redacted leaderboard fields.
+            getArray("/rest/v1/rpc/get_leaderboard_with_verification_expiry")
+        }.getOrElse {
+            getArray(
+                "/rest/v1/game_leaderboard?select=user_id,name,username,university,verification_badge,score,world_rank,campus_rank&order=world_rank.asc&limit=200",
+            )
+        }
         (0 until rows.length()).mapNotNull { i ->
             rows.optJSONObject(i)?.let { row ->
                 DesktopLeaderboardEntry(
@@ -3704,6 +3709,10 @@ class DesktopSupabaseClient(
                     handle = row.optString("username"),
                     university = row.optNullableString("university"),
                     verificationTier = row.optString("verification_badge"),
+                    verificationEntitlementTier = row.optString("verification_tier"),
+                    verificationExpiresAtMillis = parseTimestampMillis(
+                        row.optNullableString("verification_expires_at")
+                    ),
                     worldScore = row.optLong("score"),
                     worldRank = row.optNullableInt("world_rank"),
                     campusScore = row.optLong("score"),
@@ -3898,6 +3907,7 @@ class DesktopSupabaseClient(
         blinkVipUntil = row.optNullableString("blink_vip_until"),
         verifiedAtMillis = parseTimestampMillis(row.optNullableString("verified_at")),
         verificationExpiresAtMillis = parseTimestampMillis(row.optNullableString("verification_expires_at")),
+        verificationEntitlementTier = row.optString("verification_tier"),
         profileViewsThisWeek = row.optInt("profile_views_this_week"),
         email = row.optNullableString("email"),
         phone = row.optNullableString("phone"),
@@ -3916,8 +3926,10 @@ class DesktopSupabaseClient(
         userId = row.optString("user_id"),
         authorName = profile?.fullName ?: profile?.username ?: "Blink user",
         authorUsername = profile?.username ?: "user",
-        authorVerified = profile?.isVerified == true,
+        authorVerified = profile?.isVerificationActive == true,
         authorVerificationTier = profile?.verificationTier.orEmpty(),
+        authorVerificationExpiresAtMillis = profile?.verificationExpiresAtMillis ?: 0L,
+        authorVerificationEntitlementTier = profile?.verificationEntitlementTier.orEmpty(),
         authorOnline = profile?.isOnline == true,
         text = row.optNullableString("text"),
         caption = row.optNullableString("caption"),
