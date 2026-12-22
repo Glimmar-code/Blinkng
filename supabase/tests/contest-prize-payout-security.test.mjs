@@ -59,6 +59,12 @@ test("transfer reference is reserved before provider call and cannot be reused f
   assert.match(webhook, /reconcile_blink_contest_payout/);
 });
 
+test("Finance queue includes winners who have not submitted a claim yet", () => {
+  assert.match(migration, /from public\.blink_contest_prizes p[\s\S]*?left join public\.blink_contest_prize_claims cl/);
+  assert.match(migration, /coalesce\(cl\.status,'claim_required'\) as claim_status/);
+  assert.match(migration, /public\.admin_list_blink_contest_payouts/);
+});
+
 test("Finance-only manual receipts and secure claims cannot be mixed", () => {
   assert.match(migration, /create or replace function public\.admin_record_blink_contest_prize/);
   assert.match(migration, /SECURE_CLAIM_EXISTS_USE_FINANCE_QUEUE/);
