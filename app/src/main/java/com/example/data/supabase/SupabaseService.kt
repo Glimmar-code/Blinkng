@@ -5386,50 +5386,6 @@ suspend fun uploadPostMedia(
         }
     }
 
-    suspend fun archiveNotification(activityId: String): Boolean = withContext(Dispatchers.IO) {
-        try {
-            if (!activityId.startsWith("notification:")) return@withContext false
-            val rowId = activityId.removePrefix("notification:")
-            if (!isValidUuid(rowId)) return@withContext false
-            val body = JSONObject().put("p_notification_id", rowId)
-            executeRequest(
-                newRequestBuilder("/rest/v1/rpc/blink_archive_notification", true)
-                    .post(body.toString().toRequestBody(jsonMediaType)).build()
-            ).use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw IllegalStateException(
-                    parseSupabaseError(raw, "Could not archive notification.")
-                )
-                raw.trim().trim('"').equals("true", ignoreCase = true)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "archiveNotification failed", e)
-            false
-        }
-    }
-
-    suspend fun restoreNotification(activityId: String): Boolean = withContext(Dispatchers.IO) {
-        try {
-            if (!activityId.startsWith("notification:")) return@withContext false
-            val rowId = activityId.removePrefix("notification:")
-            if (!isValidUuid(rowId)) return@withContext false
-            val body = JSONObject().put("p_notification_id", rowId)
-            executeRequest(
-                newRequestBuilder("/rest/v1/rpc/blink_restore_notification", true)
-                    .post(body.toString().toRequestBody(jsonMediaType)).build()
-            ).use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw IllegalStateException(
-                    parseSupabaseError(raw, "Could not restore notification.")
-                )
-                raw.trim().trim('"').equals("true", ignoreCase = true)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "restoreNotification failed", e)
-            false
-        }
-    }
-
     suspend fun markActivityRead(activityId: String): Boolean = withContext(Dispatchers.IO) {
         try {
             val uid = getCurrentUserId() ?: throw IllegalStateException("Not authenticated.")

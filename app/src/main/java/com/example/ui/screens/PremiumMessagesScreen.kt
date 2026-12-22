@@ -2025,6 +2025,8 @@ private fun PremiumChatDetail(
             else displayedAlbumIds.add(item.messageType + id)
         }
     }
+    // Stable snapshot for delayed picture-viewer navigation.
+    val latestVisibleMessages = visibleMessages
     val visibleMessageItemKeys = remember(visibleMessages) {
         BlinkLazyItemKeyPolicy.uniqueKeys("chat-message", visibleMessages.map { it.id })
     }
