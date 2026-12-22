@@ -1373,7 +1373,7 @@ fun SearchScreen(state: DesktopAppState) {
                         PresenceAvatar(profile.fullName, profile.isOnline)
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            VerifiedName(profile.fullName, profile.isVerified)
+                            VerifiedName(profile.fullName, profile.isVerificationActive)
                             Text("@${profile.username} • ${profile.university ?: "Blinkng"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 desktopPresenceStatus(profile.isOnline, profile.lastSeenAt),
@@ -2691,7 +2691,7 @@ fun ConnectScreen(state: DesktopAppState) {
                 "department" -> myDepartment.isNotBlank() &&
                     profile.department.orEmpty().equals(myDepartment, ignoreCase = true)
                 "online" -> liveActivityAvailable && profile.isOnline
-                "verified" -> profile.isVerified
+                "verified" -> profile.isVerificationActive
                 else -> true
             }
 
@@ -3254,7 +3254,7 @@ fun ConnectScreen(state: DesktopAppState) {
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    VerifiedName(profile.fullName.ifBlank { profile.username }, profile.isVerified)
+                                    VerifiedName(profile.fullName.ifBlank { profile.username }, profile.isVerificationActive)
                                     Text(
                                         "@" + profile.username,
                                         fontSize = 12.sp,
@@ -4086,7 +4086,7 @@ fun LeaderboardScreen(state: DesktopAppState) {
                         modifier = Modifier.width(55.dp), fontWeight = FontWeight.Bold
                     )
                     Column(Modifier.weight(1f)) {
-                        VerifiedName(student.name, student.verificationTier.lowercase() != "none" && student.verificationTier.isNotBlank())
+                        VerifiedName(student.name, student.isVerificationActive)
                         Text("@" + student.handle, color = muted, fontSize = 12.sp)
                     }
                     Text(
@@ -4267,7 +4267,7 @@ fun ProfileScreen(state: DesktopAppState) {
                             }
                             Spacer(Modifier.width(14.dp))
                             Column {
-                                VerifiedName(profile.fullName, profile.isVerified, 21.sp)
+                                VerifiedName(profile.fullName, profile.isVerificationActive, 21.sp)
                                 Text("@${profile.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 profile.professionalHeadline?.takeIf(String::isNotBlank)?.let {
                                     Text(it, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -4399,7 +4399,7 @@ fun ProfileScreen(state: DesktopAppState) {
                             Column {
                                 Text("BLINK Verified", fontWeight = FontWeight.Black, fontSize = 18.sp)
                                 Text(
-                                    if (profile.isVerified) "Premium BLINK status active"
+                                    if (profile.isVerificationActive) "Premium BLINK status active"
                                     else "$balance / ${policy.blueVerificationCoinCost} coins",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -4414,12 +4414,12 @@ fun ProfileScreen(state: DesktopAppState) {
                         }
 
                         LinearProgressIndicator(
-                            progress = { if (profile.isVerified) 1f else policy.verificationProgress(balance) },
+                            progress = { if (profile.isVerificationActive) 1f else policy.verificationProgress(balance) },
                             modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(100.dp)),
                         )
 
                         Text(
-                            if (profile.isVerified) {
+                            if (profile.isVerificationActive) {
                                 "Your BLINK Verified status is active across supported identity surfaces."
                             } else {
                                 "Use ${policy.blueVerificationCoinCost} Blink Coins, or ₦${policy.blueVerificationCashNgn} for ${policy.blueVerificationValidDays} days through secure Paystack checkout."
@@ -4428,7 +4428,7 @@ fun ProfileScreen(state: DesktopAppState) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
-                        if (!profile.isVerified) {
+                        if (!profile.isVerificationActive) {
                             Button(
                                 onClick = {
                                     economyBusy = true
@@ -4456,7 +4456,7 @@ fun ProfileScreen(state: DesktopAppState) {
                             }
                         }
 
-                        if (!profile.isVerified) {
+                        if (!profile.isVerificationActive) {
                             OutlinedButton(
                                 onClick = {
                                     cashCheckoutBusy = true
