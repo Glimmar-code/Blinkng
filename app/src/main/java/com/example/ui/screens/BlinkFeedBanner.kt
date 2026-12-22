@@ -125,6 +125,15 @@ fun BlinkBroadcastFeedHeader(
         !it.startsAt.isAfter(now) && it.endsAt.isAfter(now) }
     val blocking = liveItems.firstOrNull { it.isBlocking }
     val unread = (state as? BlinkBroadcastUiState.Success)?.inbox?.count { !it.read } ?: 0
+
+    // The home feed is for posts first. Keep the broadcast inbox out of the
+    // feed until there is something live to show or an unread item to surface.
+    // Loading and error states remain visible so a failed fetch is not mistaken
+    // for a successful empty result.
+    if (liveItems.isEmpty() && unread == 0 &&
+        state is BlinkBroadcastUiState.Success || state is BlinkBroadcastUiState.Empty
+    ) return
+
     val context = LocalContext.current
     Column(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -25,7 +25,6 @@ import com.example.performance.HighRefreshRateController
 import com.example.util.safeString
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import java.util.concurrent.TimeUnit
-import java.io.IOException
 import okhttp3.OkHttpClient
 
 class BlinkApplication : Application(), ImageLoaderFactory {
@@ -171,11 +170,9 @@ class BlinkApplication : Application(), ImageLoaderFactory {
             .okHttpClient {
                 OkHttpClient.Builder()
                     .addInterceptor { chain ->
-                        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-                        if (BlinkDataUsagePreferences.isReduceMobileDataEnabled(this) &&
-                            connectivity?.isActiveNetworkMetered == true) {
-                            throw IOException("BLINK data saver blocked an uncached image on a metered network")
-                        }
+                        // Data Saver may reduce optional prefetching, but it must
+                        // never turn a normal feed image request into a hard failure.
+                        // Coil's disk/memory cache still avoids repeat transfers.
                         chain.proceed(chain.request())
                     }
                     .build()

@@ -36,7 +36,6 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
         private const val ACTION_STOP = "com.example.items.STOP_STEP_NOTIFICATION"
         private const val ACTION_DISMISS = "com.example.items.DISMISS_STEP_NOTIFICATION"
         private const val NOTIFICATION_ID = 63_002
-        private const val NOTIFICATION_UPDATE_INTERVAL_MS = 30_000L
         private const val DAILY_RECHECK_INTERVAL_MS = 60_000L
 
         /** Call only while the user is interacting with the app. */
@@ -72,7 +71,6 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
     private var trackingSensor = false
     private var lastPostedSteps = -1L
     private var lastPostedDay = ""
-    private var lastPostedElapsed = 0L
 
     private val periodicUpdate = object : Runnable {
         override fun run() {
@@ -161,11 +159,9 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
 
     private fun updateNotification(count: Long) {
         val today = LocalDate.now().toString()
-        val elapsed = SystemClock.elapsedRealtime()
+        // Update on every changed sensor total. A time throttle made the
+        // persistent notification visibly lag behind the on-device counter.
         if (count == lastPostedSteps && today == lastPostedDay) return
-        if (lastPostedElapsed != 0L && today == lastPostedDay &&
-            elapsed - lastPostedElapsed < NOTIFICATION_UPDATE_INTERVAL_MS
-        ) return
 
         val notification = buildNotification(count)
         runCatching {
@@ -175,7 +171,6 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
         }
         lastPostedSteps = count
         lastPostedDay = today
-        lastPostedElapsed = elapsed
     }
 
     private fun buildNotification(steps: Long): Notification {
