@@ -464,9 +464,34 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
                                                 color = Color.White, fontWeight = FontWeight.Bold)
                                             Text(prize(winner.optInt("prize_amount")),
                                                 color = Color(0xFF8BCBFF))
-                                            Text("Payment: " + winner.optString("payment_status") +
-                                                " (admin-recorded)", color = Color(0xFFB7C7DA),
-                                                fontSize = 11.sp)
+                                            Text("Claim: " + winner.optString("claim_status", "claim_required")
+                                                .replace('_',' ').replaceFirstChar { it.uppercase() },
+                                                color = Color(0xFFB7C7DA), fontSize = 11.sp)
+                                            Text("Transfer: " + winner.optString("payment_status"),
+                                                color = Color(0xFFB7C7DA), fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                                val ownPrize = myPrizeClaims.firstOrNull {
+                                    it.optString("contest_id") == c.optString("id") &&
+                                        it.optInt("place") == winner.optInt("place")
+                                }
+                                if (ownPrize != null) {
+                                    ElevatedCard(Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Your BLINK prize", fontWeight = FontWeight.Bold)
+                                            Text(prize(ownPrize.optInt("amount_ngn")) +
+                                                " · " + ownPrize.optString("claim_status")
+                                                .replace('_',' ').replaceFirstChar { it.uppercase() })
+                                            Text("Submit bank details only through this secure claim form. They are never sent in ordinary chat.",
+                                                style = MaterialTheme.typography.bodySmall)
+                                            if (ownPrize.optString("claim_status") in listOf("claim_required","failed")) {
+                                                Button(onClick = { claimPrize = ownPrize }) { Text("Claim your prize") }
+                                            } else {
+                                                Text("Transfer: " + ownPrize.optString("payment_status"),
+                                                    color = MaterialTheme.colorScheme.primary)
+                                            }
                                         }
                                     }
                                 }
