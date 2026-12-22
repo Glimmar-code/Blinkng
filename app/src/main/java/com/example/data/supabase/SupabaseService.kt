@@ -3424,7 +3424,7 @@ suspend fun uploadPostMedia(
                         university = prof?.university.orEmpty(),
                         likesCount = o.optInt("likes_count", 0),
                         isLiked = liked.contains(sid),
-                        verificationBadge = prof?.verificationBadge ?: VerificationBadge.NONE
+                        verificationBadge = prof?.activeVerificationBadge() ?: VerificationBadge.NONE
                     )
                 )
             }
