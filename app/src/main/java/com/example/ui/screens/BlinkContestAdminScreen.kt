@@ -208,6 +208,9 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
             payoutRows = emptyList()
             payoutFinanceAccess = false
         } else {
+            // Never show another contest's finance queue while the new one loads.
+            payoutRows = emptyList()
+            payoutFinanceAccess = false
             // Keep successful data on refresh, but never display another contest's.
             entriesLoading = true
             entriesError = null
