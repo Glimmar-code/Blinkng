@@ -103,9 +103,9 @@ data class FeedPost(
     fun hasActiveVerification(nowMillis: Long = System.currentTimeMillis()): Boolean {
         if (verificationBadge == VerificationBadge.NONE) return false
         return when {
+            authorVerificationActiveFromServer != null -> authorVerificationActiveFromServer == true
             authorVerificationExpiresAtMillis > 0L -> authorVerificationExpiresAtMillis > nowMillis
             verificationBadge == VerificationBadge.GOLD -> true
-            authorVerificationActiveFromServer != null -> authorVerificationActiveFromServer == true
             else -> false
         }
     }
@@ -250,9 +250,9 @@ data class LeaderboardUser(
     fun hasActiveVerification(nowMillis: Long = System.currentTimeMillis()): Boolean {
         if (verificationBadge == VerificationBadge.NONE) return false
         return when {
+            verificationActiveFromServer != null -> verificationActiveFromServer == true
             verificationExpiresAtMillis > 0L -> verificationExpiresAtMillis > nowMillis
             verificationBadge == VerificationBadge.GOLD -> true
-            verificationActiveFromServer != null -> verificationActiveFromServer == true
             else -> false
         }
     }
