@@ -673,7 +673,36 @@ fun BlinkContestScreen(
                             if (status == "completed") {
                                 Text("Official winners", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                                 if (winners.isEmpty()) Text("No prize winners recorded.")
-                                winners.forEach { w -> BlinkContestWinnerCard(w) }
+                                winners.forEach { w ->
+                                    BlinkContestWinnerCard(w)
+                                    val myPrize = myPrizeClaims.firstOrNull {
+                                        it.optString("contest_id") == c.optString("id") &&
+                                            it.optInt("place") == w.optInt("place")
+                                    }
+                                    if (myPrize != null) {
+                                        ElevatedCard(Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text("Your BLINK prize", fontWeight = FontWeight.Bold)
+                                                Text(cash(myPrize.optLong("amount_ngn")) +
+                                                    " · " + myPrize.optString("claim_status")
+                                                    .replace('_',' ').replaceFirstChar { it.uppercase() })
+                                                Text("Your bank details are submitted only through the secure BLINK Payouts claim form.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                if (myPrize.optString("claim_status") in listOf("claim_required", "failed")) {
+                                                    Button(onClick = { claimPrize = myPrize }) {
+                                                        Text("Claim your prize")
+                                                    }
+                                                } else {
+                                                    Text("Payment status: " + myPrize.optString("payment_status"),
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             Text("One free vote per account. Self-voting is not allowed.",
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
