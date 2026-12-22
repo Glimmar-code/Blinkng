@@ -93,10 +93,17 @@ data class FeedPost(
     val authorUsername: String = "",
     /** Public author UUID from the server; needed for Follow when the profile list is partial. */
     val authorProfileId: String = "",
+    val authorVerificationExpiresAtMillis: Long = 0L,
+    val authorVerificationTier: String = "",
     val textStyle: String? = null,
     /** Cursor RPC flag; null for legacy endpoints without explicit pagination metadata. */
     val hasMore: Boolean? = null
-)
+) {
+    fun activeAuthorVerificationBadge(nowMillis: Long = System.currentTimeMillis()): VerificationBadge =
+        activeVerificationBadgeFor(
+            verificationBadge, authorVerificationExpiresAtMillis, authorVerificationTier, nowMillis
+        )
+}
 
 data class PostDraft(
     val id: String = "draft_${System.currentTimeMillis()}",
@@ -229,10 +236,17 @@ data class LeaderboardUser(
     val coins: Int = 0,
     val bestStreak: Int = 0,
     val verificationBadge: VerificationBadge = VerificationBadge.NONE,
+    val verificationTier: String = "",
+    val verificationExpiresAtMillis: Long = 0L,
     val isVip: Boolean = false,
     /** Server profile UUID used for secure peer actions such as Coin gifts. */
     val id: String = ""
-)
+) {
+    fun activeVerificationBadge(nowMillis: Long = System.currentTimeMillis()): VerificationBadge =
+        activeVerificationBadgeFor(
+            verificationBadge, verificationExpiresAtMillis, verificationTier, nowMillis
+        )
+}
 
 data class GameActionResult(
     val awardedScore: Int = 0,
