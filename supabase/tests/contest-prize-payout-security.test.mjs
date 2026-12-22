@@ -65,6 +65,12 @@ test("Finance queue includes winners who have not submitted a claim yet", () => 
   assert.match(migration, /public\.admin_list_blink_contest_payouts/);
 });
 
+test("Finance cannot see, approve or manually mark prizes before results are released", () => {
+  assert.match(migration, /c\.status='completed' and c\.finalized_at is not null and c\.results_at<=now\(\)/);
+  assert.match(migration, /CONTEST_RESULTS_NOT_RELEASED/);
+  assert.match(migration, /CONTEST_RESULTS_NOT_RELEASED/);
+});
+
 test("Finance-only manual receipts and secure claims cannot be mixed", () => {
   assert.match(migration, /create or replace function public\.admin_record_blink_contest_prize/);
   assert.match(migration, /SECURE_CLAIM_EXISTS_USE_FINANCE_QUEUE/);
