@@ -2040,3 +2040,11 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 - **PARITY-EXCEPTION: android-contest-participant-profile-chat-20261217** — This first delivery adds Android Compose participant-profile and contest-entry chat surfaces, with Supabase-backed participant/administrator access. The BLINK delivery scope for this phase is Android-first; the Android-specific presentation and lifecycle are not claimed as completed Windows UI.
 - **Windows equivalent:** The Windows desktop client retains its existing contest administration and ordinary conversation experiences. It does not yet expose contest-entry participant rooms or this Android participant-profile workflow; a desktop-specific equivalent is deferred to a separately scoped parity stage. Shared authorization and data access remain enforced by the same Supabase backend.
 - **Scope:** This exception covers only the Android contest participant presentation and entry-chat surface. It does not waive database migration review, access-control tests, or Android build validation.
+
+## 2026-12-17 — Group and message lazy-list hardening (validation PR)
+- Added a shared stable-key policy and regression tests for missing and duplicated IDs.
+- Applied collision-safe message, conversation, member, and group-picker list keys on Android and Windows.
+- Android group creation now passes the server-confirmed group ID to the ViewModel, refreshes authenticated group membership, and opens the new conversation only after it is returned as an active group.
+- Hid group audio/video call controls until real group-call signalling is implemented; these controls previously displayed an unavailable message instead of starting a call.
+- No Supabase schema, RPC, payment, or security-policy changes are included.
+- Validation: Android unit tests, debug APK build, Android instrumentation smoke, and Windows desktop quality checks passed on the original PR head; rerun on this synchronized commit before merge.

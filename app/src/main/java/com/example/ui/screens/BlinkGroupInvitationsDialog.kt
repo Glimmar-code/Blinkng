@@ -17,7 +17,10 @@ import kotlinx.coroutines.launch
  * Invitees join ONLY when they explicitly accept the request.
  */
 @Composable
-internal fun BlinkGroupInvitationsDialog(onDismiss: () -> Unit) {
+internal fun BlinkGroupInvitationsDialog(
+    onDismiss: () -> Unit,
+    onGroupCreated: (String) -> Unit = {}
+) {
     var title by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<List<BlinkReferralSuggestion>>(emptyList()) }
     var pending by remember { mutableStateOf<List<BlinkPendingGroupInvite>>(emptyList()) }
@@ -72,10 +75,11 @@ internal fun BlinkGroupInvitationsDialog(onDismiss: () -> Unit) {
                         scope.launch {
                             runCatching {
                                 BlinkGroupInvitationClient.createGroup(title, selected.map { it.id })
-                            }.onSuccess {
+                            }.onSuccess { groupId ->
                                 notice = "Group created. ${selected.size} invitations are awaiting acceptance."
                                 selected = emptyList()
                                 title = ""
+                                onGroupCreated(groupId)
                             }.onFailure {
                                 error = it.message ?: "Couldn't create the group."
                             }
