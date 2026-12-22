@@ -619,7 +619,7 @@ class DesktopSupabaseClient(
         }
 
         val rows = getArray(
-            "/rest/v1/profiles?id=eq.${encode(userId)}&select=id,full_name,name,username,handle,avatar_url,cover_photo_url,profile_theme,professional_headline,current_job_title,course_of_study,graduation_year,relationship_status,daily_streak,university,account_type,faculty,department,academic_level,gender,interests,onboarding_completed,onboarding_step,bio,is_verified,verification_badge,verification_tier,follower_count,following_count,posts_count,current_wallet_balance,online_now,is_online,last_seen_at,points,total_xp,xp_level,created_at,blink_vip_until,verified_at,profile_views_this_week,phone,phone_visibility&limit=1",
+            "/rest/v1/profiles?id=eq.${encode(userId)}&select=id,full_name,name,username,handle,avatar_url,cover_photo_url,profile_theme,professional_headline,current_job_title,course_of_study,graduation_year,relationship_status,daily_streak,university,account_type,faculty,department,academic_level,gender,interests,onboarding_completed,onboarding_step,bio,is_verified,verification_badge,verification_tier,follower_count,following_count,posts_count,current_wallet_balance,online_now,is_online,last_seen_at,points,total_xp,xp_level,created_at,blink_vip_until,verified_at,verification_expires_at,profile_views_this_week,phone,phone_visibility&limit=1",
         )
         val row = rows.optJSONObject(0) ?: throw IllegalStateException("Profile was not found.")
         val parsed = parseProfile(row)
@@ -1146,14 +1146,14 @@ class DesktopSupabaseClient(
 
     suspend fun fetchProfileConnections(profileId: String, kind: String): List<DesktopProfile> =
         withContext(Dispatchers.IO) {
+            val payload = JSONObject()
+                .put("p_profile_id", profileId)
+                .put("p_kind", kind.uppercase())
+                .put("p_limit", 200)
             val response = runCatching {
-                postObject(
-                    "/rest/v1/rpc/get_profile_connections",
-                    JSONObject()
-                        .put("p_profile_id", profileId)
-                        .put("p_kind", kind.uppercase())
-                        .put("p_limit", 200),
-                )
+                postObject("/rest/v1/rpc/get_profile_connections_with_verification", payload)
+            }.getOrNull() ?: runCatching {
+                postObject("/rest/v1/rpc/get_profile_connections", payload)
             }.getOrNull()
             val rows = when (response) {
                 is JSONArray -> response
@@ -2106,14 +2106,16 @@ class DesktopSupabaseClient(
     ): List<DesktopProfile> = withContext(Dispatchers.IO) {
         val clean = query.trim().removePrefix("@")
         if (clean.isBlank()) return@withContext emptyList()
-        val response = postObject(
-            "/rest/v1/rpc/search_profiles_page",
-            JSONObject()
-                .put("p_query", clean)
-                .put("p_limit", limit.coerceIn(1, 100))
-                .put("p_after_username", afterUsername ?: JSONObject.NULL)
-                .put("p_after_id", afterId ?: JSONObject.NULL)
-        )
+        val payload = JSONObject()
+            .put("p_query", clean)
+            .put("p_limit", limit.coerceIn(1, 100))
+            .put("p_after_username", afterUsername ?: JSONObject.NULL)
+            .put("p_after_id", afterId ?: JSONObject.NULL)
+        val response = runCatching {
+            postObject("/rest/v1/rpc/search_profiles_page_with_verification", payload)
+        }.getOrElse {
+            postObject("/rest/v1/rpc/search_profiles_page", payload)
+        }
         val rows = when (response) {
             is JSONArray -> response
             is JSONObject -> JSONArray().put(response)
@@ -2129,14 +2131,16 @@ class DesktopSupabaseClient(
         recordTagSearch(clean)
         if (clean.isBlank()) return@withContext DesktopSearchResults(emptyList(), emptyList())
 
-        val response = postObject(
-            "/rest/v1/rpc/search_profiles_page",
-            JSONObject()
-                .put("p_query", clean)
-                .put("p_limit", 30)
-                .put("p_after_username", JSONObject.NULL)
-                .put("p_after_id", JSONObject.NULL),
-        )
+        val payload = JSONObject()
+            .put("p_query", clean)
+            .put("p_limit", 30)
+            .put("p_after_username", JSONObject.NULL)
+            .put("p_after_id", JSONObject.NULL)
+        val response = runCatching {
+            postObject("/rest/v1/rpc/search_profiles_page_with_verification", payload)
+        }.getOrElse {
+            postObject("/rest/v1/rpc/search_profiles_page", payload)
+        }
         val profiles = when (response) {
             is JSONArray -> response
             is JSONObject -> JSONArray().put(response)
