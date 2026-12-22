@@ -106,5 +106,9 @@ data class UserProfile(
         verificationBadge != VerificationBadge.NONE &&
             (verificationExpiresAtMillis > nowMillis ||
                 (verificationBadge == VerificationBadge.GOLD && verificationExpiresAtMillis == 0L))
+
+    /** Only render this badge on surfaces that need an effective, expiry-aware status. */
+    fun effectiveVerificationBadge(nowMillis: Long = System.currentTimeMillis()): VerificationBadge =
+        if (hasActiveMarketVerification(nowMillis)) verificationBadge else VerificationBadge.NONE
 }
 
