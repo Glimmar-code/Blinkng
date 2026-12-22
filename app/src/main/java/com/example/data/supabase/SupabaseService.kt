@@ -31,6 +31,7 @@ import com.example.data.models.PostPoll
 import com.example.data.models.SocialLinks
 import com.example.data.models.Story
 import com.example.data.models.UserProfile
+import com.example.data.models.SellerApplicationDraft
 import com.example.data.models.SkillEndorsement
 import com.example.data.models.AvailabilityStatus
 import com.example.data.models.VerificationBadge
@@ -2689,7 +2690,7 @@ fun getCurrentUserId(): String? {
                             put("allows_multiple", false)
                             poll.expiresAtMillis?.let { expiry ->
                                 require(expiry > System.currentTimeMillis()) { "Poll must expire in the future." }
-                                put("expires_at", java.time.java.time.Instant.ofEpochMilli(expiry).toString())
+                                put("expires_at", java.time.Instant.ofEpochMilli(expiry).toString())
                             }
                         }
                         executeRequest(
@@ -5602,6 +5603,79 @@ suspend fun uploadPostMedia(
                 null
             }
         }
+
+    /** Save a draft or submit an entire seller application in one database transaction. */
+    suspend fun saveMarketSellerApplication(draft: SellerApplicationDraft, submit: Boolean): JSONObject =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject()
+                .put("p_store_name", draft.storeName)
+                .put("p_kind", draft.sellerKind)
+                .put("p_logo_url", draft.logoUrl.takeIf(String::isNotBlank) ?: JSONObject.NULL)
+                .put("p_banner_url", draft.bannerUrl.takeIf(String::isNotBlank) ?: JSONObject.NULL)
+                .put("p_description", draft.description)
+                .put("p_state", draft.state)
+                .put("p_city", draft.city)
+                .put("p_university", draft.university)
+                .put("p_pickup_location", draft.pickupLocation)
+                .put("p_categories", JSONArray(draft.categories))
+                .put("p_delivery", draft.offersDelivery)
+                .put("p_pickup", draft.offersPickup)
+                .put("p_delivery_areas", JSONArray(draft.deliveryAreas))
+                .put("p_delivery_fee", draft.deliveryFee)
+                .put("p_operating_hours", draft.operatingHours)
+                .put("p_phone", draft.phone)
+                .put("p_whatsapp", draft.whatsapp)
+                .put("p_show_phone", draft.showPhone)
+                .put("p_show_whatsapp", draft.showWhatsapp)
+                .put("p_submit", submit)
+            executeRequest(
+                newRequestBuilder("/rest/v1/rpc/save_market_seller_application", true)
+                    .post(payload.toString().toRequestBody(jsonMediaType)).build()
+            ).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(
+                    parseSupabaseError(raw, "Seller application could not be saved (HTTP ${response.code}).")
+                )
+                JSONObject(raw.ifBlank { "{}" })
+            }
+        }
+
+    suspend fun getMyMarketSellerApplication(): JSONObject = withContext(Dispatchers.IO) {
+        executeRequest(newRequestBuilder("/rest/v1/rpc/get_my_market_seller_application", true)
+            .post("{}".toRequestBody(jsonMediaType)).build()).use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException(
+                parseSupabaseError(raw, "Could not load your Market application.")
+            )
+            JSONObject(raw.ifBlank { "{}" })
+        }
+    }
+
+    suspend fun requestMarketUniversityAddition(name: String, state: String, ownership: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject().put("p_name", name.trim())
+                .put("p_state", state.trim()).put("p_ownership", ownership.trim())
+            executeRequest(newRequestBuilder("/rest/v1/rpc/request_market_university_addition", true)
+                .post(payload.toString().toRequestBody(jsonMediaType)).build()).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException(
+                    parseSupabaseError(raw, "University request could not be sent.")
+                )
+                raw.trim().trim('"').equals("true", ignoreCase = true)
+            }
+        }
+
+    suspend fun appealMarketSellerDecision(reason: String): Boolean = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("p_reason", reason.trim())
+        executeRequest(newRequestBuilder("/rest/v1/rpc/appeal_market_seller_decision", true)
+            .post(payload.toString().toRequestBody(jsonMediaType)).build()).use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException(
+                parseSupabaseError(raw, "Your seller appeal could not be sent.")
+            )
+            raw.trim().trim('"').equals("true", ignoreCase = true)
+        }
+    }
 
     suspend fun registerVerifiedMarketSeller(
         storeName: String,

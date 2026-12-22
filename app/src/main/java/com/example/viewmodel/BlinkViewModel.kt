@@ -168,6 +168,8 @@ data class BlinkUiState(
     val isRequestingMarketOrder: Boolean = false,
     val isPublishingMarketItem: Boolean = false,
     val isSellerActivationLoading: Boolean = false,
+    val sellerApplicationStatus: String = "not_started",
+    val sellerApplicationReviewReason: String = "",
     val leaderboardUsers: List<LeaderboardUser> = emptyList(),
     val gameLeaderboardUsers: List<LeaderboardUser> = emptyList(),
     val conversations: List<ChatConversation> = emptyList(),
@@ -3682,7 +3684,22 @@ private suspend fun restoreSupabaseSession() {
     fun openCreatePost(open: Boolean) { _uiState.value = _uiState.value.copy(isCreatePostOpen = open) }
     fun openCreateStory(open: Boolean) { _uiState.value = _uiState.value.copy(isCreateStoryOpen = open) }
     fun openPostItem(open: Boolean) { _uiState.value = _uiState.value.copy(isPostItemOpen = open) }
-    fun openBecomeSeller(open: Boolean) { _uiState.value = _uiState.value.copy(isBecomeSellerOpen = open) }
+    fun openBecomeSeller(open: Boolean) {
+        _uiState.value = _uiState.value.copy(isBecomeSellerOpen = open)
+        if (open) {
+            val owner = _uiState.value.myProfile.id
+            viewModelScope.launch {
+                runCatching { supabaseService.getMyMarketSellerApplication() }.onSuccess { application ->
+                    if (_uiState.value.myProfile.id == owner) {
+                        _uiState.value = _uiState.value.copy(
+                            sellerApplicationStatus = application.optString("status", "not_started"),
+                            sellerApplicationReviewReason = application.optString("review_reason", "")
+                        )
+                    }
+                }.onFailure { Log.w(TAG, "MARKET_APPLICATION_LOAD failed", it) }
+            }
+        }
+    }
     fun openEditProfile(open: Boolean) { _uiState.value = _uiState.value.copy(isEditProfileOpen = open) }
     fun openGetVerified(open: Boolean) { _uiState.value = _uiState.value.copy(isGetVerifiedOpen = open) }
 
@@ -8123,112 +8140,71 @@ private suspend fun restoreSupabaseSession() {
         }
     }
 
-    fun activateSellerAccount(
-        storeName: String,
-        phone: String,
-        whatsapp: String,
-        state: String,
-        city: String,
-        university: String,
-        sellerKind: String,
-        businessDescription: String,
-        productCategory: String,
-        delivery: Boolean,
-        pickup: Boolean
-    ) {
+    fun activateSellerAccount(draft: SellerApplicationDraft, submit: Boolean) {
         val snapshot = _uiState.value
         val current = snapshot.myProfile
-        if (!current.hasActiveMarketVerification()) {
-            showToast("Get or renew your blue verification before becoming a seller.")
+        if (submit && !current.hasActiveMarketVerification()) {
+            showToast("An active Blue or Gold badge is required to submit. Save a draft and renew your verification first.")
             return
         }
-        val cleanStore = storeName.trim()
-        val cleanPhone = phone.filter(Char::isDigit)
-        val cleanWhatsapp = whatsapp.filter(Char::isDigit)
-        val cleanUni = university.trim()
-        if (cleanStore.length !in 2..80 ||
-            cleanPhone.length !in 10..15 || cleanWhatsapp.length !in 10..15 ||
-            cleanUni.length < 3 || state.isBlank() || city.trim().length < 2
-        ) {
-            showToast("Enter your business details, contact information and university.")
+        if (submit && (
+                draft.storeName.trim().length !in 2..80 ||
+                draft.description.trim().length !in 20..1000 ||
+                draft.university.isBlank() || draft.state.isBlank() || draft.city.trim().length < 2 ||
+                draft.categories.isEmpty() || draft.categories.size > 6 ||
+                (!draft.offersDelivery && !draft.offersPickup)
+            )) {
+            showToast("Complete the required store, location, product and fulfilment details before submitting.")
             return
         }
-
         _uiState.value = snapshot.copy(isSellerActivationLoading = true)
         viewModelScope.launch {
-            // Persist only profile details the owner is allowed to edit.
-            val profileUpdate = current.copy(
-                sellerStoreName = cleanStore,
-                phone = ContactField(phone.trim(), false),
-                whatsapp = ContactField(whatsapp.trim(), false),
-                university = cleanUni,
-                currentCityState = listOf(city.trim(), state.trim()).joinToString(", ")
-            )
-            if (!profileRepository.updateProfile(profileUpdate)) {
-                _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast("Couldn't save your seller details.")
-                return@launch
-            }
-            val registrationResult = if (current.isSellerActive) {
-                Result.success(true)
-            } else {
-                runCatching {
-                    supabaseService.registerVerifiedMarketSeller(
-                        cleanStore, phone, whatsapp, state, city, cleanUni
-                    )
+            try {
+                val saved = supabaseService.saveMarketSellerApplication(draft, submit)
+                val status = saved.optString("status", if (submit) "submitted" else "draft")
+                val reason = saved.optString("review_reason", "")
+                val fresh = if (submit) runCatching { profileRepository.fetchById(current.id) }.getOrNull() else null
+                _uiState.value = _uiState.value.copy(
+                    myProfile = fresh ?: _uiState.value.myProfile,
+                    sellerApplicationStatus = status,
+                    sellerApplicationReviewReason = reason,
+                    isSellerActivationLoading = false,
+                    isBecomeSellerOpen = !submit,
+                    showSellerCongratulationsDialog = submit
+                )
+                if (fresh != null) {
+                    saveLocalProfile(fresh)
+                    persistProfile(fresh)
+                    persistExtendedCache()
                 }
-            }
-            val registered = registrationResult.getOrElse { failure ->
-                _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                val serverMessage = failure.message.orEmpty()
-                showToast(
-                    when {
-                        serverMessage.contains("VERIFICATION_REQUIRED_OR_EXPIRED", ignoreCase = true) ->
-                            "An active Blue or Gold verification badge is required. Check that your badge has not expired."
-                        serverMessage.contains("SELLER_REQUIRES_REVIEW", ignoreCase = true) ->
-                            "Your seller account needs a review. Contact BLINK support for assistance."
-                        serverMessage.contains("INVALID_SELLER_DETAILS", ignoreCase = true) ->
-                            "Some seller details are invalid. Check your phone numbers, state, city and university."
-                        serverMessage.contains("AUTHENTICATION_REQUIRED", ignoreCase = true) ->
-                            "Your session has expired. Sign in again and retry."
-                        else -> serverMessage.ifBlank { "Seller registration failed. Please try again." }
-                    }
-                )
-                return@launch
-            }
-            if (!registered) {
-                _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast("Seller registration was not confirmed. Please try again.")
-                return@launch
-            }
-            val profileResult = runCatching {
-                supabaseService.completeMarketSellerProfile(
-                    sellerKind, businessDescription, productCategory, delivery, pickup
-                )
-            }
-            val profileCompleted = profileResult.getOrElse { failure ->
+                showToast(if (submit)
+                    "Seller application submitted. BLINK will review it before listings can be published."
+                else "Seller draft saved securely.")
+            } catch (failure: Exception) {
                 _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
                 showToast(failure.message?.takeIf(String::isNotBlank)
-                    ?: "Seller profile setup failed. Please try again.")
-                return@launch
+                    ?: "Seller application could not be saved. Check your connection and retry.")
+                Log.w(TAG, "MARKET_APPLICATION_SAVE failed", failure)
             }
-            if (!profileCompleted) {
-                _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast("Your seller account was created, but the seller profile could not be saved. Retry to finish setup.")
-                return@launch
-            }
-            val fresh = runCatching { profileRepository.fetchById(current.id) }.getOrNull()
-                ?: profileUpdate.copy(isSellerActive = true)
-            _uiState.value = _uiState.value.copy(
-                myProfile = fresh,
-                isSellerActivationLoading = false,
-                isBecomeSellerOpen = false,
-                showSellerCongratulationsDialog = true
-            )
-            saveLocalProfile(fresh)
-            persistProfile(fresh)
-            persistExtendedCache()
-            showToast("Seller application submitted. BLINK will review it before listings can be published.")
+        }
+    }
+
+    fun requestMarketUniversityAddition(name: String, state: String, ownership: String) {
+        viewModelScope.launch {
+            runCatching { supabaseService.requestMarketUniversityAddition(name, state, ownership) }
+                .onSuccess { showToast(if (it) "University request sent to BLINK for review." else "University request was not confirmed.") }
+                .onFailure { showToast(it.message?.takeIf(String::isNotBlank) ?: "University request failed.") }
+        }
+    }
+
+    fun appealMarketSellerDecision(reason: String) {
+        viewModelScope.launch {
+            runCatching { supabaseService.appealMarketSellerDecision(reason) }
+                .onSuccess {
+                    if (it) showToast("Your appeal has been submitted for BLINK review.")
+                    openBecomeSeller(true)
+                }
+                .onFailure { showToast(it.message?.takeIf(String::isNotBlank) ?: "Your appeal could not be submitted.") }
         }
     }
 

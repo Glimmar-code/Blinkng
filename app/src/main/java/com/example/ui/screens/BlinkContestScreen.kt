@@ -97,6 +97,7 @@ internal fun contestMediaExtension(url: String): String =
     runCatching { Uri.parse(url).lastPathSegment.orEmpty().substringAfterLast('.', "").lowercase() }
         .getOrDefault("")
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BlinkContestScreen(
     onDiscoverPeople: () -> Unit,

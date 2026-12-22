@@ -1,5 +1,7 @@
 package com.example.data.models
 
+import com.blinkng.shared.discovery.BlinkNigerianUniversities
+
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,22 +42,4 @@ val kNigerianStatesList: List<String> = listOf(
     "Osun", "Oyo", "Plateau", "Rivers", "Sokoto", "Taraba", "Yobe", "Zamfara"
 )
 
-val kNigerianUniversitiesList: List<String> = listOf(
-    "University of Lagos (UNILAG)",
-    "University of Ibadan (UI)",
-    "Obafemi Awolowo University (OAU)",
-    "Ahmadu Bello University (ABU Zaria)",
-    "University of Nigeria, Nsukka (UNN)",
-    "Covenant University (CU)",
-    "Federal University of Technology, Akure (FUTA)",
-    "Federal University of Technology, Minna (FUTMinna)",
-    "University of Benin (UNIBEN)",
-    "University of Ilorin (UNILORIN)",
-    "Lagos State University (LASU)",
-    "Babcock University",
-    "Landmark University",
-    "Pan-Atlantic University",
-    "Nnamdi Azikiwe University (UNIZIK)",
-    "Rivers State University",
-    "University of Port Harcourt (UNIPORT)"
-)
+val kNigerianUniversitiesList: List<String> get() = BlinkNigerianUniversities.all
