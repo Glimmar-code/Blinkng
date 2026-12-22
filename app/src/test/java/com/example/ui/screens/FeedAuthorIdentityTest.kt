@@ -55,7 +55,13 @@ class FeedAuthorIdentityTest {
         assertEquals(VerificationBadge.NONE, resolvedFeedAuthorBadge(post(badge = VerificationBadge.GOLD), revoked))
         assertEquals(VerificationBadge.NONE, resolvedFeedAuthorBadge(post(badge = VerificationBadge.GOLD), null))
         assertEquals(VerificationBadge.BLUE,
-            resolvedFeedAuthorBadge(post(), UserProfile(verificationBadge = VerificationBadge.BLUE)))
+            resolvedFeedAuthorBadge(
+                post(),
+                UserProfile(
+                    verificationBadge = VerificationBadge.BLUE,
+                    verificationExpiresAtMillis = 1_900_000_000_000L
+                )
+            ))
     }
 
     @Test fun serverActiveStateOverridesStaleFeedBadgeSnapshot() {

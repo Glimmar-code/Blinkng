@@ -19,7 +19,28 @@ export async function marketProfessionalTests(db) {
           null,false,'inactive','');
     `);
     await as(owner);
-    const details=await q(`select public.complete_market_seller_profile(
+    const application=await q(`select public.submit_market_seller_application(
+        'FUTA Campus Shop','08012345678','08012345678','Ondo','Akure',
+        'Federal University of Technology, Akure','business',
+        'Campus shop offering reliable student essentials',
+        array['Books & Study Materials','Electronics'],true,true,true,null
+      ) as submitted`);
+    assert.equal(application.rows[0].submitted,true);
+    const applicationProfile=await q(`select seller_kind,product_categories,policies_accepted_at
+      from public.market_seller_profiles where user_id='${owner}'`);
+    assert.equal(applicationProfile.rows[0].seller_kind,'business');
+    assert.deepEqual(applicationProfile.rows[0].product_categories,
+      ['Books & Study Materials','Electronics']);
+    assert.ok(applicationProfile.rows[0].policies_accepted_at,
+      'Seller policy consent must be persisted in the same transaction');
+    await assert.rejects(q(`select public.submit_market_seller_application(
+        'FUTA Campus Shop','08012345678','08012345678','Ondo','Akure',
+        'Federal University of Technology, Akure','business',
+        'Campus shop offering reliable student essentials',
+        array['Books & Study Materials'],true,true,false,null
+      )`), /INVALID_SELLER_PROFILE/);
+
+    const details=await q(`select public.complete_market_seller_profile(`
         'business','Campus shop offering quality student essentials',
         array['Books & Study Materials'],true,true,null) as completed`);
     assert.equal(details.rows[0].completed,true);
@@ -89,7 +110,23 @@ export async function marketProfessionalTests(db) {
     await exec('reset role;');
     const maintenance=await q('select private.market_daily_maintenance() as summary');
     assert.ok(maintenance.rows[0].summary.paused_stale_listings>=0);
-    console.log('PASS professional Market seller badge, offers, dispute, ranking and daily maintenance');
+
+    await exec(`reset role;update public.profiles
+      set verification_expires_at=now()-interval '1 second' where id='${owner}';`);
+    await as(buyer);
+    const expiredStatus=await q(`select verification_active
+      from public.get_public_profile_verification_statuses(array['${owner}'::uuid])`);
+    assert.equal(expiredStatus.rows[0].verification_active,false,
+      'Expired BLUE verification must not be exposed as active');
+    await exec(`reset role;
+      insert into public.blocks(blocker_id,blocked_id) values('${buyer}','${owner}');
+    `);
+    await as(buyer);
+    const blockedStatus=await q(`select id from public.get_public_profile_verification_statuses(array['${owner}'::uuid])`);
+    assert.equal(blockedStatus.rows.length,0,
+      'Blocked profiles must not be exposed by public verification projection');
+
+    console.log('PASS professional Market seller badge, atomic onboarding, offers, dispute, verification expiry and maintenance');
   } finally {
     await exec('reset role;');
   }
