@@ -8224,7 +8224,8 @@ private suspend fun restoreSupabaseSession() {
 
         _uiState.value = snapshot.copy(isSellerActivationLoading = true)
         viewModelScope.launch {
-            // Persist only profile details the owner is allowed to edit.
+            // Seller-specific data is saved by the authenticated seller RPC.
+            // Avoid PATCHing the entire (possibly stale) profile before registration.
             val profileUpdate = current.copy(
                 sellerStoreName = cleanStore,
                 phone = ContactField(phone.trim(), false),
@@ -8232,19 +8233,10 @@ private suspend fun restoreSupabaseSession() {
                 university = cleanUni,
                 currentCityState = listOf(city.trim(), state.trim()).joinToString(", ")
             )
-            if (!profileRepository.updateProfile(profileUpdate)) {
-                _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast("Couldn't save your seller details.")
-                return@launch
-            }
-            val registrationResult = if (current.isSellerActive) {
-                Result.success(true)
-            } else {
-                runCatching {
-                    supabaseService.registerVerifiedMarketSeller(
-                        cleanStore, phone, whatsapp, state, city, cleanUni
-                    )
-                }
+            val registrationResult = runCatching {
+                supabaseService.registerVerifiedMarketSeller(
+                    cleanStore, phone, whatsapp, state, city, cleanUni
+                )
             }
             val registered = registrationResult.getOrElse { failure ->
                 _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)

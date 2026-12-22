@@ -21,11 +21,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.models.kNigerianStatesList
-import com.example.data.models.kNigerianUniversitiesList
+import com.example.data.models.NigerianUniversities
+import com.blinkng.shared.discovery.BlinkUniversitySearch
 import com.example.ui.theme.BlinkPink
-
-/** Case/punctuation-insensitive key so a profile's "Federal University of Technology Akure" matches the list entry with a comma. */
-private fun universityKey(value: String): String = value.lowercase().filter { it.isLetterOrDigit() }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,15 +35,25 @@ fun BecomeSellerScreen(
     initialWhatsapp: String = "",
     isVerified: Boolean = false,
     initialUniversity: String = "",
+    initialLocation: String = "",
     isSubmitting: Boolean = false,
     isDark: Boolean
 ) {
     var storeName by remember(initialStoreName) { mutableStateOf(initialStoreName) }
     var phone by remember(initialPhone) { mutableStateOf(initialPhone) }
     var whatsapp by remember(initialWhatsapp) { mutableStateOf(initialWhatsapp) }
-    var selectedState by remember { mutableStateOf("") }
-    var city by remember { mutableStateOf("") }
-    var university by remember(initialUniversity) { mutableStateOf(initialUniversity) }
+    val initialLocationParts = remember(initialLocation) {
+        initialLocation.split(",").map(String::trim).filter(String::isNotBlank)
+    }
+    val initialLocationState = initialLocationParts.lastOrNull()
+        ?.takeIf { it in kNigerianStatesList }
+    val initialLocationCity = if (initialLocationState != null)
+        initialLocationParts.dropLast(1).joinToString(", ") else initialLocation.trim()
+    var selectedState by remember(initialLocation) { mutableStateOf(initialLocationState.orEmpty()) }
+    var city by remember(initialLocation) { mutableStateOf(initialLocationCity) }
+    var university by remember(initialUniversity) {
+        mutableStateOf(BlinkUniversitySearch.canonical(initialUniversity) ?: initialUniversity)
+    }
     var universityDropdownOpen by remember { mutableStateOf(false) }
     var universitySearch by remember { mutableStateOf("") }
     var sellerKind by remember { mutableStateOf("individual") }
@@ -60,8 +68,7 @@ fun BecomeSellerScreen(
     val phoneDigits = phone.filter(Char::isDigit)
     val whatsappDigits = whatsapp.filter(Char::isDigit)
     val canonicalUniversity = remember(university) {
-        val key = universityKey(university)
-        if (key.length < 3) null else kNigerianUniversitiesList.firstOrNull { universityKey(it) == key }
+        BlinkUniversitySearch.canonical(university)
     }
 
     // Everything that still blocks registration, in the order the form shows it.
@@ -234,23 +241,12 @@ fun BecomeSellerScreen(
             }
 
             item {
-                val aliasLookup = mapOf(
-                    "futa" to "Federal University of Technology, Akure",
-                    "futo" to "Federal University of Technology, Owerri",
-                    "futminna" to "Federal University of Technology, Minna",
-                    "unilag" to "University of Lagos",
-                    "uniben" to "University of Benin",
-                    "ui" to "University of Ibadan",
-                    "oau" to "Obafemi Awolowo University, Ile-Ife",
-                    "unn" to "University of Nigeria, Nsukka"
-                )
                 val cleanSearch = universitySearch.trim()
-                val canonical = aliasLookup[cleanSearch.lowercase()]
-                val matches = kNigerianUniversitiesList.filter {
-                    cleanSearch.isBlank() ||
-                        it.contains(cleanSearch, ignoreCase = true) ||
-                        (canonical != null && it.equals(canonical, ignoreCase = true))
-                }.take(40)
+                val matches = if (cleanSearch.isBlank()) {
+                    NigerianUniversities.all
+                } else {
+                    BlinkUniversitySearch.search(cleanSearch, limit = 80)
+                }
                 val universityInvalid = !universityDropdownOpen && university.isNotBlank() && canonicalUniversity == null
                 ExposedDropdownMenuBox(
                     expanded = universityDropdownOpen,
@@ -262,7 +258,7 @@ fun BecomeSellerScreen(
                             universitySearch = it.take(80)
                             universityDropdownOpen = true
                         },
-                        label = { Text("University") },
+                        label = { Text("University • ${NigerianUniversities.all.size} institutions") },
                         placeholder = { Text("Search by name or acronym, e.g. FUTA") },
                         isError = universityInvalid,
                         supportingText = if (universityInvalid) {

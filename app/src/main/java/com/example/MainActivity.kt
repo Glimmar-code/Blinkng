@@ -2065,7 +2065,6 @@ fun MainAppContent(
                     LeaderboardScreen(
                         users = uiState.leaderboardUsers,
                         userProfile = uiState.myProfile,
-                        availableCoins = uiState.blinkCoinBalance,
                         onProfileClick = { viewModel.openProfile(it) },
                         isDark = uiState.isDarkMode,
                         isLoading = uiState.isFeedLoading && uiState.leaderboardUsers.isEmpty(),
@@ -2973,6 +2972,7 @@ fun MainAppContent(
                 initialWhatsapp = uiState.myProfile.whatsapp.value,
                 isVerified = uiState.myProfile.hasActiveMarketVerification(),
                 initialUniversity = uiState.myProfile.university,
+                initialLocation = uiState.myProfile.currentCityState,
                 isSubmitting = uiState.isSellerActivationLoading,
                 isDark = uiState.isDarkMode
             )
