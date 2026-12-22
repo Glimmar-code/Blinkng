@@ -34,6 +34,7 @@ import com.example.data.models.UserProfile
 import com.example.data.models.SkillEndorsement
 import com.example.data.models.AvailabilityStatus
 import com.example.data.models.VerificationBadge
+import com.example.data.models.activeVerificationBadgeFor
 import com.example.data.models.Comment
 import com.example.data.models.CommentReply
 import com.example.data.models.ActivityItem
@@ -4221,6 +4222,7 @@ suspend fun uploadPostMedia(
                 if (!r.isSuccessful || b == "[]" || b.isBlank()) "" else JSONArray(b).optJSONObject(0)?.optString("user_id").orEmpty()
             }
             val prof = other.takeIf { isValidUuid(it) }?.let { fetchProfileById(it) }
+            val activeConversationBadge = prof?.activeVerificationBadge() ?: VerificationBadge.NONE
             ChatConversation(
                 id = cid,
                 partnerUsername = prof?.username ?: other,
@@ -4232,8 +4234,8 @@ suspend fun uploadPostMedia(
                 lastMessageTime = sorted.lastOrNull()?.timestamp ?: ("Recent"),
                 lastMessageRawTime = sorted.lastOrNull()?.rawTimestamp.orEmpty(),
                 unreadCount = sorted.count { !it.isFromMe && !it.isRead },
-                isVerified = prof?.verificationBadge != VerificationBadge.NONE,
-                verificationBadge = prof?.verificationBadge ?: VerificationBadge.NONE,
+                isVerified = activeConversationBadge != VerificationBadge.NONE,
+                verificationBadge = activeConversationBadge,
                 messages = sorted.toMutableList()
             )
         }
