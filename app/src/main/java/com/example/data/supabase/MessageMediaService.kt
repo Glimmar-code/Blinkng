@@ -476,7 +476,9 @@ object MessageMediaService {
                 ).execute().use { response ->
                     val raw = response.body?.string().orEmpty()
                     if (!response.isSuccessful && response.code != 409) {
-                        throw IllegalStateException(error(raw, "Upload failed."))
+                        throw IllegalStateException(
+                            "${error(raw, "Upload failed.")} (HTTP ${response.code})"
+                        )
                     }
                 }
                 var privatePreviewPath: String? = null
@@ -531,7 +533,7 @@ object MessageMediaService {
                 ).execute().use { response ->
                     val body = response.body?.string().orEmpty()
                     if (!response.isSuccessful) throw IllegalStateException(
-                        error(body, "Could not send ${kind.title.lowercase()} message.")
+                        "${error(body, "Could not send ${kind.title.lowercase()} message.")} (HTTP ${response.code})"
                     )
                     body
                 }
@@ -724,7 +726,9 @@ object MessageMediaService {
                     if (!response.isSuccessful &&
                         response.code != 409 &&
                         !(response.code == 400 && raw.contains("already exists", true))) {
-                        throw IllegalStateException(error(raw, "Attachment upload failed."))
+                        throw IllegalStateException(
+                            "${error(raw, "Attachment upload failed.")} (HTTP ${response.code})"
+                        )
                     }
                 }
 
@@ -752,7 +756,7 @@ object MessageMediaService {
                 ).execute().use { response ->
                     val raw = response.body?.string().orEmpty()
                     if (!response.isSuccessful) throw IllegalStateException(
-                        error(raw, "Attachment message could not be saved.")
+                        "${error(raw, "Attachment message could not be saved.")} (HTTP ${response.code})"
                     )
                     JSONArray(raw).getJSONObject(0)
                 }
