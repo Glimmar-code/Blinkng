@@ -28,7 +28,8 @@ class UserProfileMarketVerificationTest {
 
     @Test fun permanentGoldSellerAndExpiredGoldCases() {
         assertTrue(UserProfile(
-            verificationBadge = VerificationBadge.GOLD
+            verificationBadge = VerificationBadge.GOLD,
+            verificationTier = "Gold"
         ).hasActiveMarketVerification(now))
         assertFalse(UserProfile(
             verificationBadge = VerificationBadge.GOLD,
