@@ -2084,3 +2084,10 @@ The PR adds the native Android Compose spin-entry and welcome-offer presentation
 - Hid group audio/video call controls until real group-call signalling is implemented; these controls previously displayed an unavailable message instead of starting a call.
 - No Supabase schema, RPC, payment, or security-policy changes are included.
 - Validation: Android unit tests, debug APK build, Android instrumentation smoke, and Windows desktop quality checks passed on the original PR head; rerun on this synchronized commit before merge.
+
+## 2026-12-22 — Android phone step tracking and local history (Issue 3)
+
+- **PARITY-EXCEPTION: android-hardware-step-counter-local-history-20261222** — BLINK's step counter reads Android `Sensor.TYPE_STEP_COUNTER` and the user-controlled `ACTIVITY_RECOGNITION` permission. These are phone motion-sensor APIs, not a standard Windows desktop capability. Daily snapshots and the seven-day history remain in Android app-private SharedPreferences and are not uploaded or fabricated.
+- **Windows equivalent:** Windows desktop does not claim to count steps or display invented health records. The closest real capture surface is the user's Android phone, which owns the sensor, permission prompt, reboot recovery, notification and local history. No duplicate desktop-only health store is introduced.
+- **Scope:** This exception is limited to the native phone sensor, Android foreground notification, boot restoration and local step-history UI. It does not change shared account data, backend permissions or any Windows feature.
+- **Verification:** Counter-policy tests cover first sample, daily rollover, multi-day sampling gaps, reboot recovery, invalid values and history retention. Android unit/lint/build/runtime and the Windows parity gate remain required on PR #740 before merge.

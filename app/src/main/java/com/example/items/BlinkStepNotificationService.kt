@@ -17,11 +17,28 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.notification.BlinkNotificationHelper
 import java.time.LocalDate
+
+private fun canPostStepNotifications(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+        PackageManager.PERMISSION_GRANTED
+    ) return false
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as? android.app.NotificationManager
+        if (manager?.getNotificationChannel(BlinkItemNotificationManager.CHANNEL_STEP_ONGOING)?.importance ==
+            android.app.NotificationManager.IMPORTANCE_NONE
+        ) return false
+    }
+    return true
+}
 
 /**
  * User-enabled, offline step counter notification.
@@ -45,6 +62,7 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
             check(BlinkItemPreferences.stepsEnabled(context)) { "Enable Steps first." }
             check(repository.isAvailable()) { "This device has no step counter." }
             check(repository.hasReadPermission()) { "Physical activity permission is needed." }
+            check(canPostStepNotifications(context)) { "Allow BLINK notifications before enabling the notification-panel counter." }
             BlinkItemPreferences.setStepNotificationEnabled(context, true)
             try {
                 ContextCompat.startForegroundService(
@@ -77,6 +95,9 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
     private val periodicUpdate = object : Runnable {
         override fun run() {
             if (!shouldRun()) {
+                if (!canPostStepNotifications(this@BlinkStepNotificationService)) {
+                    BlinkItemPreferences.setStepNotificationEnabled(this@BlinkStepNotificationService, false)
+                }
                 stopTracking()
                 return
             }
@@ -95,6 +116,9 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
         }
 
         if (!shouldRun()) {
+            if (!canPostStepNotifications(this)) {
+                BlinkItemPreferences.setStepNotificationEnabled(this, false)
+            }
             stopTracking()
             return START_NOT_STICKY
         }
@@ -137,7 +161,8 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
 
     private fun shouldRun(): Boolean {
         if (!BlinkItemPreferences.stepsEnabled(this) ||
-            !BlinkItemPreferences.stepNotificationEnabled(this)
+            !BlinkItemPreferences.stepNotificationEnabled(this) ||
+            !canPostStepNotifications(this)
         ) return false
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
             ContextCompat.checkSelfPermission(
@@ -168,14 +193,26 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
         ) return
 
         val notification = buildNotification(count)
-        runCatching {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE)
-                as android.app.NotificationManager
-            manager.notify(NOTIFICATION_ID, notification)
+        // Notification permission can be revoked while the service is active.
+        // Recheck it in this method so delivery is fail-closed and lint can verify
+        // that notify() is never reached without the Android 13+ runtime grant.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            BlinkItemPreferences.setStepNotificationEnabled(this, false)
+            stopTracking()
+            return
         }
-        lastPostedSteps = count
-        lastPostedDay = today
-        lastPostedElapsed = elapsed
+        val posted = runCatching {
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+            true
+        }.getOrDefault(false)
+        if (posted) {
+            lastPostedSteps = count
+            lastPostedDay = today
+            lastPostedElapsed = elapsed
+        }
     }
 
     private fun buildNotification(steps: Long): Notification {
