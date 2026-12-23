@@ -6,6 +6,26 @@ enum class VerificationBadge {
     NONE, BLUE, GOLD
 }
 
+/**
+ * Resolve a badge from the server-issued tier and expiry. A missing expiry does
+ * not keep a temporary BLUE badge alive. The only no-expiry exception is an
+ * explicitly GOLD verification tier (the existing permanent-Gold entitlement).
+ */
+fun activeVerificationBadgeFor(
+    badge: VerificationBadge,
+    verificationExpiresAtMillis: Long,
+    verificationTier: String,
+    nowMillis: Long = System.currentTimeMillis()
+): VerificationBadge {
+    if (badge == VerificationBadge.NONE) return VerificationBadge.NONE
+    if (verificationExpiresAtMillis > 0L) {
+        return if (verificationExpiresAtMillis > nowMillis) badge else VerificationBadge.NONE
+    }
+    return if (badge == VerificationBadge.GOLD &&
+        verificationTier.equals("Gold", ignoreCase = true)
+    ) VerificationBadge.GOLD else VerificationBadge.NONE
+}
+
 enum class AvailabilityStatus(val label: String) {
     NONE("None"),
     OPEN_FOR_OPPORTUNITIES("Open for opportunities"),
@@ -92,6 +112,7 @@ data class UserProfile(
     var lastSeenAt: String = "",
     var verifiedAtMillis: Long = 0L,
     var verificationExpiresAtMillis: Long = 0L,
+    var verificationTier: String = "",
     var createdAt: String = "",
     var joinedLabel: String = "",
     var isSellerActive: Boolean = false,
@@ -102,9 +123,12 @@ data class UserProfile(
     var badges: List<AchievementBadge> = listOf(),
     var profileTheme: String = "black"
 ) {
+    fun activeVerificationBadge(nowMillis: Long = System.currentTimeMillis()): VerificationBadge =
+        activeVerificationBadgeFor(
+            verificationBadge, verificationExpiresAtMillis, verificationTier, nowMillis
+        )
+
     fun hasActiveMarketVerification(nowMillis: Long = System.currentTimeMillis()): Boolean =
-        verificationBadge != VerificationBadge.NONE &&
-            (verificationExpiresAtMillis > nowMillis ||
-                (verificationBadge == VerificationBadge.GOLD && verificationExpiresAtMillis == 0L))
+        activeVerificationBadge(nowMillis) != VerificationBadge.NONE
 }
 

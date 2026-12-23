@@ -25,7 +25,6 @@ import com.example.performance.HighRefreshRateController
 import com.example.util.safeString
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import java.util.concurrent.TimeUnit
-import java.io.IOException
 import okhttp3.OkHttpClient
 
 class BlinkApplication : Application(), ImageLoaderFactory {
@@ -171,12 +170,46 @@ class BlinkApplication : Application(), ImageLoaderFactory {
             .okHttpClient {
                 OkHttpClient.Builder()
                     .addInterceptor { chain ->
+                        val request = chain.request()
                         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-                        if (BlinkDataUsagePreferences.isReduceMobileDataEnabled(this) &&
-                            connectivity?.isActiveNetworkMetered == true) {
-                            throw IOException("BLINK data saver blocked an uncached image on a metered network")
+                        val useMobileThumbnail =
+                            BlinkDataUsagePreferences.isReduceMobileDataEnabled(this) &&
+                                connectivity?.isActiveNetworkMetered == true
+                        val publicObjectMarker = "/storage/v1/object/public/"
+                        val requestPath = request.url.encodedPath
+                        if (!useMobileThumbnail || !requestPath.contains(publicObjectMarker)) {
+                            // Data Saver reduces transfer size where the Storage image
+                            // transformer is available; it must never blank an image.
+                            chain.proceed(request)
+                        } else {
+                            val thumbnailPath = requestPath.replace(
+                                publicObjectMarker,
+                                "/storage/v1/render/image/public/"
+                            )
+                            val thumbnailUrl = request.url.newBuilder()
+                                .encodedPath(thumbnailPath)
+                                .setQueryParameter("width", "720")
+                                .setQueryParameter("quality", "68")
+                                .setQueryParameter("resize", "contain")
+                                .setQueryParameter("format", "webp")
+                                .build()
+                            val thumbnailRequest = request.newBuilder()
+                                .url(thumbnailUrl)
+                                .header("Accept", "image/webp,image/*;q=0.8")
+                                .build()
+                            val thumbnailResponse = chain.proceed(thumbnailRequest)
+                            if (thumbnailResponse.isSuccessful) {
+                                thumbnailResponse
+                            } else {
+                                val status = thumbnailResponse.code
+                                thumbnailResponse.close()
+                                android.util.Log.w(
+                                    "BlinkImageLoader",
+                                    "Storage thumbnail unavailable ($status); retrying original image"
+                                )
+                                chain.proceed(request)
+                            }
                         }
-                        chain.proceed(chain.request())
                     }
                     .build()
             }

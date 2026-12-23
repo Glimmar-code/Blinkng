@@ -2961,18 +2961,21 @@ fun MainAppContent(
         ) {
             BecomeSellerScreen(
                 onBack = { viewModel.openBecomeSeller(false) },
-                onSuccess = { storeName, phone, whatsapp, state, city, university, sellerKind, description, category, delivery, pickup ->
-                    viewModel.activateSellerAccount(
-                        storeName, phone, whatsapp, state, city, university,
-                        sellerKind, description, category, delivery, pickup
-                    )
+                onSave = { application, submit -> viewModel.activateSellerAccount(application, submit) },
+                onRequestUniversity = { name, state, ownership ->
+                    viewModel.requestMarketUniversityAddition(name, state, ownership)
                 },
+                onAppeal = viewModel::appealMarketSellerDecision,
                 initialStoreName = uiState.myProfile.sellerStoreName,
                 initialPhone = uiState.myProfile.phone.value,
                 initialWhatsapp = uiState.myProfile.whatsapp.value,
-                isVerified = uiState.myProfile.hasActiveMarketVerification(),
                 initialUniversity = uiState.myProfile.university,
+                initialCityState = uiState.myProfile.currentCityState,
+                initialDraft = uiState.sellerApplicationDraft,
+                isVerified = uiState.myProfile.hasActiveMarketVerification(),
                 isSubmitting = uiState.isSellerActivationLoading,
+                applicationStatus = uiState.sellerApplicationStatus,
+                reviewReason = uiState.sellerApplicationReviewReason,
                 isDark = uiState.isDarkMode
             )
         }

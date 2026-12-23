@@ -72,6 +72,28 @@ object MessageMediaService {
             URLEncoder.encode(it, StandardCharsets.UTF_8.name()).replace("+", "%20")
         }
 
+    private fun signedObjectPathFromUrl(value: String): String? = runCatching {
+        val parsed = java.net.URI(value)
+        val base = java.net.URI(SupabaseConfig.url.trimEnd('/') + "/")
+        if (parsed.scheme != "https" ||
+            !parsed.host.equals(base.host, ignoreCase = true) ||
+            parsed.port != base.port ||
+            parsed.userInfo != null
+        ) return@runCatching null
+
+        val rawPath = parsed.rawPath.orEmpty()
+        val prefix = "/storage/v1/object/sign/$PRIVATE_BUCKET/"
+        if (!rawPath.startsWith(prefix)) return@runCatching null
+        val encodedObjectPath = rawPath.removePrefix(prefix)
+        if (encodedObjectPath.isBlank()) return@runCatching null
+        encodedObjectPath.split('/').joinToString("/") { segment ->
+            java.net.URLDecoder.decode(
+                segment.replace("+", "%2B"),
+                StandardCharsets.UTF_8.name()
+            )
+        }.takeIf { it.startsWith("conversations/") && !it.contains("/../") }
+    }.getOrNull()
+
     private fun signedUrl(objectPath: String, expiresInSeconds: Int = 3600): String? {
         if (objectPath.isBlank()) return null
         return runCatching {
@@ -454,7 +476,9 @@ object MessageMediaService {
                 ).execute().use { response ->
                     val raw = response.body?.string().orEmpty()
                     if (!response.isSuccessful && response.code != 409) {
-                        throw IllegalStateException(error(raw, "Upload failed."))
+                        throw IllegalStateException(
+                            "${error(raw, "Upload failed.")} (HTTP ${response.code})"
+                        )
                     }
                 }
                 var privatePreviewPath: String? = null
@@ -509,7 +533,7 @@ object MessageMediaService {
                 ).execute().use { response ->
                     val body = response.body?.string().orEmpty()
                     if (!response.isSuccessful) throw IllegalStateException(
-                        error(body, "Could not send ${kind.title.lowercase()} message.")
+                        "${error(body, "Could not send ${kind.title.lowercase()} message.")} (HTTP ${response.code})"
                     )
                     body
                 }
@@ -702,7 +726,9 @@ object MessageMediaService {
                     if (!response.isSuccessful &&
                         response.code != 409 &&
                         !(response.code == 400 && raw.contains("already exists", true))) {
-                        throw IllegalStateException(error(raw, "Attachment upload failed."))
+                        throw IllegalStateException(
+                            "${error(raw, "Attachment upload failed.")} (HTTP ${response.code})"
+                        )
                     }
                 }
 
@@ -730,7 +756,7 @@ object MessageMediaService {
                 ).execute().use { response ->
                     val raw = response.body?.string().orEmpty()
                     if (!response.isSuccessful) throw IllegalStateException(
-                        error(raw, "Attachment message could not be saved.")
+                        "${error(raw, "Attachment message could not be saved.")} (HTTP ${response.code})"
                     )
                     JSONArray(raw).getJSONObject(0)
                 }
@@ -780,13 +806,20 @@ object MessageMediaService {
                     val objectPath = reference.removePrefix("$PRIVATE_BUCKET:")
                     signedCache.getOrPut(objectPath) { signedUrl(objectPath) }
                 }
-                reference.startsWith("http") -> reference
+                reference.startsWith("http") -> {
+                    // Cached chat rows can outlive their one-hour signed URL. Re-sign
+                    // only URLs for this project's private message-media bucket; never
+                    // rewrite arbitrary external URLs or public content.
+                    val objectPath = signedObjectPathFromUrl(reference)
+                    if (objectPath != null) signedUrl(objectPath) ?: reference else reference
+                }
                 else -> reference
             }
         }
         messages.map { message ->
             message.copy(
                 attachedImageUrl = resolve(message.attachedImageUrl),
+                imagePreviewUrl = resolve(message.imagePreviewUrl),
                 attachedVideoUrl = resolve(message.attachedVideoUrl),
                 attachedAudioUrl = resolve(message.attachedAudioUrl),
                 voiceAudioUrl = resolve(message.voiceAudioUrl),

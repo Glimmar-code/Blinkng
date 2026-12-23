@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.example.performance.rememberBlinkReduceMotion
 import com.blinkng.shared.BlinkDesignTokens
 import com.blinkng.shared.BlinkPostFormat
@@ -90,6 +95,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -130,6 +136,7 @@ import coil.request.ImageRequest
 import com.example.data.models.FeedPost
 import com.example.data.models.PostPoll
 import com.example.data.models.VerificationBadge
+import com.example.data.models.activeVerificationBadgeFor
 import com.example.ui.theme.BlinkGold
 import com.example.ui.theme.FeedBlue
 import com.example.ui.theme.FeedBorder
@@ -203,6 +210,11 @@ fun PostCard(
     modifier: Modifier = Modifier,
     profileSurfaceColor: Color? = null
 ) {
+    val activeAuthorVerificationBadge = activeVerificationBadgeFor(
+        authorVerificationBadge,
+        post.authorVerificationExpiresAtMillis,
+        post.authorVerificationTier
+    )
     val resolvedAuthorName = authorName.trim().ifBlank { post.author.trim() }
     val resolvedAuthorUsername = authorUsername.trim().removePrefix("@").ifBlank {
         post.authorUsername.trim().removePrefix("@").ifBlank { post.author.trim().removePrefix("@") }
@@ -357,11 +369,11 @@ fun PostCard(
                                 modifier = Modifier.weight(1f, fill = false)
                                     .clickable { onProfileClick(profileTarget) }
                             )
-                            if (authorVerificationBadge != VerificationBadge.NONE) {
+                            if (activeAuthorVerificationBadge != VerificationBadge.NONE) {
                                 Spacer(Modifier.width(3.dp))
                                 Icon(
                                     Icons.Default.Verified, contentDescription = "Verified",
-                                    tint = if (authorVerificationBadge == VerificationBadge.GOLD) BlinkGold else FeedBlue,
+                                    tint = if (activeAuthorVerificationBadge == VerificationBadge.GOLD) BlinkGold else FeedBlue,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -554,16 +566,16 @@ fun PostCard(
                                 .weight(1f, fill = false)
                                 .clickable { onProfileClick(profileTarget) }
                         )
-                        if (authorVerificationBadge != VerificationBadge.NONE) {
+                        if (activeAuthorVerificationBadge != VerificationBadge.NONE) {
                             Spacer(Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.Default.Verified,
-                                contentDescription = when (authorVerificationBadge) {
+                                contentDescription = when (activeAuthorVerificationBadge) {
                                     VerificationBadge.GOLD -> "Gold verified"
                                     VerificationBadge.BLUE -> "Blue verified"
                                     VerificationBadge.NONE -> null
                                 },
-                                tint = when (authorVerificationBadge) {
+                                tint = when (activeAuthorVerificationBadge) {
                                     VerificationBadge.GOLD -> BlinkGold
                                     VerificationBadge.BLUE -> socialBlue
                                     VerificationBadge.NONE -> socialBlue
@@ -1247,6 +1259,59 @@ private fun NaturalAspectPostImage(
     var isLoading by remember(imageUrl) { mutableStateOf(true) }
     var loadFailed by remember(imageUrl) { mutableStateOf(false) }
     var retryNonce by remember(imageUrl) { mutableIntStateOf(0) }
+    var transientRetryCount by remember(imageUrl) { mutableIntStateOf(0) }
+
+    // Bounded retries absorb short Storage/network hiccups even when Android
+    // still reports connectivity. Invalid/missing media reaches the manual fallback.
+    LaunchedEffect(imageUrl, loadFailed, transientRetryCount) {
+        if (loadFailed && transientRetryCount < 2) {
+            delay(900L * (transientRetryCount + 1))
+            isLoading = true
+            loadFailed = false
+            transientRetryCount += 1
+            retryNonce += 1
+        }
+    }
+
+    // Keep one observer while an image is failed. An already-connected network
+    // does not trigger a retry loop; only an offline -> online transition does.
+    DisposableEffect(imageUrl, loadFailed, context) {
+        if (!loadFailed || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            onDispose { }
+        } else {
+            val connectivity = context.getSystemService(ConnectivityManager::class.java)
+            if (connectivity == null) {
+                onDispose { }
+            } else {
+                var waitingForConnection = connectivity.activeNetwork == null
+                val mainHandler = Handler(Looper.getMainLooper())
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    override fun onLost(network: Network) {
+                        waitingForConnection = true
+                    }
+
+                    override fun onAvailable(network: Network) {
+                        if (!waitingForConnection) return
+                        waitingForConnection = false
+                        mainHandler.post {
+                            isLoading = true
+                            loadFailed = false
+                            retryNonce += 1
+                        }
+                    }
+                }
+                val registered = runCatching {
+                    connectivity.registerDefaultNetworkCallback(callback)
+                }.isSuccess
+                onDispose {
+                    if (registered) {
+                        runCatching { connectivity.unregisterNetworkCallback(callback) }
+                    }
+                }
+            }
+        }
+    }
+
     val request = remember(imageUrl, retryNonce, context) {
         ImageRequest.Builder(context)
             .data(imageUrl)

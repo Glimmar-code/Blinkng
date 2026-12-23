@@ -6,6 +6,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BlinkUniversityDirectoryTest {
+    @Test fun sellerPickerResolvesCommonUniversityAliasesExactly() {
+        assertEquals("Federal University of Technology, Akure", BlinkUniversitySearch.canonical("FUTA"))
+        assertEquals("Federal University of Technology, Owerri", BlinkUniversitySearch.canonical("FUTO"))
+        assertEquals("University of Lagos", BlinkUniversitySearch.canonical("UNILAG"))
+        assertNotEquals(BlinkUniversitySearch.canonical("FUTA"), BlinkUniversitySearch.canonical("FUTO"))
+    }
+
     @Test fun directoryIsUniqueAndSupportsAllOwnershipTypes() {
         val records = BlinkNigerianUniversities.records
         assertTrue("At least several hundred institutions expected", records.size >= 290)

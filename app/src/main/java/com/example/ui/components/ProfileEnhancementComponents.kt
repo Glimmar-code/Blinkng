@@ -131,9 +131,10 @@ fun ProfileConnectionsSheet(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        if (item.verificationBadge != com.example.data.models.VerificationBadge.NONE) {
+                                        val activeBadge = item.activeVerificationBadge()
+                                        if (activeBadge != com.example.data.models.VerificationBadge.NONE) {
                                             Spacer(Modifier.width(4.dp))
-                                            VerifiedMark(item.verificationBadge, size = 14.dp)
+                                            VerifiedMark(activeBadge, size = 14.dp)
                                         }
                                     }
                                     Text(

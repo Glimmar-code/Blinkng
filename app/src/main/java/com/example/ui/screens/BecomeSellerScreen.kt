@@ -2,474 +2,359 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.blinkng.shared.discovery.BlinkNigerianUniversities
+import com.blinkng.shared.discovery.BlinkUniversitySearch
+import com.example.data.models.SellerApplicationDraft
 import com.example.data.models.kNigerianStatesList
-import com.example.data.models.kNigerianUniversitiesList
 import com.example.ui.theme.BlinkPink
-
-/** Case/punctuation-insensitive key so a profile's "Federal University of Technology Akure" matches the list entry with a comma. */
-private fun universityKey(value: String): String = value.lowercase().filter { it.isLetterOrDigit() }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BecomeSellerScreen(
     onBack: () -> Unit,
-    onSuccess: (storeName: String, phone: String, whatsapp: String, state: String, city: String, university: String, sellerKind: String, businessDescription: String, productCategory: String, delivery: Boolean, pickup: Boolean) -> Unit,
+    onSave: (SellerApplicationDraft, Boolean) -> Unit,
+    onRequestUniversity: (String, String, String) -> Unit,
+    onAppeal: (String) -> Unit,
     initialStoreName: String = "",
     initialPhone: String = "",
     initialWhatsapp: String = "",
-    isVerified: Boolean = false,
     initialUniversity: String = "",
+    initialCityState: String = "",
+    initialDraft: SellerApplicationDraft? = null,
+    isVerified: Boolean = false,
     isSubmitting: Boolean = false,
-    isDark: Boolean
+    applicationStatus: String = "not_started",
+    reviewReason: String = "",
+    isDark: Boolean = true
 ) {
-    var storeName by remember(initialStoreName) { mutableStateOf(initialStoreName) }
-    var phone by remember(initialPhone) { mutableStateOf(initialPhone) }
-    var whatsapp by remember(initialWhatsapp) { mutableStateOf(initialWhatsapp) }
-    var selectedState by remember { mutableStateOf("") }
-    var city by remember { mutableStateOf("") }
-    var university by remember(initialUniversity) { mutableStateOf(initialUniversity) }
-    var universityDropdownOpen by remember { mutableStateOf(false) }
+    val locationPrefill = remember(initialCityState, initialDraft) {
+        val parts = initialCityState.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        val profileState = parts.lastOrNull()?.takeIf { item ->
+            kNigerianStatesList.any { it.equals(item, ignoreCase = true) }
+        }.orEmpty()
+        val profileCity = if (profileState.isNotBlank()) parts.dropLast(1).joinToString(", ") else initialCityState
+        (initialDraft?.city?.takeIf(String::isNotBlank) ?: profileCity) to
+            (initialDraft?.state?.takeIf(String::isNotBlank) ?: profileState)
+    }
+    var step by remember { mutableIntStateOf(0) }
+    var storeName by remember(initialStoreName, initialDraft) { mutableStateOf(initialDraft?.storeName?.ifBlank { initialStoreName } ?: initialStoreName) }
+    var sellerKind by remember(initialDraft) { mutableStateOf(initialDraft?.sellerKind ?: "individual") }
+    var logoUrl by remember(initialDraft) { mutableStateOf(initialDraft?.logoUrl.orEmpty()) }
+    var bannerUrl by remember(initialDraft) { mutableStateOf(initialDraft?.bannerUrl.orEmpty()) }
+    var description by remember(initialDraft) { mutableStateOf(initialDraft?.description.orEmpty()) }
+    var selectedState by remember(locationPrefill) { mutableStateOf(locationPrefill.second) }
+    var city by remember(locationPrefill) { mutableStateOf(locationPrefill.first) }
+    var university by remember(initialUniversity, initialDraft) {
+        val value = initialDraft?.university?.takeIf(String::isNotBlank) ?: initialUniversity
+        mutableStateOf(BlinkUniversitySearch.canonical(value) ?: value)
+    }
+    var pickupLocation by remember(initialDraft) { mutableStateOf(initialDraft?.pickupLocation.orEmpty()) }
     var universitySearch by remember { mutableStateOf("") }
-    var sellerKind by remember { mutableStateOf("individual") }
-    var businessDescription by remember { mutableStateOf("") }
-    var productCategory by remember { mutableStateOf("Electronics") }
-    var offersDelivery by remember { mutableStateOf(false) }
-    var offersPickup by remember { mutableStateOf(true) }
-    var agreedToTerms by remember { mutableStateOf(false) }
-    var stateDropdownOpen by remember { mutableStateOf(false) }
-    var showSellerIntro by rememberSaveable { mutableStateOf(true) }
+    var universityExpanded by remember { mutableStateOf(false) }
+    var ownershipFilter by remember { mutableStateOf<BlinkNigerianUniversities.Ownership?>(null) }
+    var categories by remember(initialDraft) { mutableStateOf(initialDraft?.categories?.toSet()?.ifEmpty { setOf("Electronics") } ?: setOf("Electronics")) }
+    var offersDelivery by remember(initialDraft) { mutableStateOf(initialDraft?.offersDelivery ?: false) }
+    var offersPickup by remember(initialDraft) { mutableStateOf(initialDraft?.offersPickup ?: true) }
+    var deliveryAreas by remember(initialDraft) { mutableStateOf(initialDraft?.deliveryAreas?.joinToString(", ").orEmpty()) }
+    var deliveryFee by remember(initialDraft) { mutableStateOf((initialDraft?.deliveryFee ?: 0L).toString()) }
+    var operatingHours by remember(initialDraft) { mutableStateOf(initialDraft?.operatingHours.orEmpty()) }
+    var phone by remember(initialPhone, initialDraft) { mutableStateOf(initialDraft?.phone?.ifBlank { initialPhone } ?: initialPhone) }
+    var whatsapp by remember(initialWhatsapp, initialDraft) { mutableStateOf(initialDraft?.whatsapp?.ifBlank { initialWhatsapp } ?: initialWhatsapp) }
+    var showPhone by remember(initialDraft) { mutableStateOf(initialDraft?.showPhone ?: false) }
+    var showWhatsapp by remember(initialDraft) { mutableStateOf(initialDraft?.showWhatsapp ?: false) }
+    var appealReason by remember { mutableStateOf("") }
+    var stateExpanded by remember { mutableStateOf(false) }
 
+    val catalogueCount = remember { BlinkNigerianUniversities.records.size }
+    val canonicalUniversity = remember(university) { BlinkUniversitySearch.canonical(university) }
+    val matchingUniversities = remember(universitySearch, ownershipFilter) {
+        BlinkUniversitySearch.searchRecords(universitySearch, 120).filter {
+            ownershipFilter == null || it.ownership == ownershipFilter
+        }
+    }
+    val selectedCategories = categories.toList().sorted()
     val phoneDigits = phone.filter(Char::isDigit)
     val whatsappDigits = whatsapp.filter(Char::isDigit)
-    val canonicalUniversity = remember(university) {
-        val key = universityKey(university)
-        if (key.length < 3) null else kNigerianUniversitiesList.firstOrNull { universityKey(it) == key }
-    }
+    val fee = deliveryFee.toLongOrNull()
+    val areas = deliveryAreas.split(",", "\n", ";").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    val locationValid = selectedState.isNotBlank() && city.trim().length >= 2 && !canonicalUniversity.isNullOrBlank()
+    val fulfilmentValid = (offersDelivery || offersPickup) &&
+        (!offersPickup || pickupLocation.trim().length >= 2) &&
+        (!offersDelivery || (areas.isNotEmpty() && fee != null && fee >= 0)) &&
+        (phone.isBlank() || phoneDigits.length in 10..15) &&
+        (whatsapp.isBlank() || whatsappDigits.length in 10..15) &&
+        (!showPhone || phoneDigits.length in 10..15) &&
+        (!showWhatsapp || whatsappDigits.length in 10..15)
+    val canSubmit = storeName.trim().length in 2..80 &&
+        description.trim().length in 20..1000 && locationValid &&
+        selectedCategories.isNotEmpty() && selectedCategories.size <= 6 &&
+        fulfilmentValid && isVerified && !isSubmitting
 
-    // Everything that still blocks registration, in the order the form shows it.
-    val missing = buildList {
-        if (storeName.trim().length < 2) add("store name")
-        if (phoneDigits.length !in 10..15) add("phone number")
-        if (whatsappDigits.length !in 10..15) add("WhatsApp number")
-        if (selectedState.isBlank()) add("state")
-        if (canonicalUniversity == null) add("university (pick it from the list)")
-        if (city.trim().length < 2) add("campus or area")
-        if (businessDescription.trim().length !in 20..1000) add("store description (20+ characters)")
-        if (productCategory.isBlank()) add("category")
-        if (!offersDelivery && !offersPickup) add("pickup or delivery")
-        if (!agreedToTerms) add("policy agreement")
-    }
-    val canSubmit = missing.isEmpty() && isVerified && !isSubmitting
+    val draft = SellerApplicationDraft(
+        storeName = storeName.trim(), sellerKind = sellerKind, logoUrl = logoUrl.trim(),
+        bannerUrl = bannerUrl.trim(), description = description.trim(),
+        state = selectedState, city = city.trim(), university = canonicalUniversity ?: university.trim(),
+        pickupLocation = pickupLocation.trim(), categories = selectedCategories,
+        offersDelivery = offersDelivery, offersPickup = offersPickup, deliveryAreas = areas,
+        deliveryFee = fee ?: 0L, operatingHours = operatingHours.trim(), phone = phone.trim(),
+        whatsapp = whatsapp.trim(), showPhone = showPhone, showWhatsapp = showWhatsapp
+    )
 
-    if (showSellerIntro) {
-        AlertDialog(
-            onDismissRequest = onBack,
-            title = { Text("Open a Market store") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Registration is free. You need an active Blue or Gold verification badge.")
-                    Text(
-                        "BLINK reviews every store before listings go live. Verification alone does not approve a store.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = { showSellerIntro = false }) { Text("Continue") }
-            },
-            dismissButton = {
-                TextButton(onClick = onBack) { Text("Not now") }
-            }
-        )
+    fun goNext() {
+        when (step) {
+            0 -> if (storeName.trim().length >= 2 && description.trim().length >= 20) step = 1
+            1 -> if (locationValid) step = 2
+            2 -> if (selectedCategories.isNotEmpty() && selectedCategories.size <= 6) step = 3
+            3 -> if (fulfilmentValid) step = 4
+        }
     }
+    val titles = listOf("Store identity", "Location", "Products", "Fulfilment", "Review & submit")
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Become a Market Seller", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onBack, enabled = !isSubmitting) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    IconButton(onClick = { if (step > 0) step-- else onBack() }, enabled = !isSubmitting) {
+                        Icon(Icons.Default.Close, contentDescription = if (step > 0) "Previous step" else "Close")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                }
             )
         }
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 100.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                Text("Storefront details", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            }
+            Text("STEP ${step + 1} OF 5", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            LinearProgressIndicator(progress = (step + 1) / 5f, modifier = Modifier.fillMaxWidth())
+            Text(titles[step], style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Save your progress as a draft. BLINK reviews every seller application before listings can go live.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            if (!isVerified) {
-                item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(MarketTokens.ButtonRadius),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            "An active Blue or Gold badge is required. Get verified or renew your badge, then come back to register.",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(14.dp)
-                        )
+            when (step) {
+                0 -> {
+                    Text("Tell buyers who you are and what your store offers.")
+                    OutlinedTextField(storeName, { storeName = it.take(80) },
+                        label = { Text("Store name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(sellerKind == "individual", { sellerKind = "individual" }, label = { Text("Individual") })
+                        FilterChip(sellerKind == "business", { sellerKind = "business" }, label = { Text("Business") })
                     }
+                    OutlinedTextField(logoUrl, { logoUrl = it.take(500) },
+                        label = { Text("Store logo URL (optional, HTTPS)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(bannerUrl, { bannerUrl = it.take(500) },
+                        label = { Text("Store banner URL (optional, HTTPS)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(description, { description = it.take(1000) },
+                        label = { Text("Store description") },
+                        supportingText = { Text("${description.length}/1000 · 20 characters minimum") },
+                        minLines = 4, modifier = Modifier.fillMaxWidth())
                 }
-            }
-
-            item {
-                OutlinedTextField(
-                    value = storeName,
-                    onValueChange = { if (it.length <= 80) storeName = it },
-                    label = { Text("Business / Store name") },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words,
-                        imeAction = ImeAction.Next,
-                        autoCorrectEnabled = true
-                    ),
-                    singleLine = true,
-                    shape = RoundedCornerShape(MarketTokens.ButtonRadius),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            item {
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { if (it.length <= 20) phone = it },
-                    label = { Text("Contact phone number") },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Phone,
-                        imeAction = ImeAction.Next
-                    ),
-                    singleLine = true,
-                    isError = phone.isNotBlank() && phoneDigits.length !in 10..15,
-                    supportingText = if (phone.isNotBlank() && phoneDigits.length !in 10..15) {
-                        { Text("Enter 10 to 15 digits") }
-                    } else null,
-                    shape = RoundedCornerShape(MarketTokens.ButtonRadius),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            item {
-                OutlinedTextField(
-                    value = whatsapp,
-                    onValueChange = { if (it.length <= 20) whatsapp = it },
-                    label = { Text("WhatsApp number") },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Phone,
-                        imeAction = ImeAction.Next
-                    ),
-                    singleLine = true,
-                    isError = whatsapp.isNotBlank() && whatsappDigits.length !in 10..15,
-                    supportingText = if (whatsapp.isNotBlank() && whatsappDigits.length !in 10..15) {
-                        { Text("Enter 10 to 15 digits") }
-                    } else null,
-                    shape = RoundedCornerShape(MarketTokens.ButtonRadius),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (whatsapp.isBlank() && phoneDigits.length in 10..15) {
-                    TextButton(onClick = { whatsapp = phone }) { Text("Use my phone number") }
-                }
-            }
-
-            item {
-                ExposedDropdownMenuBox(
-                    expanded = stateDropdownOpen,
-                    onExpandedChange = { stateDropdownOpen = !stateDropdownOpen }
-                ) {
-                    OutlinedTextField(
-                        value = selectedState,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("State") },
-                        placeholder = { Text("Choose state") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = stateDropdownOpen) },
-                        shape = RoundedCornerShape(MarketTokens.ButtonRadius),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = stateDropdownOpen,
-                        onDismissRequest = { stateDropdownOpen = false }
-                    ) {
-                        kNigerianStatesList.forEach { state ->
-                            DropdownMenuItem(
-                                text = { Text(state) },
-                                onClick = {
+                1 -> {
+                    Text("Your campus details are prefilled where they are available in your BLINK profile.")
+                    ExposedDropdownMenuBox(expanded = stateExpanded, onExpandedChange = { stateExpanded = !stateExpanded }) {
+                        OutlinedTextField(selectedState, {}, readOnly = true, label = { Text("State") },
+                            placeholder = { Text("Choose your state") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(stateExpanded) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor())
+                        ExposedDropdownMenu(stateExpanded, onDismissRequest = { stateExpanded = false }) {
+                            kNigerianStatesList.forEach { state ->
+                                DropdownMenuItem(text = { Text(state) }, onClick = {
                                     selectedState = state
-                                    stateDropdownOpen = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                val aliasLookup = mapOf(
-                    "futa" to "Federal University of Technology, Akure",
-                    "futo" to "Federal University of Technology, Owerri",
-                    "futminna" to "Federal University of Technology, Minna",
-                    "unilag" to "University of Lagos",
-                    "uniben" to "University of Benin",
-                    "ui" to "University of Ibadan",
-                    "oau" to "Obafemi Awolowo University, Ile-Ife",
-                    "unn" to "University of Nigeria, Nsukka"
-                )
-                val cleanSearch = universitySearch.trim()
-                val canonical = aliasLookup[cleanSearch.lowercase()]
-                val matches = kNigerianUniversitiesList.filter {
-                    cleanSearch.isBlank() ||
-                        it.contains(cleanSearch, ignoreCase = true) ||
-                        (canonical != null && it.equals(canonical, ignoreCase = true))
-                }.take(40)
-                val universityInvalid = !universityDropdownOpen && university.isNotBlank() && canonicalUniversity == null
-                ExposedDropdownMenuBox(
-                    expanded = universityDropdownOpen,
-                    onExpandedChange = { universityDropdownOpen = !universityDropdownOpen }
-                ) {
-                    OutlinedTextField(
-                        value = if (universityDropdownOpen) universitySearch else (canonicalUniversity ?: university),
-                        onValueChange = {
-                            universitySearch = it.take(80)
-                            universityDropdownOpen = true
-                        },
-                        label = { Text("University") },
-                        placeholder = { Text("Search by name or acronym, e.g. FUTA") },
-                        isError = universityInvalid,
-                        supportingText = if (universityInvalid) {
-                            { Text("Pick your university from the list") }
-                        } else null,
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = universityDropdownOpen)
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().menuAnchor()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = universityDropdownOpen,
-                        onDismissRequest = { universityDropdownOpen = false }
-                    ) {
-                        if (matches.isEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("No matching university. Try the full name.") },
-                                onClick = { universityDropdownOpen = false }
-                            )
-                        } else {
-                            matches.forEach { entry ->
-                                DropdownMenuItem(
-                                    text = { Text(entry) },
-                                    onClick = {
-                                        university = entry
-                                        universitySearch = entry
-                                        universityDropdownOpen = false
-                                    }
-                                )
+                                    stateExpanded = false
+                                })
                             }
                         }
                     }
-                }
-            }
-
-            item {
-                OutlinedTextField(
-                    value = city,
-                    onValueChange = { if (it.length <= 120) city = it },
-                    label = { Text("Campus / City / Hostel area") },
-                    placeholder = { Text("e.g. FUTA South Gate") },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words,
-                        imeAction = ImeAction.Done,
-                        autoCorrectEnabled = true
-                    ),
-                    singleLine = true,
-                    shape = RoundedCornerShape(MarketTokens.ButtonRadius),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            item {
-                Text("Seller type", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = sellerKind == "individual",
-                        onClick = { sellerKind = "individual" },
-                        label = { Text("Individual") }
-                    )
-                    FilterChip(
-                        selected = sellerKind == "business",
-                        onClick = { sellerKind = "business" },
-                        label = { Text("Business") }
-                    )
-                }
-            }
-
-            item {
-                OutlinedTextField(
-                    value = businessDescription,
-                    onValueChange = { businessDescription = it.take(1000) },
-                    label = { Text("About your store") },
-                    supportingText = { Text("At least 20 characters • ${businessDescription.length}/1000") },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            item {
-                var categoryMenuExpanded by remember { mutableStateOf(false) }
-                ExposedDropdownMenuBox(
-                    expanded = categoryMenuExpanded,
-                    onExpandedChange = { categoryMenuExpanded = !categoryMenuExpanded }
-                ) {
+                    OutlinedTextField(city, { city = it.take(120) }, label = { Text("City / campus / hostel area") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(pickupLocation, { pickupLocation = it.take(180) },
+                        label = { Text("Pickup location (required if pickup is enabled)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("University catalogue · $catalogueCount institutions", fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
-                        value = productCategory,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Main product category") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryMenuExpanded) },
-                        modifier = Modifier.fillMaxWidth().menuAnchor()
+                        value = universitySearch.ifBlank { university },
+                        onValueChange = { universitySearch = it.take(100); universityExpanded = true },
+                        label = { Text("Search university by full name or acronym") },
+                        placeholder = { Text("FUTA, FUTO, UNILAG…") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
-                    ExposedDropdownMenu(
-                        expanded = categoryMenuExpanded,
-                        onDismissRequest = { categoryMenuExpanded = false }
-                    ) {
-                        com.example.data.models.kMarketCategoriesList.drop(1).forEach { category ->
-                            DropdownMenuItem(
-                                text = { Text(category.name) },
-                                onClick = { productCategory = category.name; categoryMenuExpanded = false }
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(ownershipFilter == null, { ownershipFilter = null }, label = { Text("All") })
+                        FilterChip(ownershipFilter == BlinkNigerianUniversities.Ownership.FEDERAL,
+                            { ownershipFilter = BlinkNigerianUniversities.Ownership.FEDERAL }, label = { Text("Federal") })
+                        FilterChip(ownershipFilter == BlinkNigerianUniversities.Ownership.STATE,
+                            { ownershipFilter = BlinkNigerianUniversities.Ownership.STATE }, label = { Text("State") })
+                        FilterChip(ownershipFilter == BlinkNigerianUniversities.Ownership.PRIVATE,
+                            { ownershipFilter = BlinkNigerianUniversities.Ownership.PRIVATE }, label = { Text("Private") })
+                    }
+                    if (universityExpanded || universitySearch.isNotBlank()) {
+                        Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                            matchingUniversities.take(60).forEach { entry ->
+                                TextButton(onClick = {
+                                    university = entry.name
+                                    universitySearch = ""
+                                    universityExpanded = false
+                                }, modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(entry.name, fontWeight = FontWeight.Medium)
+                                        Text("${entry.ownership.name.lowercase().replaceFirstChar { it.uppercase() }} · ${entry.state}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            if (matchingUniversities.isEmpty()) {
+                                Text("No match in the bundled directory.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(
+                                    enabled = universitySearch.trim().length >= 4 && selectedState.isNotBlank() && !isSubmitting,
+                                    onClick = {
+                                        onRequestUniversity(universitySearch.trim(), selectedState,
+                                            ownershipFilter?.name?.lowercase() ?: "unknown")
+                                        universityExpanded = false
+                                    }
+                                ) { Text("Request this university from BLINK") }
+                            }
                         }
                     }
+                    Text("Selected: ${canonicalUniversity ?: university.ifBlank { "Not selected" }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (canonicalUniversity != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                 }
-            }
-
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Campus pickup", modifier = Modifier.weight(1f), fontSize = 15.sp)
-                    Switch(checked = offersPickup, onCheckedChange = { offersPickup = it })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Delivery available", modifier = Modifier.weight(1f), fontSize = 15.sp)
-                    Switch(checked = offersDelivery, onCheckedChange = { offersDelivery = it })
-                }
-                Text(
-                    "Your phone and WhatsApp numbers may be visible to signed-in buyers on your listings.",
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            }
-
-            item {
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !isSubmitting) { agreedToTerms = !agreedToTerms }
-                ) {
-                    Checkbox(
-                        checked = agreedToTerms,
-                        onCheckedChange = { agreedToTerms = it },
-                        enabled = !isSubmitting,
-                        colors = CheckboxDefaults.colors(checkedColor = BlinkPink)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        "I agree to the Market seller, prohibited-item and safety policies.",
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
-                }
-            }
-
-            item {
-                Column {
-                    Button(
-                        onClick = {
-                            onSuccess(
-                                storeName.trim(),
-                                phone.trim(),
-                                whatsapp.trim(),
-                                selectedState,
-                                city.trim(),
-                                (canonicalUniversity ?: university).trim(),
-                                sellerKind,
-                                businessDescription.trim(),
-                                productCategory,
-                                offersDelivery,
-                                offersPickup
-                            )
-                        },
-                        enabled = canSubmit,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color.Black
-                        ),
-                        shape = RoundedCornerShape(MarketTokens.PillRadius),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("become_seller_register_btn")
-                    ) {
-                        if (isSubmitting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = Color.Black
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Registering…", fontWeight = FontWeight.Black)
-                        } else {
-                            Text(
-                                if (isVerified) "Register as seller" else "Verify your account to continue",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Black
-                            )
-                        }
-                    }
-                    if (isVerified && !isSubmitting && missing.isNotEmpty()) {
-                        Text(
-                            "Still needed: " + missing.joinToString(", "),
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .padding(top = 8.dp)
-                                .testTag("become_seller_missing_hint")
+                2 -> {
+                    Text("Choose up to six categories that describe what your store sells.")
+                    Text("${selectedCategories.size}/6 selected", style = MaterialTheme.typography.labelMedium)
+                    com.example.data.models.kMarketCategoriesList.drop(1).forEach { category ->
+                        FilterChip(
+                            selected = category.name in categories,
+                            onClick = {
+                                categories = if (category.name in categories) categories - category.name
+                                else if (categories.size < 6) categories + category.name else categories
+                            },
+                            label = { Text(category.name) },
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
+                3 -> {
+                    Text("Choose how customers receive orders. In-app messaging is preferred.")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Campus pickup", Modifier.weight(1f))
+                        Switch(offersPickup, { offersPickup = it })
+                    }
+                    if (offersPickup) OutlinedTextField(pickupLocation, { pickupLocation = it.take(180) },
+                        label = { Text("Pickup location") }, modifier = Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Delivery", Modifier.weight(1f))
+                        Switch(offersDelivery, { offersDelivery = it })
+                    }
+                    if (offersDelivery) {
+                        OutlinedTextField(deliveryAreas, { deliveryAreas = it.take(400) },
+                            label = { Text("Delivery areas (separate with commas)") },
+                            minLines = 2, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(deliveryFee, { deliveryFee = it.filter(Char::isDigit).take(9) },
+                            label = { Text("Delivery fee (NGN)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true, modifier = Modifier.fillMaxWidth())
+                    }
+                    OutlinedTextField(operatingHours, { operatingHours = it.take(180) },
+                        label = { Text("Operating hours (optional)") },
+                        placeholder = { Text("e.g. Mon–Sat, 9am–6pm") }, modifier = Modifier.fillMaxWidth())
+                    Divider()
+                    Text("Optional direct contact", fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(phone, { phone = it.take(20) }, label = { Text("Phone number (optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show phone to buyers", Modifier.weight(1f))
+                        Switch(showPhone, { showPhone = it })
+                    }
+                    OutlinedTextField(whatsapp, { whatsapp = it.take(20) }, label = { Text("WhatsApp number (optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show WhatsApp to buyers", Modifier.weight(1f))
+                        Switch(showWhatsapp, { showWhatsapp = it })
+                    }
+                    Text("Your numbers are private by default. Buyers can contact you inside BLINK without seeing them.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                4 -> {
+                    Text("Review the information before sending it to BLINK for approval.")
+                    listOf(
+                        "Store" to storeName,
+                        "Type" to sellerKind,
+                        "Description" to description,
+                        "Location" to listOf(city, selectedState).filter { it.isNotBlank() }.joinToString(", "),
+                        "University" to (canonicalUniversity ?: university),
+                        "Categories" to selectedCategories.joinToString(", "),
+                        "Pickup" to if (offersPickup) pickupLocation else "Off",
+                        "Delivery" to if (offersDelivery) "${areas.joinToString(", ")} · ₦${fee ?: 0}" else "Off",
+                        "Hours" to operatingHours.ifBlank { "Not specified" },
+                        "Contact visibility" to listOfNotNull(
+                            if (showPhone) "Phone" else null,
+                            if (showWhatsapp) "WhatsApp" else null
+                        ).ifEmpty { listOf("In-app messaging only") }.joinToString(", ")
+                    ).forEach { (label, value) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(label, Modifier.width(108.dp), fontWeight = FontWeight.SemiBold)
+                            Text(value.ifBlank { "Not provided" }, Modifier.weight(1f))
+                        }
+                    }
+                    if (!isVerified) Text("An active Blue or Gold badge is required to submit. You can still save a draft.",
+                        color = MaterialTheme.colorScheme.error)
+                    if (applicationStatus != "not_started") Text("Application status: ${applicationStatus.replace('_', ' ')}",
+                        fontWeight = FontWeight.SemiBold)
+                    if (reviewReason.isNotBlank()) Text("BLINK review note: $reviewReason", color = MaterialTheme.colorScheme.error)
+                    if (applicationStatus == "rejected") {
+                        OutlinedTextField(appealReason, { appealReason = it.take(1000) },
+                            label = { Text("Appeal reason (15–1000 characters)") }, minLines = 3,
+                            modifier = Modifier.fillMaxWidth())
+                        OutlinedButton(
+                            enabled = appealReason.trim().length in 15..1000 && !isSubmitting,
+                            onClick = { onAppeal(appealReason.trim()); appealReason = "" },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Appeal this decision") }
+                    }
+                }
             }
+
+            if (step < 4) {
+                val stepValid = when (step) {
+                    0 -> storeName.trim().length >= 2 && description.trim().length >= 20
+                    1 -> locationValid
+                    2 -> selectedCategories.isNotEmpty() && selectedCategories.size <= 6
+                    else -> fulfilmentValid
+                }
+                Button(onClick = ::goNext, enabled = !isSubmitting && stepValid, modifier = Modifier.fillMaxWidth()) {
+                    Text("Continue")
+                }
+            } else {
+                Button(onClick = { onSave(draft, true) }, enabled = canSubmit, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (isSubmitting) "Submitting…" else "Submit for BLINK approval")
+                }
+            }
+            OutlinedButton(onClick = { onSave(draft, false) }, enabled = !isSubmitting, modifier = Modifier.fillMaxWidth()) {
+                Text(if (isSubmitting) "Saving…" else "Save draft")
+            }
+            TextButton(onClick = onBack, enabled = !isSubmitting, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
         }
     }
 }

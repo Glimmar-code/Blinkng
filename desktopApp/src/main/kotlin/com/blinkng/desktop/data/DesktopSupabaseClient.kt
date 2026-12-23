@@ -619,7 +619,7 @@ class DesktopSupabaseClient(
         }
 
         val rows = getArray(
-            "/rest/v1/profiles?id=eq.${encode(userId)}&select=id,full_name,name,username,handle,avatar_url,cover_photo_url,profile_theme,professional_headline,current_job_title,course_of_study,graduation_year,relationship_status,daily_streak,university,account_type,faculty,department,academic_level,gender,interests,onboarding_completed,onboarding_step,bio,is_verified,verification_badge,verification_tier,follower_count,following_count,posts_count,current_wallet_balance,online_now,is_online,last_seen_at,points,total_xp,xp_level,created_at,blink_vip_until,verified_at,profile_views_this_week,phone,phone_visibility&limit=1",
+            "/rest/v1/profiles?id=eq.${encode(userId)}&select=id,full_name,name,username,handle,avatar_url,cover_photo_url,profile_theme,professional_headline,current_job_title,course_of_study,graduation_year,relationship_status,daily_streak,university,account_type,faculty,department,academic_level,gender,interests,onboarding_completed,onboarding_step,bio,is_verified,verification_badge,verification_tier,follower_count,following_count,posts_count,current_wallet_balance,online_now,is_online,last_seen_at,points,total_xp,xp_level,created_at,blink_vip_until,verified_at,verification_expires_at,profile_views_this_week,phone,phone_visibility&limit=1",
         )
         val row = rows.optJSONObject(0) ?: throw IllegalStateException("Profile was not found.")
         val parsed = parseProfile(row)
@@ -632,14 +632,38 @@ class DesktopSupabaseClient(
         val clean = identifier.trim().removePrefix("@")
         if (clean.isBlank()) return@withContext null
         runCatching {
-            when (val response = postObject(
+            val detailed = when (val response = postObject(
                 "/rest/v1/rpc/get_profile_detail",
                 JSONObject().put("p_identifier", clean),
             )) {
                 is JSONObject -> response.takeIf { it.length() > 0 && !it.isNull("id") }?.let(::parseProfile)
                 is JSONArray -> response.optJSONObject(0)?.let(::parseProfile)
                 else -> null
-            }
+            } ?: return@runCatching null
+
+            // Public detail RPCs are versioned independently. Hydrate only the
+            // redacted verification status projection so a shared profile never
+            // keeps displaying a badge after its stored signed duration ends.
+            val projection = runCatching {
+                postObject(
+                    "/rest/v1/rpc/get_public_profiles_with_verification_by_ids",
+                    JSONObject().put("p_ids", JSONArray().put(detailed.id)),
+                )
+            }.getOrNull()
+            val statusRow = when (projection) {
+                is JSONArray -> projection.optJSONObject(0)
+                is JSONObject -> projection
+                else -> null
+            } ?: return@runCatching detailed
+
+            detailed.copy(
+                isVerified = statusRow.optBoolean("is_verified"),
+                verificationTier = statusRow.optString("verification_badge"),
+                verificationEntitlementTier = statusRow.optString("verification_tier"),
+                verificationExpiresAtMillis = parseTimestampMillis(
+                    statusRow.optNullableString("verification_expires_at")
+                ),
+            )
         }.getOrNull()
     }
 
@@ -1146,14 +1170,14 @@ class DesktopSupabaseClient(
 
     suspend fun fetchProfileConnections(profileId: String, kind: String): List<DesktopProfile> =
         withContext(Dispatchers.IO) {
+            val payload = JSONObject()
+                .put("p_profile_id", profileId)
+                .put("p_kind", kind.uppercase())
+                .put("p_limit", 200)
             val response = runCatching {
-                postObject(
-                    "/rest/v1/rpc/get_profile_connections",
-                    JSONObject()
-                        .put("p_profile_id", profileId)
-                        .put("p_kind", kind.uppercase())
-                        .put("p_limit", 200),
-                )
+                postObject("/rest/v1/rpc/get_profile_connections_with_verification", payload)
+            }.getOrNull() ?: runCatching {
+                postObject("/rest/v1/rpc/get_profile_connections", payload)
             }.getOrNull()
             val rows = when (response) {
                 is JSONArray -> response
@@ -2106,14 +2130,16 @@ class DesktopSupabaseClient(
     ): List<DesktopProfile> = withContext(Dispatchers.IO) {
         val clean = query.trim().removePrefix("@")
         if (clean.isBlank()) return@withContext emptyList()
-        val response = postObject(
-            "/rest/v1/rpc/search_profiles_page",
-            JSONObject()
-                .put("p_query", clean)
-                .put("p_limit", limit.coerceIn(1, 100))
-                .put("p_after_username", afterUsername ?: JSONObject.NULL)
-                .put("p_after_id", afterId ?: JSONObject.NULL)
-        )
+        val payload = JSONObject()
+            .put("p_query", clean)
+            .put("p_limit", limit.coerceIn(1, 100))
+            .put("p_after_username", afterUsername ?: JSONObject.NULL)
+            .put("p_after_id", afterId ?: JSONObject.NULL)
+        val response = runCatching {
+            postObject("/rest/v1/rpc/search_profiles_page_with_verification", payload)
+        }.getOrElse {
+            postObject("/rest/v1/rpc/search_profiles_page", payload)
+        }
         val rows = when (response) {
             is JSONArray -> response
             is JSONObject -> JSONArray().put(response)
@@ -2129,14 +2155,16 @@ class DesktopSupabaseClient(
         recordTagSearch(clean)
         if (clean.isBlank()) return@withContext DesktopSearchResults(emptyList(), emptyList())
 
-        val response = postObject(
-            "/rest/v1/rpc/search_profiles_page",
-            JSONObject()
-                .put("p_query", clean)
-                .put("p_limit", 30)
-                .put("p_after_username", JSONObject.NULL)
-                .put("p_after_id", JSONObject.NULL),
-        )
+        val payload = JSONObject()
+            .put("p_query", clean)
+            .put("p_limit", 30)
+            .put("p_after_username", JSONObject.NULL)
+            .put("p_after_id", JSONObject.NULL)
+        val response = runCatching {
+            postObject("/rest/v1/rpc/search_profiles_page_with_verification", payload)
+        }.getOrElse {
+            postObject("/rest/v1/rpc/search_profiles_page", payload)
+        }
         val profiles = when (response) {
             is JSONArray -> response
             is JSONObject -> JSONArray().put(response)
@@ -3258,6 +3286,48 @@ class DesktopSupabaseClient(
         } ?: throw IllegalStateException("Marketplace view was not recorded.")
     }
 
+    /** Desktop enrolment uses the same transactional application RPC as Android. */
+    suspend fun saveMarketSellerApplication(
+        storeName: String,
+        kind: String,
+        description: String,
+        category: String,
+        phone: String,
+        whatsapp: String,
+        stateName: String,
+        city: String,
+        university: String,
+        delivery: Boolean,
+        pickup: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        require(storeName.trim().length in 2..80)
+        require(description.trim().length in 20..1000)
+        require(university.trim().length >= 3)
+        val areas = JSONArray().apply { if (delivery) put(city.trim()) }
+        val payload = JSONObject()
+            .put("p_store_name", storeName.trim())
+            .put("p_kind", kind)
+            .put("p_logo_url", JSONObject.NULL)
+            .put("p_banner_url", JSONObject.NULL)
+            .put("p_description", description.trim())
+            .put("p_state", stateName.trim())
+            .put("p_city", city.trim())
+            .put("p_university", university.trim())
+            .put("p_pickup_location", if (pickup) city.trim() else "")
+            .put("p_categories", JSONArray().put(category))
+            .put("p_delivery", delivery)
+            .put("p_pickup", pickup)
+            .put("p_delivery_areas", areas)
+            .put("p_delivery_fee", 0)
+            .put("p_operating_hours", "")
+            .put("p_phone", phone.trim())
+            .put("p_whatsapp", whatsapp.trim())
+            .put("p_show_phone", false)
+            .put("p_show_whatsapp", false)
+            .put("p_submit", true)
+        rpcBoolean(postObject("/rest/v1/rpc/save_market_seller_application", payload))
+    }
+
     suspend fun registerVerifiedMarketSeller(
         storeName: String,
         phone: String,
@@ -3693,9 +3763,14 @@ class DesktopSupabaseClient(
         }
 
     suspend fun fetchLeaderboard(): List<DesktopLeaderboardEntry> = withContext(Dispatchers.IO) {
-        val rows = getArray(
-            "/rest/v1/game_leaderboard?select=user_id,name,username,university,verification_badge,score,world_rank,campus_rank&order=world_rank.asc&limit=200",
-        )
+        val rows = runCatching {
+            // The SECURITY DEFINER RPC is STABLE and returns only redacted leaderboard fields.
+            getArray("/rest/v1/rpc/get_leaderboard_with_verification_expiry")
+        }.getOrElse {
+            getArray(
+                "/rest/v1/game_leaderboard?select=user_id,name,username,university,verification_badge,score,world_rank,campus_rank&order=world_rank.asc&limit=200",
+            )
+        }
         (0 until rows.length()).mapNotNull { i ->
             rows.optJSONObject(i)?.let { row ->
                 DesktopLeaderboardEntry(
@@ -3704,6 +3779,10 @@ class DesktopSupabaseClient(
                     handle = row.optString("username"),
                     university = row.optNullableString("university"),
                     verificationTier = row.optString("verification_badge"),
+                    verificationEntitlementTier = row.optString("verification_tier"),
+                    verificationExpiresAtMillis = parseTimestampMillis(
+                        row.optNullableString("verification_expires_at")
+                    ),
                     worldScore = row.optLong("score"),
                     worldRank = row.optNullableInt("world_rank"),
                     campusScore = row.optLong("score"),
@@ -3898,6 +3977,7 @@ class DesktopSupabaseClient(
         blinkVipUntil = row.optNullableString("blink_vip_until"),
         verifiedAtMillis = parseTimestampMillis(row.optNullableString("verified_at")),
         verificationExpiresAtMillis = parseTimestampMillis(row.optNullableString("verification_expires_at")),
+        verificationEntitlementTier = row.optString("verification_tier"),
         profileViewsThisWeek = row.optInt("profile_views_this_week"),
         email = row.optNullableString("email"),
         phone = row.optNullableString("phone"),
@@ -3916,8 +3996,10 @@ class DesktopSupabaseClient(
         userId = row.optString("user_id"),
         authorName = profile?.fullName ?: profile?.username ?: "Blink user",
         authorUsername = profile?.username ?: "user",
-        authorVerified = profile?.isVerified == true,
+        authorVerified = profile?.isVerificationActive == true,
         authorVerificationTier = profile?.verificationTier.orEmpty(),
+        authorVerificationExpiresAtMillis = profile?.verificationExpiresAtMillis ?: 0L,
+        authorVerificationEntitlementTier = profile?.verificationEntitlementTier.orEmpty(),
         authorOnline = profile?.isOnline == true,
         text = row.optNullableString("text"),
         caption = row.optNullableString("caption"),

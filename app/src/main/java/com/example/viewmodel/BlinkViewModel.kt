@@ -168,6 +168,9 @@ data class BlinkUiState(
     val isRequestingMarketOrder: Boolean = false,
     val isPublishingMarketItem: Boolean = false,
     val isSellerActivationLoading: Boolean = false,
+    val sellerApplicationStatus: String = "not_started",
+    val sellerApplicationReviewReason: String = "",
+    val sellerApplicationDraft: SellerApplicationDraft? = null,
     val leaderboardUsers: List<LeaderboardUser> = emptyList(),
     val gameLeaderboardUsers: List<LeaderboardUser> = emptyList(),
     val conversations: List<ChatConversation> = emptyList(),
@@ -269,6 +272,8 @@ class BlinkViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_AVATAR = "avatar_url"
         private const val KEY_COVER = "cover_url"
         private const val KEY_VERIFICATION = "verification_badge"
+        private const val KEY_VERIFICATION_TIER = "verification_tier"
+        private const val KEY_VERIFICATION_EXPIRY = "verification_expires_at_millis"
         private const val KEY_SELLER_ACTIVE = "is_seller_active"
         private const val KEY_DARK_MODE = "ui_dark_mode"
         private const val KEY_SELECTED_TAB = "ui_selected_tab"
@@ -951,6 +956,8 @@ private suspend fun restoreSupabaseSession() {
             "BLUE" -> VerificationBadge.BLUE
             else -> VerificationBadge.NONE
         }
+        val verificationTier = prefs.safeString(KEY_VERIFICATION_TIER, "").orEmpty()
+        val verificationExpiryMillis = prefs.getLong(KEY_VERIFICATION_EXPIRY, 0L)
         val previousUsername = _uiState.value.myProfile.username
         val accountChanged = previousUsername.isNotBlank() && !previousUsername.equals(savedUsername, true)
         offlineContentStore.setActiveOwner(savedUsername)
@@ -973,6 +980,8 @@ private suspend fun restoreSupabaseSession() {
                 avatarUrl = savedAvatar,
                 coverPhotoUrl = savedCover,
                 verificationBadge = badge,
+                verificationTier = verificationTier,
+                verificationExpiresAtMillis = verificationExpiryMillis,
                 isSellerActive = prefs.safeBoolean(KEY_SELLER_ACTIVE, false)
             ),
             // Never carry account A's in-memory chats into account B. The account-scoped
@@ -1016,6 +1025,8 @@ private suspend fun restoreSupabaseSession() {
             .putString(KEY_AVATAR, profile.avatarUrl)
             .putString(KEY_COVER, profile.coverPhotoUrl)
             .putString(KEY_VERIFICATION, profile.verificationBadge.name)
+            .putString(KEY_VERIFICATION_TIER, profile.verificationTier)
+            .putLong(KEY_VERIFICATION_EXPIRY, profile.verificationExpiresAtMillis.coerceAtLeast(0L))
             .putBoolean(KEY_SELLER_ACTIVE, profile.isSellerActive)
             .apply()
     }
@@ -1749,7 +1760,7 @@ private suspend fun restoreSupabaseSession() {
             showToast("Secure cash checkout is not enabled yet.")
             return
         }
-        if (current.myProfile.verificationBadge == VerificationBadge.GOLD) {
+        if (current.myProfile.activeVerificationBadge() == VerificationBadge.GOLD) {
             showToast("Gold verification is already active on this account.")
             return
         }
@@ -1822,7 +1833,7 @@ private suspend fun restoreSupabaseSession() {
 
     fun verifyBlueWithCoins() {
         val current = _uiState.value
-        if (current.myProfile.verificationBadge != VerificationBadge.NONE) {
+        if (current.myProfile.activeVerificationBadge() != VerificationBadge.NONE) {
             showToast("BLINK Verified is already active on your account.")
             return
         }
@@ -3674,7 +3685,53 @@ private suspend fun restoreSupabaseSession() {
     fun openCreatePost(open: Boolean) { _uiState.value = _uiState.value.copy(isCreatePostOpen = open) }
     fun openCreateStory(open: Boolean) { _uiState.value = _uiState.value.copy(isCreateStoryOpen = open) }
     fun openPostItem(open: Boolean) { _uiState.value = _uiState.value.copy(isPostItemOpen = open) }
-    fun openBecomeSeller(open: Boolean) { _uiState.value = _uiState.value.copy(isBecomeSellerOpen = open) }
+    private fun sellerApplicationDraftFromJson(json: JSONObject): SellerApplicationDraft {
+        fun readList(key: String): List<String> {
+            val values = json.optJSONArray(key) ?: return emptyList()
+            return (0 until values.length()).mapNotNull { index ->
+                values.optString(index).takeIf(String::isNotBlank)
+            }
+        }
+        return SellerApplicationDraft(
+            storeName = json.optString("store_name"),
+            sellerKind = json.optString("seller_kind", "individual"),
+            logoUrl = json.optString("logo_url"),
+            bannerUrl = json.optString("banner_url"),
+            description = json.optString("description"),
+            state = json.optString("state"),
+            city = json.optString("city"),
+            university = json.optString("university"),
+            pickupLocation = json.optString("pickup_location"),
+            categories = readList("categories"),
+            offersDelivery = json.optBoolean("offers_delivery", false),
+            offersPickup = json.optBoolean("offers_pickup", true),
+            deliveryAreas = readList("delivery_areas"),
+            deliveryFee = json.optLong("delivery_fee", 0L),
+            operatingHours = json.optString("operating_hours"),
+            phone = json.optString("phone"),
+            whatsapp = json.optString("whatsapp"),
+            showPhone = json.optBoolean("show_phone", false),
+            showWhatsapp = json.optBoolean("show_whatsapp", false)
+        )
+    }
+
+    fun openBecomeSeller(open: Boolean) {
+        _uiState.value = _uiState.value.copy(isBecomeSellerOpen = open)
+        if (open) {
+            val owner = _uiState.value.myProfile.id
+            viewModelScope.launch {
+                runCatching { supabaseService.getMyMarketSellerApplication() }.onSuccess { application ->
+                    if (_uiState.value.myProfile.id == owner) {
+                        _uiState.value = _uiState.value.copy(
+                            sellerApplicationStatus = application.optString("status", "not_started"),
+                            sellerApplicationReviewReason = application.optString("review_reason", ""),
+                            sellerApplicationDraft = application.takeIf { it.has("store_name") }?.let(::sellerApplicationDraftFromJson)
+                        )
+                    }
+                }.onFailure { Log.w(TAG, "MARKET_APPLICATION_LOAD failed", it) }
+            }
+        }
+    }
     fun openEditProfile(open: Boolean) { _uiState.value = _uiState.value.copy(isEditProfileOpen = open) }
     fun openGetVerified(open: Boolean) { _uiState.value = _uiState.value.copy(isGetVerifiedOpen = open) }
 
@@ -6199,84 +6256,16 @@ private suspend fun restoreSupabaseSession() {
     }
 
     fun sendAttachmentMessage(partnerUsername: String, uri: Uri, kind: String) {
-        val cleanPartner = partnerUsername.trim().removePrefix("@")
-        val cleanKind = kind.trim().lowercase().let {
-            when (it) {
-                "image", "video", "audio", "voice", "document" -> it
-                else -> return
-            }
-        }
-        if (cleanPartner.isBlank()) return
-        if (com.blinkng.shared.BlinkGroupRoute.conversationId(cleanPartner) != null) {
-            showToast("Group attachments require the verified group media service.")
+        val normalized = kind.trim().lowercase()
+        val attachmentKind = BlinkChatAttachmentKind.entries.firstOrNull {
+            it.wireType.equals(normalized, ignoreCase = true)
+        } ?: run {
+            showToast("This attachment type is not supported.")
             return
         }
-
-        val tempId = "temp_attachment_${UUID.randomUUID()}"
-        val uid = supabaseService.getCurrentUserId() ?: "local_user"
-        val existingConversationId = _uiState.value.conversations
-            .firstOrNull { it.partnerUsername.equals(cleanPartner, true) }
-            ?.id
-            ?.takeUnless { it.startsWith("local_") }
-        val label = when (cleanKind) {
-            "image" -> "Photo"
-            "video" -> "Video"
-            "voice" -> "Voice message"
-            "audio" -> "Audio"
-            else -> uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "Document" } ?: "Document"
-        }
-        appendMessageToState(
-            cleanPartner,
-            ChatMessage(
-                id = tempId,
-                conversationId = existingConversationId,
-                senderId = uid,
-                receiverUsername = cleanPartner,
-                text = label,
-                rawTimestamp = java.time.Instant.now().toString(),
-                timestamp = "Sending...",
-                isFromMe = true,
-                isRead = false,
-                status = MessageStatus.SENDING,
-                isVoiceNote = cleanKind == "voice",
-                attachedImageUrl = uri.toString().takeIf { cleanKind == "image" },
-                attachedVideoUrl = uri.toString().takeIf { cleanKind == "video" },
-                attachedAudioUrl = uri.toString().takeIf { cleanKind == "audio" || cleanKind == "voice" },
-                attachedDocumentUrl = uri.toString().takeIf { cleanKind == "document" },
-                attachmentName = uri.lastPathSegment?.substringAfterLast('/'),
-                messageType = cleanKind,
-                localAttachmentUri = uri.toString()
-            )
-        )
-
-        viewModelScope.launch(Dispatchers.IO) {
-            MessageMediaService.sendAttachmentMessage(
-                appContext, cleanPartner, uri, cleanKind,
-                clientMessageId = tempId.removePrefix("temp_attachment_")
-            ).fold(
-                onSuccess = { serverMsg ->
-                    withContext(Dispatchers.Main) {
-                        replaceMessageInState(
-                            cleanPartner,
-                            tempId,
-                            serverMsg.copy(
-                                receiverUsername = cleanPartner,
-                                status = MessageStatus.SENT,
-                                localAttachmentUri = null
-                            )
-                        )
-                    }
-                    persistConversationsNow()
-                    chatRepository.triggerMessagePushBestEffort(serverMsg.id)
-                },
-                onFailure = { error ->
-                    withContext(Dispatchers.Main) {
-                        updateMessageStatusInState(cleanPartner, tempId, MessageStatus.FAILED)
-                        showToast("Attachment couldn't be sent. Tap to retry.")
-                    }
-                }
-            )
-        }
+        // The typed sender stages an app-private copy and enqueues a unique,
+        // network-constrained WorkManager job. Keep this legacy API as an adapter.
+        sendAttachmentMessage(partnerUsername, uri, attachmentKind)
     }
 
     private fun retryAttachmentMessage(partnerUsername: String, failedMessage: ChatMessage) {
@@ -6285,39 +6274,31 @@ private suspend fun restoreSupabaseSession() {
             return
         }
         val uri = runCatching { Uri.parse(localUri) }.getOrNull() ?: return
+        val kind = BlinkChatAttachmentKind.entries.firstOrNull {
+            it.wireType.equals(failedMessage.messageType, ignoreCase = true)
+        } ?: run {
+            showToast("Choose the attachment again to resend it.")
+            return
+        }
+        val ownerId = supabaseService.getCurrentUserId()
+        if (ownerId.isNullOrBlank()) {
+            showToast("Sign in again before retrying this attachment.")
+            return
+        }
+        val voiceDurationMs = failedMessage.voiceDuration
+            .filter(Char::isDigit).toLongOrNull()?.times(1_000L) ?: 0L
+        pendingAttachments[failedMessage.id] = PendingAttachment(
+            uri = uri,
+            kind = kind,
+            durationMs = voiceDurationMs,
+            ownerId = ownerId,
+            caption = failedMessage.text.take(1024),
+            imageQuality = BlinkChatImageQuality.STANDARD,
+            album = BlinkChatPhotoAlbum.single()
+        )
         updateMessageStatusInState(partnerUsername, failedMessage.id, MessageStatus.SENDING)
         persistConversations()
-        viewModelScope.launch(Dispatchers.IO) {
-            MessageMediaService.sendAttachmentMessage(
-                appContext,
-                partnerUsername.trim().removePrefix("@"),
-                uri,
-                failedMessage.messageType,
-                clientMessageId = failedMessage.id.removePrefix("temp_attachment_")
-            ).fold(
-                onSuccess = { serverMsg ->
-                    withContext(Dispatchers.Main) {
-                        replaceMessageInState(
-                            partnerUsername,
-                            failedMessage.id,
-                            serverMsg.copy(
-                                receiverUsername = partnerUsername.trim().removePrefix("@"),
-                                status = MessageStatus.SENT,
-                                localAttachmentUri = null
-                            )
-                        )
-                    }
-                    persistConversationsNow()
-                    chatRepository.triggerMessagePushBestEffort(serverMsg.id)
-                },
-                onFailure = { error ->
-                    withContext(Dispatchers.Main) {
-                        updateMessageStatusInState(partnerUsername, failedMessage.id, MessageStatus.FAILED)
-                        showToast("Attachment retry failed. Please try again.")
-                    }
-                }
-            )
-        }
+        dispatchAttachment(partnerUsername.trim().removePrefix("@"), failedMessage.id)
     }
 
     fun retrySendMessage(partnerUsername: String, failedMessage: ChatMessage) {
@@ -7943,8 +7924,8 @@ private suspend fun restoreSupabaseSession() {
                 // Buyers can contact the seller through the in-app DM.
                 sellerPhone = "",
                 sellerWhatsapp = "",
-                sellerIsVerified = p.verificationBadge != VerificationBadge.NONE,
-                verificationBadge = p.verificationBadge,
+                sellerIsVerified = p.activeVerificationBadge() != VerificationBadge.NONE,
+                verificationBadge = p.activeVerificationBadge(),
                 university = p.university,
                 location = p.currentCityState,
                 category = category,
@@ -8191,112 +8172,72 @@ private suspend fun restoreSupabaseSession() {
         }
     }
 
-    fun activateSellerAccount(
-        storeName: String,
-        phone: String,
-        whatsapp: String,
-        state: String,
-        city: String,
-        university: String,
-        sellerKind: String,
-        businessDescription: String,
-        productCategory: String,
-        delivery: Boolean,
-        pickup: Boolean
-    ) {
+    fun activateSellerAccount(draft: SellerApplicationDraft, submit: Boolean) {
         val snapshot = _uiState.value
         val current = snapshot.myProfile
-        if (!current.hasActiveMarketVerification()) {
-            showToast("Get or renew your blue verification before becoming a seller.")
+        if (submit && !current.hasActiveMarketVerification()) {
+            showToast("An active Blue or Gold badge is required to submit. Save a draft and renew your verification first.")
             return
         }
-        val cleanStore = storeName.trim()
-        val cleanPhone = phone.filter(Char::isDigit)
-        val cleanWhatsapp = whatsapp.filter(Char::isDigit)
-        val cleanUni = university.trim()
-        if (cleanStore.length !in 2..80 ||
-            cleanPhone.length !in 10..15 || cleanWhatsapp.length !in 10..15 ||
-            cleanUni.length < 3 || state.isBlank() || city.trim().length < 2
-        ) {
-            showToast("Enter your business details, contact information and university.")
+        if (submit && (
+                draft.storeName.trim().length !in 2..80 ||
+                draft.description.trim().length !in 20..1000 ||
+                draft.university.isBlank() || draft.state.isBlank() || draft.city.trim().length < 2 ||
+                draft.categories.isEmpty() || draft.categories.size > 6 ||
+                (!draft.offersDelivery && !draft.offersPickup)
+            )) {
+            showToast("Complete the required store, location, product and fulfilment details before submitting.")
             return
         }
-
         _uiState.value = snapshot.copy(isSellerActivationLoading = true)
         viewModelScope.launch {
-            // Persist only profile details the owner is allowed to edit.
-            val profileUpdate = current.copy(
-                sellerStoreName = cleanStore,
-                phone = ContactField(phone.trim(), false),
-                whatsapp = ContactField(whatsapp.trim(), false),
-                university = cleanUni,
-                currentCityState = listOf(city.trim(), state.trim()).joinToString(", ")
-            )
-            if (!profileRepository.updateProfile(profileUpdate)) {
-                _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast("Couldn't save your seller details.")
-                return@launch
-            }
-            val registrationResult = if (current.isSellerActive) {
-                Result.success(true)
-            } else {
-                runCatching {
-                    supabaseService.registerVerifiedMarketSeller(
-                        cleanStore, phone, whatsapp, state, city, cleanUni
-                    )
+            try {
+                val saved = supabaseService.saveMarketSellerApplication(draft, submit)
+                val status = saved.optString("status", if (submit) "submitted" else "draft")
+                val reason = saved.optString("review_reason", "")
+                val fresh = if (submit) runCatching { profileRepository.fetchById(current.id) }.getOrNull() else null
+                _uiState.value = _uiState.value.copy(
+                    myProfile = fresh ?: _uiState.value.myProfile,
+                    sellerApplicationStatus = status,
+                    sellerApplicationReviewReason = reason,
+                    sellerApplicationDraft = draft,
+                    isSellerActivationLoading = false,
+                    isBecomeSellerOpen = !submit,
+                    showSellerCongratulationsDialog = submit
+                )
+                if (fresh != null) {
+                    saveLocalProfile(fresh)
+                    persistProfile(fresh)
+                    persistExtendedCache()
                 }
-            }
-            val registered = registrationResult.getOrElse { failure ->
-                _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                val serverMessage = failure.message.orEmpty()
-                showToast(
-                    when {
-                        serverMessage.contains("VERIFICATION_REQUIRED_OR_EXPIRED", ignoreCase = true) ->
-                            "An active Blue or Gold verification badge is required. Check that your badge has not expired."
-                        serverMessage.contains("SELLER_REQUIRES_REVIEW", ignoreCase = true) ->
-                            "Your seller account needs a review. Contact BLINK support for assistance."
-                        serverMessage.contains("INVALID_SELLER_DETAILS", ignoreCase = true) ->
-                            "Some seller details are invalid. Check your phone numbers, state, city and university."
-                        serverMessage.contains("AUTHENTICATION_REQUIRED", ignoreCase = true) ->
-                            "Your session has expired. Sign in again and retry."
-                        else -> serverMessage.ifBlank { "Seller registration failed. Please try again." }
-                    }
-                )
-                return@launch
-            }
-            if (!registered) {
-                _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast("Seller registration was not confirmed. Please try again.")
-                return@launch
-            }
-            val profileResult = runCatching {
-                supabaseService.completeMarketSellerProfile(
-                    sellerKind, businessDescription, productCategory, delivery, pickup
-                )
-            }
-            val profileCompleted = profileResult.getOrElse { failure ->
+                showToast(if (submit)
+                    "Seller application submitted. BLINK will review it before listings can be published."
+                else "Seller draft saved securely.")
+            } catch (failure: Exception) {
                 _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
                 showToast(failure.message?.takeIf(String::isNotBlank)
-                    ?: "Seller profile setup failed. Please try again.")
-                return@launch
+                    ?: "Seller application could not be saved. Check your connection and retry.")
+                Log.w(TAG, "MARKET_APPLICATION_SAVE failed", failure)
             }
-            if (!profileCompleted) {
-                _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast("Your seller account was created, but the seller profile could not be saved. Retry to finish setup.")
-                return@launch
-            }
-            val fresh = runCatching { profileRepository.fetchById(current.id) }.getOrNull()
-                ?: profileUpdate.copy(isSellerActive = true)
-            _uiState.value = _uiState.value.copy(
-                myProfile = fresh,
-                isSellerActivationLoading = false,
-                isBecomeSellerOpen = false,
-                showSellerCongratulationsDialog = true
-            )
-            saveLocalProfile(fresh)
-            persistProfile(fresh)
-            persistExtendedCache()
-            showToast("Seller application submitted. BLINK will review it before listings can be published.")
+        }
+    }
+
+    fun requestMarketUniversityAddition(name: String, state: String, ownership: String) {
+        viewModelScope.launch {
+            runCatching { supabaseService.requestMarketUniversityAddition(name, state, ownership) }
+                .onSuccess { showToast(if (it) "University request sent to BLINK for review." else "University request was not confirmed.") }
+                .onFailure { showToast(it.message?.takeIf(String::isNotBlank) ?: "University request failed.") }
+        }
+    }
+
+    fun appealMarketSellerDecision(reason: String) {
+        viewModelScope.launch {
+            runCatching { supabaseService.appealMarketSellerDecision(reason) }
+                .onSuccess {
+                    if (it) showToast("Your appeal has been submitted for BLINK review.")
+                    openBecomeSeller(true)
+                }
+                .onFailure { showToast(it.message?.takeIf(String::isNotBlank) ?: "Your appeal could not be submitted.") }
         }
     }
 
@@ -8577,7 +8518,7 @@ private suspend fun restoreSupabaseSession() {
     fun closeStory() { _uiState.value = _uiState.value.copy(activeViewingStory = null) }
     fun createStory(storyImage: String, caption: String, faculty: String = "") {
         val p=_uiState.value.myProfile
-        val s=Story(UUID.randomUUID().toString(),p.username,p.avatarUrl,false,true,storyImage,caption,"Just now",faculty.ifBlank{p.faculty},p.university,0,false,p.verificationBadge)
+        val s=Story(UUID.randomUUID().toString(),p.username,p.avatarUrl,false,true,storyImage,caption,"Just now",faculty.ifBlank{p.faculty},p.university,0,false,p.activeVerificationBadge())
         viewModelScope.launch(Dispatchers.IO){
             if(postRepository.createStory(s,false)){
                 _uiState.value=_uiState.value.copy(stories=listOf(s)+_uiState.value.stories.filter{it.id!="story_me"&&it.id!=s.id})
@@ -8597,7 +8538,7 @@ private suspend fun restoreSupabaseSession() {
                 val bytes=withContext(Dispatchers.IO){appContext.contentResolver.openInputStream(uri)?.use{it.readBytes()}}?:throw IllegalStateException("Unable to read selected media.")
                 val url=postRepository.uploadStoryMedia(uid,bytes,mime,isVideo)?:throw IllegalStateException("Story upload failed.")
                 val p=_uiState.value.myProfile
-                val story=Story(UUID.randomUUID().toString(),p.username,p.avatarUrl,false,true,url,caption.trim(),"Just now",p.faculty,p.university,0,false,p.verificationBadge)
+                val story=Story(UUID.randomUUID().toString(),p.username,p.avatarUrl,false,true,url,caption.trim(),"Just now",p.faculty,p.university,0,false,p.activeVerificationBadge())
                 if(!postRepository.createStory(story,isVideo))throw IllegalStateException("Story save failed.")
                 _uiState.value=_uiState.value.copy(stories=listOf(story)+_uiState.value.stories.filter{it.id!="story_me"&&it.id!=story.id},isCreateStoryOpen=false)
                 showToast("Story shared.")

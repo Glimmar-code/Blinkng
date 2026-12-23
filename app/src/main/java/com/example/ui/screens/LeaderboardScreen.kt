@@ -215,7 +215,7 @@ fun LeaderboardScreen(
             )
         }
 
-        rankedScope.filter { !verifiedOnly || it.verificationBadge != VerificationBadge.NONE }
+        rankedScope.filter { !verifiedOnly || it.activeVerificationBadge() != VerificationBadge.NONE }
     }
 
     // Product rule: render a consistent scrollable Top 20 list.
@@ -614,9 +614,9 @@ private fun Podium(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (user.verificationBadge != VerificationBadge.NONE) {
+                                if (user.activeVerificationBadge() != VerificationBadge.NONE) {
                                     Spacer(Modifier.width(3.dp))
-                                    VerifiedMark(user.verificationBadge, size = 13.dp)
+                                    VerifiedMark(user.activeVerificationBadge(), size = 13.dp)
                                 }
                                 BlinkVipMarkForUsername(
                                     username = user.username,
@@ -718,9 +718,9 @@ private fun LeaderboardRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (user.verificationBadge != VerificationBadge.NONE) {
+                    if (user.activeVerificationBadge() != VerificationBadge.NONE) {
                         Spacer(Modifier.width(4.dp))
-                        VerifiedMark(user.verificationBadge, size = 14.dp)
+                        VerifiedMark(user.activeVerificationBadge(), size = 14.dp)
                     }
                     BlinkVipMarkForUsername(
                         username = user.username,

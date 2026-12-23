@@ -78,8 +78,35 @@ Deno.serve(async req=>{
     }
     if(["transfer.success","transfer.failed","transfer.reversed"].includes(event.event)) {
       const ref=String(event.data?.reference||"");
-      if(!/^blink-seller-[0-9a-f]{32}$/.test(ref)) return json({received:true});
       const svc=serviceClient();
+
+      // Contest payout references are separate from seller settlement references.
+      // Reconcile only after Paystack's own transfer verification matches amount,
+      // currency, reference and merchant mode. The callback payload alone is not proof.
+      if(/^blink-contest-[0-9a-f]{32}-[1-9][0-9]*$/.test(ref)) {
+        const {data:attempt,error:attemptError}=await svc.rpc(
+          "get_blink_contest_payout_attempt",{p_reference:ref}
+        );
+        if(attemptError || !attempt?.prize_id || Number(attempt.amount_kobo)<=0)
+          throw new Error("CONTEST_TRANSFER_ATTEMPT_NOT_FOUND");
+        const verified=await paystackApi(`transfer/verify/${encodeURIComponent(ref)}`);
+        const expectedMode=Deno.env.get("PAYSTACK_EXPECTED_DOMAIN")||"test";
+        if(!verified || verified.reference!==ref || verified.domain!==expectedMode ||
+          Number(verified.amount)!==Number(attempt.amount_kobo) || verified.currency!=="NGN")
+          throw new Error("CONTEST_TRANSFER_PROVIDER_MISMATCH");
+        const providerStatus=String(verified.status||"").toLowerCase();
+        if(!["success","failed","reversed"].includes(providerStatus))
+          return json({received:true,status:"processing"});
+        const {data:result,error:resultError}=await svc.rpc("reconcile_blink_contest_payout",{
+          p_reference:ref,
+          p_provider_status:providerStatus,
+          p_transfer_id:String(verified.id||""),
+        });
+        if(resultError) throw new Error("CONTEST_TRANSFER_RECONCILIATION_FAILED");
+        return json({received:true,status:result?.status||providerStatus});
+      }
+
+      if(!/^blink-seller-[0-9a-f]{32}$/.test(ref)) return json({received:true});
       const {data:payout,error:payoutError}=await svc.from("blink_paystack_seller_payouts")
         .select("id,payment_id,amount_kobo,status")
         .eq("provider_transfer_ref",ref).maybeSingle();

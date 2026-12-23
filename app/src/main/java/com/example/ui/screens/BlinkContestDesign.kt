@@ -516,8 +516,41 @@ internal fun BlinkContestHeroCard(contest: JSONObject, onOpen: () -> Unit) {
                 }
                 val (deadlineLabel, deadline) = contestDeadline(contest)
                 BlinkContestCountdown(deadline, deadlineLabel)
+                val startMillis = runCatching {
+                    OffsetDateTime.parse(contest.optString("voting_opens_at")).toInstant().toEpochMilli()
+                }.getOrDefault(0L)
+                val endMillis = runCatching {
+                    OffsetDateTime.parse(contest.optString("voting_closes_at")).toInstant().toEpochMilli()
+                }.getOrDefault(0L)
+                val votingProgress = if (endMillis > startMillis && startMillis > 0L) {
+                    ((System.currentTimeMillis() - startMillis).toFloat() /
+                        (endMillis - startMillis).toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                if (status in setOf("voting", "registration", "review")) {
+                    LinearProgressIndicator(
+                        progress = { votingProgress },
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                        color = contestBlue
+                    )
+                    Text(
+                        contestCount(contest.optInt("votes")) + " valid votes · " +
+                            contestCount(contest.optInt("participants", contest.optInt("contestants"))) + " participants",
+                        color = Color(0xFFCAD5E6), fontSize = 11.sp
+                    )
+                }
+                val eligibility = contest.optString("eligibility_label").ifBlank {
+                    when {
+                        contest.optString("competition_scope") == "campus" &&
+                            contest.optString("university").isNotBlank() ->
+                            "Students at " + contest.optString("university")
+                        contest.optString("competition_scope") == "campus" -> "Campus competition"
+                        else -> "Open competition"
+                    }
+                }
+                Text(eligibility, color = Color(0xFFCAD5E6), fontSize = 10.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(contestCount(contestAnimatedInt(contest.optInt("contestants"))) + " contestants",
+                    Text(contestCount(contest.optInt("participants", contest.optInt("contestants"))) +
+                        " participants · " + contestCount(contest.optInt("votes")) + " valid votes",
                         color = Color(0xFFCAD5E6), fontSize = 11.sp,
                         modifier = Modifier.weight(1f))
                     Surface(color = Color.White, shape = RoundedCornerShape(14.dp)) {
@@ -525,11 +558,13 @@ internal fun BlinkContestHeroCard(contest: JSONObject, onOpen: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(when (status) {
-                                "completed" -> "See winners"
-                                "cancelled" -> "See details"
-                                else -> "Open contest"
+                                "completed" -> "View results"
+                                "cancelled" -> "View details"
+                                "registration" -> "Apply"
+                                "voting" -> "Vote now"
+                                "upcoming" -> "View contest"
+                                else -> "View contest"
                             }, color = contestNavy, fontWeight = FontWeight.Bold)
-                            // Keep the animated arrow as its own semantic node; the CTA label remains stable.
                             Text("→", color = contestNavy, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.offset(x = nudge.dp))
                         }
@@ -661,7 +696,10 @@ internal fun BlinkContestWinnerCard(winner: JSONObject) {
                 fontWeight = FontWeight.Bold)
             Text("Prize " + contestNaira(winner.optLong("prize_amount")),
                 color = Color(0xFFBBD9FF))
-            Text("Payment: " + winner.optString("payment_status") + " (admin recorded)",
+            Text("Claim: " + winner.optString("claim_status", "claim_required")
+                .replace('_', ' ').replaceFirstChar { it.uppercase() },
+                color = Color(0xFFADBFD2), fontSize = 10.sp)
+            Text("Transfer: " + winner.optString("payment_status"),
                 color = Color(0xFFADBFD2), fontSize = 10.sp)
         }
     }
