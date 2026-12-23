@@ -193,6 +193,17 @@ class BlinkStepNotificationService : Service(), SensorEventListener {
         ) return
 
         val notification = buildNotification(count)
+        // Notification permission can be revoked while the service is active.
+        // Recheck it in this method so delivery is fail-closed and lint can verify
+        // that notify() is never reached without the Android 13+ runtime grant.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            BlinkItemPreferences.setStepNotificationEnabled(this, false)
+            stopTracking()
+            return
+        }
         val posted = runCatching {
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
             true
