@@ -375,3 +375,10 @@ dependencies {
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
 }
+
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+  // Robolectric downloads Android SDK jars at test runtime. Use Maven Central's
+  // canonical host (rather than repo1.maven.org) for more reliable CI fetches.
+  // Keep TLS and checksum validation enabled; never skip Robolectric tests.
+  systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+}
