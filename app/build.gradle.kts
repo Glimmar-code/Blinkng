@@ -377,8 +377,35 @@ dependencies {
 }
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
-  // Robolectric downloads Android SDK jars at test runtime. Use Maven Central's
-  // canonical host (rather than repo1.maven.org) for more reliable CI fetches.
-  // Keep TLS and checksum validation enabled; never skip Robolectric tests.
+  // Robolectric downloads Android SDK jars from the forked test JVM using
+  // HttpURLConnection. Gradle's daemon proxy and custom CA settings are not
+  // automatically inherited by that worker, so explicitly forward only the
+  // standard network/TLS properties needed for the same trusted connection.
+  // This preserves certificate verification and Robolectric checksum checks.
+  val robolectricNetworkProperties = listOf(
+    "http.proxyHost",
+    "http.proxyPort",
+    "http.nonProxyHosts",
+    "http.proxyUser",
+    "http.proxyPassword",
+    "https.proxyHost",
+    "https.proxyPort",
+    "https.nonProxyHosts",
+    "https.proxyUser",
+    "https.proxyPassword",
+    "java.net.useSystemProxies",
+    "javax.net.ssl.trustStore",
+    "javax.net.ssl.trustStorePassword",
+    "javax.net.ssl.trustStoreType",
+    "javax.net.ssl.trustStoreProvider"
+  )
+  robolectricNetworkProperties.forEach { propertyName ->
+    System.getProperty(propertyName)?.takeIf { it.isNotBlank() }?.let { propertyValue ->
+      systemProperty(propertyName, propertyValue)
+    }
+  }
+
+  // Use Maven Central's canonical host for reproducible Android SDK artifact
+  // resolution. Do not disable TLS or bypass artifact integrity validation.
   systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
 }
