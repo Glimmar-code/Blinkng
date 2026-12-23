@@ -54,7 +54,33 @@ jobs:
         run: python3 scripts/check_blink_life_isolation.py
 
       - name: Android unit tests, base debug APK and on-demand App Bundle
-        run: gradle :app:testDebugUnitTest :app:assembleDebug :app:bundleDebug --stacktrace --no-daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_android_bundle_checks() {
+            gradle :app:testDebugUnitTest :app:assembleDebug :app:bundleDebug --stacktrace --no-daemon > android-bundle-checks.log 2>&1
+          }
+          if ! run_android_bundle_checks; then
+            cat android-bundle-checks.log
+            if grep -q 'MavenArtifactFetcher.java' android-bundle-checks.log &&
+               grep -q 'HttpURLConnection.java' android-bundle-checks.log; then
+              echo "::warning::Robolectric runtime artifact fetch failed; retrying the identical unit-test and bundle build once"
+              sleep 3
+              run_android_bundle_checks || { cat android-bundle-checks.log; exit 1; }
+            else
+              exit 1
+            fi
+          fi
+          cat android-bundle-checks.log
+
+      - name: Preserve Android bundle verification failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blink-life-bundle-failure-log-${{ github.sha }}
+          path: android-bundle-checks.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Verify downloadable Godot split, and no engine in base APK
         shell: bash
