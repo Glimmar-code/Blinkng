@@ -89,7 +89,6 @@ object BlinkItemNotificationManager {
 
         val today = LocalDate.now().toString()
         BlinkItemPreferences.resetDailyMilestoneIfNeeded(context, today)
-        BlinkItemPreferences.saveStepSnapshot(context, today, steps)
 
         val goal = BlinkItemPreferences.dailyStepGoal(context)
         val milestone = BlinkItemsPolicy.nextReachedMilestone(
@@ -102,7 +101,6 @@ object BlinkItemNotificationManager {
         if (isGoal && !BlinkItemPreferences.stepGoalEnabled(context)) return
         if (!isGoal && !BlinkItemPreferences.stepMilestonesEnabled(context)) return
 
-        BlinkItemPreferences.setLastStepMilestone(context, milestone)
         val (title, body) = BlinkItemsPolicy.stepMessage(milestone, goal)
         val handledInApp = BlinkInAppNotificationCenter.publish(
             BlinkInAppNotification(
@@ -113,15 +111,16 @@ object BlinkItemNotificationManager {
                 targetType = "steps"
             )
         )
-        if (!handledInApp) {
-            notifySystem(
-                context = context,
-                channel = CHANNEL_STEPS,
-                notificationId = STEP_ID_BASE + milestone,
-                title = "BLINK Steps • $title",
-                body = body
-            )
-        }
+        // Do not consume a milestone when Android cannot deliver its notification.
+        // A later worker/sensor sample can retry once the user re-enables notifications.
+        val delivered = handledInApp || notifySystem(
+            context = context,
+            channel = CHANNEL_STEPS,
+            notificationId = STEP_ID_BASE + milestone,
+            title = "BLINK Steps • $title",
+            body = body
+        )
+        if (delivered) BlinkItemPreferences.setLastStepMilestone(context, milestone)
     }
 
     fun evaluateWeather(context: Context, snapshot: BlinkWeatherSnapshot) {
@@ -207,11 +206,19 @@ object BlinkItemNotificationManager {
         notificationId: Int,
         title: String,
         body: String
-    ) {
+    ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
-        ) return
+        ) return false
+        val notificationManager = NotificationManagerCompat.from(context)
+        if (!notificationManager.areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val systemManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (systemManager?.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) {
+                return false
+            }
+        }
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -234,6 +241,9 @@ object BlinkItemNotificationManager {
             .setOnlyAlertOnce(true)
             .build()
 
-        NotificationManagerCompat.from(context).notify(notificationId, notification)
+        return runCatching {
+            notificationManager.notify(notificationId, notification)
+            true
+        }.getOrDefault(false)
     }
 }
