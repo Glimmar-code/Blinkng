@@ -553,7 +553,8 @@ class ChatRepository(
     suspend fun sendGroupMessage(
         conversationId: String,
         content: String,
-        clientMessageId: String = java.util.UUID.randomUUID().toString()
+        clientMessageId: String = java.util.UUID.randomUUID().toString(),
+        replyToMessageId: String? = null
     ): Result<ChatMessage> = withContext(Dispatchers.IO) {
         runCatching {
             require(isServerUuid(conversationId)) { "Invalid group conversation." }
@@ -563,11 +564,17 @@ class ChatRepository(
             require(clean.isNotEmpty() && clean.length <= 5000) {
                 "Messages must contain 1–5,000 characters."
             }
+            val validReplyId = replyToMessageId
+                ?.takeIf { id -> runCatching { java.util.UUID.fromString(id) }.isSuccess }
+            require(replyToMessageId.isNullOrBlank() || validReplyId != null) {
+                "Invalid group reply target."
+            }
             val raw = postAuthenticatedRpc(
                 "blink_send_group_text_idempotent",
                 JSONObject().put("p_conversation_id", conversationId)
                     .put("p_content", clean)
                     .put("p_client_message_id", java.util.UUID.fromString(clientMessageId).toString())
+                    .put("p_reply_to_message_id", validReplyId ?: JSONObject.NULL)
             )
             val rows = org.json.JSONArray(raw.ifBlank { "[]" })
             require(rows.length() > 0) { "Group message response was empty." }
@@ -576,6 +583,11 @@ class ChatRepository(
             val serverConversationId = item.optString("conversation_id")
             require(isServerUuid(id) && serverConversationId == conversationId) {
                 "Group message confirmation was incomplete."
+            }
+            val confirmedReplyId = item.optString("reply_to_message_id")
+                .takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
+            require(confirmedReplyId == validReplyId) {
+                "Group reply confirmation did not match the requested reply."
             }
             val createdAt = item.optString("created_at").ifBlank { Instant.now().toString() }
             ChatMessage(
@@ -588,7 +600,8 @@ class ChatRepository(
                 timestamp = formatMessageTime(createdAt),
                 isFromMe = true,
                 isRead = false,
-                status = MessageStatus.SENT
+                status = MessageStatus.SENT,
+                replyToMessageId = confirmedReplyId
             )
         }
     }
