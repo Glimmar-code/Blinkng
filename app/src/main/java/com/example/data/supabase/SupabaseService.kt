@@ -249,6 +249,14 @@ class SupabaseService {
     }
 
     
+    private data class FeedPageHydration(
+        val profiles: Map<String, JSONObject>,
+        val liked: Set<String>,
+        val bookmarked: Set<String>,
+        val saveCounts: Map<String, Int>?,
+        val pollDataById: Map<String, JSONObject>
+    )
+
     private enum class SessionRefreshOutcome { REFRESHED, EXPIRED, TRANSIENT_FAILURE }
 
     private val refreshMutex = Mutex()
@@ -2283,118 +2291,11 @@ fun getCurrentUserId(): String? {
                     ?.let { add(it) }
             }
         }
-
-        // The legacy get_public_profiles_by_ids RPC is not deployed everywhere.
-        // Request only public author fields from the authenticated profiles table:
-        // a missing enrichment RPC must never turn a populated feed into "no posts".
-        val profiles = mutableMapOf<String, JSONObject>()
-        if (userIds.isNotEmpty()) {
-            // Profiles contain email, phone and other private data. Always use the
-            // server's redacted author projection, never raw rows of other users.
-            val authorBody = JSONObject().put("p_ids", JSONArray(userIds.toList()))
-            suspend fun fetchAuthorProjection(rpc: String): JSONArray? {
-                val request = newRequestBuilder("/rest/v1/rpc/$rpc", true)
-                    .post(authorBody.toString().toRequestBody(jsonMediaType))
-                    .build()
-                return executeRequest(request).use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        Log.w(TAG, "Author projection $rpc unavailable status=${response.code}")
-                        null
-                    } else JSONArray(raw.ifBlank { "[]" })
-                }
-            }
-            val authorRows = fetchAuthorProjection("get_public_profiles_with_verification_by_ids")
-                ?: fetchAuthorProjection("get_public_profiles_by_ids")
-                ?: throw IllegalStateException("Could not securely load post authors.")
-            for (i in 0 until authorRows.length()) {
-                val author = authorRows.getJSONObject(i)
-                profiles[author.optString("id")] = author
-            }
-        }
-
-        // Hydrate only the interaction state for this page. Fetching every like
-        // and bookmark owned by an account made feed latency grow with account age.
         val pageIds = (0 until postsRaw.length())
             .mapNotNull { postsRaw.optJSONObject(it)?.cleanString("id")?.takeIf(::isValidUuid) }
             .distinct()
             .take(60)
         val pageIdFilter = pageIds.joinToString(",")
-        val (liked, bookmarked) = coroutineScope {
-            val likedRequest = async(Dispatchers.IO) {
-                if (pageIds.isEmpty()) return@async emptySet<String>()
-                executeRequest(
-                    newRequestBuilder(
-                        "/rest/v1/post_likes?select=post_id&user_id=eq.${encodeValue(uid)}&post_id=in.(${pageIdFilter})&limit=${pageIds.size}",
-                        true
-                    ).get().build()
-                ).use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    if (response.isSuccessful && raw.isNotBlank() && raw != "[]") {
-                        val array = JSONArray(raw)
-                        buildSet {
-                            for (i in 0 until array.length()) {
-                                array.getJSONObject(i).optString("post_id")
-                                    .takeIf { it.isNotBlank() }
-                                    ?.let { add(it) }
-                            }
-                        }
-                    } else emptySet()
-                }
-            }
-            val bookmarkRequest = async(Dispatchers.IO) {
-                if (pageIds.isEmpty()) return@async emptySet<String>()
-                executeRequest(
-                    newRequestBuilder(
-                        "/rest/v1/post_bookmarks?select=post_id&user_id=eq.${encodeValue(uid)}&post_id=in.(${pageIdFilter})&limit=${pageIds.size}",
-                        true
-                    ).get().build()
-                ).use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    if (response.isSuccessful && raw.isNotBlank() && raw != "[]") {
-                        val array = JSONArray(raw)
-                        buildSet {
-                            for (i in 0 until array.length()) {
-                                array.getJSONObject(i).optString("post_id")
-                                    .takeIf { it.isNotBlank() }
-                                    ?.let { add(it) }
-                            }
-                        }
-                    } else emptySet()
-                }
-            }
-            likedRequest.await() to bookmarkRequest.await()
-        }
-
-        // One bounded aggregate RPC per feed page, never a per-card network call.
-        // On older production schemas (before the verified migration is deployed),
-        // leave the count unknown rather than displaying a fabricated zero.
-        val saveCounts: Map<String, Int>? = runCatching {
-            if (pageIds.isEmpty()) {
-                emptyMap()
-            } else {
-                val request = newRequestBuilder(
-                    "/rest/v1/rpc/get_visible_post_save_counts",
-                    authenticated = true
-                ).post(
-                    JSONObject().put("p_post_ids", JSONArray(pageIds)).toString().toRequestBody(jsonMediaType)
-                ).build()
-                executeRequest(request).use { response ->
-                    val body = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) throw IllegalStateException("Save count endpoint unavailable.")
-                    val rows = JSONArray(body.ifBlank { "[]" })
-                    buildMap {
-                        for (i in 0 until rows.length()) {
-                            val row = rows.optJSONObject(i) ?: continue
-                            val postId = row.cleanString("post_id")
-                            if (postId in pageIds) put(postId, row.optLong("save_count", 0L).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-                        }
-                    }
-                }
-            }
-        }.getOrNull()
-
-        // Hydrate poll metadata so poll posts render as real polls in Home.
         val pollIds = buildSet {
             for (i in 0 until postsRaw.length()) {
                 postsRaw.getJSONObject(i).cleanString("poll_id")
@@ -2402,87 +2303,228 @@ fun getCurrentUserId(): String? {
                     ?.let { add(it) }
             }
         }
-        val pollDataById = mutableMapOf<String, JSONObject>()
-        if (pollIds.isNotEmpty()) {
-            val pollRows = executeRequest(
-                newRequestBuilder(
-                    "/rest/v1/polls?id=in.(${pollIds.joinToString(",")})&select=id,question,expires_at,allows_multiple",
-                    true
-                ).get().build()
-            ).use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (response.isSuccessful) JSONArray(if (raw.isBlank()) "[]" else raw) else JSONArray()
-            }
 
-            val optionRows = executeRequest(
-                newRequestBuilder(
-                    "/rest/v1/poll_options?poll_id=in.(${pollIds.joinToString(",")})&select=id,poll_id,option_text,position,vote_count&order=position.asc",
-                    true
-                ).get().build()
-            ).use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (response.isSuccessful) JSONArray(if (raw.isBlank()) "[]" else raw) else JSONArray()
-            }
-
-            val myVotes = executeRequest(
-                newRequestBuilder(
-                    "/rest/v1/poll_votes?poll_id=in.(${pollIds.joinToString(",")})&user_id=eq.${encodeValue(uid)}&select=poll_id,option_id",
-                    true
-                ).get().build()
-            ).use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (response.isSuccessful) JSONArray(if (raw.isBlank()) "[]" else raw) else JSONArray()
-            }
-
-            val votedOptionByPoll = mutableMapOf<String, String>()
-            for (i in 0 until myVotes.length()) {
-                val vote = myVotes.optJSONObject(i) ?: continue
-                val pollId = vote.cleanString("poll_id")
-                val optionId = vote.cleanString("option_id")
-                if (pollId.isNotBlank() && optionId.isNotBlank()) {
-                    votedOptionByPoll[pollId] = optionId
-                }
-            }
-
-            val optionsByPoll = mutableMapOf<String, MutableList<JSONObject>>()
-            for (i in 0 until optionRows.length()) {
-                val option = optionRows.optJSONObject(i) ?: continue
-                val pollId = option.cleanString("poll_id")
-                if (pollId.isBlank()) continue
-                optionsByPoll.getOrPut(pollId) { mutableListOf() }.add(option)
-            }
-
-            for (i in 0 until pollRows.length()) {
-                val pollRow = pollRows.optJSONObject(i) ?: continue
-                val pollId = pollRow.cleanString("id")
-                if (pollId.isBlank()) continue
-                val options = JSONArray()
-                var totalVotes = 0
-                optionsByPoll[pollId].orEmpty().forEach { option ->
-                    val votes = option.optInt("vote_count", 0)
-                    totalVotes += votes
-                    options.put(
-                        JSONObject().apply {
-                            put("id", option.cleanString("id"))
-                            put("text", option.cleanString("option_text"))
-                            put("votes", votes)
-                            put(
-                                "is_voted_by_me",
-                                votedOptionByPoll[pollId] == option.cleanString("id")
-                            )
+        // All page-scoped hydration reads are independent once the ranked rows
+        // arrive. Run them together rather than serially blocking the first paint.
+        val pageHydration = coroutineScope {
+            val profilesRequest = async(Dispatchers.IO) {
+                val profiles = mutableMapOf<String, JSONObject>()
+                if (userIds.isNotEmpty()) {
+                    // Profiles contain email, phone and other private data. Always use the
+                    // server's redacted author projection, never raw rows of other users.
+                    val authorBody = JSONObject().put("p_ids", JSONArray(userIds.toList()))
+                    suspend fun fetchAuthorProjection(rpc: String): JSONArray? {
+                        val request = newRequestBuilder("/rest/v1/rpc/$rpc", true)
+                            .post(authorBody.toString().toRequestBody(jsonMediaType))
+                            .build()
+                        return executeRequest(request).use { response ->
+                            val raw = response.body?.string().orEmpty()
+                            if (!response.isSuccessful) {
+                                Log.w(TAG, "Author projection $rpc unavailable status=\${response.code}")
+                                null
+                            } else JSONArray(raw.ifBlank { "[]" })
                         }
-                    )
+                    }
+                    val authorRows = fetchAuthorProjection("get_public_profiles_with_verification_by_ids")
+                        ?: fetchAuthorProjection("get_public_profiles_by_ids")
+                        ?: throw IllegalStateException("Could not securely load post authors.")
+                    for (i in 0 until authorRows.length()) {
+                        val author = authorRows.getJSONObject(i)
+                        profiles[author.optString("id")] = author
+                    }
                 }
-                pollDataById[pollId] = JSONObject().apply {
-                    put("question", pollRow.cleanString("question"))
-                    put("expires_at", pollRow.cleanString("expires_at"))
-                    put("allows_multiple", pollRow.optBoolean("allows_multiple", false))
-                    put("options", options)
-                    put("total_votes", totalVotes)
-                    put("has_voted", votedOptionByPoll.containsKey(pollId))
+                profiles
+            }
+
+            val likedRequest = async(Dispatchers.IO) {
+                if (pageIds.isEmpty()) return@async emptySet<String>()
+                executeRequest(
+                    newRequestBuilder(
+                        "/rest/v1/post_likes?select=post_id&user_id=eq.\${encodeValue(uid)}&post_id=in.(\${pageIdFilter})&limit=\${pageIds.size}",
+                        true
+                    ).get().build()
+                ).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (response.isSuccessful && raw.isNotBlank() && raw != "[]") {
+                        val rows = JSONArray(raw)
+                        buildSet {
+                            for (i in 0 until rows.length()) {
+                                rows.optJSONObject(i)?.cleanString("post_id")
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let(::add)
+                            }
+                        }
+                    } else emptySet()
                 }
             }
+
+            val bookmarkRequest = async(Dispatchers.IO) {
+                if (pageIds.isEmpty()) return@async emptySet<String>()
+                executeRequest(
+                    newRequestBuilder(
+                        "/rest/v1/post_bookmarks?select=post_id&user_id=eq.\${encodeValue(uid)}&post_id=in.(\${pageIdFilter})&limit=\${pageIds.size}",
+                        true
+                    ).get().build()
+                ).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (response.isSuccessful && raw.isNotBlank() && raw != "[]") {
+                        val rows = JSONArray(raw)
+                        buildSet {
+                            for (i in 0 until rows.length()) {
+                                rows.optJSONObject(i)?.cleanString("post_id")
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let(::add)
+                            }
+                        }
+                    } else emptySet()
+                }
+            }
+
+            val saveCountsRequest = async(Dispatchers.IO) {
+                runCatching {
+                    if (pageIds.isEmpty()) {
+                        emptyMap()
+                    } else {
+                        val request = newRequestBuilder(
+                            "/rest/v1/rpc/get_visible_post_save_counts",
+                            authenticated = true
+                        ).post(
+                            JSONObject().put("p_post_ids", JSONArray(pageIds))
+                                .toString().toRequestBody(jsonMediaType)
+                        ).build()
+                        executeRequest(request).use { response ->
+                            val body = response.body?.string().orEmpty()
+                            if (!response.isSuccessful) {
+                                throw IllegalStateException("Save count endpoint unavailable.")
+                            }
+                            val rows = JSONArray(body.ifBlank { "[]" })
+                            buildMap {
+                                for (i in 0 until rows.length()) {
+                                    val row = rows.optJSONObject(i) ?: continue
+                                    val postId = row.cleanString("post_id")
+                                    if (postId in pageIds) {
+                                        put(
+                                            postId,
+                                            row.optLong("save_count", 0L)
+                                                .coerceAtLeast(0L)
+                                                .coerceAtMost(Int.MAX_VALUE.toLong())
+                                                .toInt()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }.getOrNull()
+            }
+
+            val pollDataRequest = async(Dispatchers.IO) {
+                if (pollIds.isEmpty()) return@async emptyMap<String, JSONObject>()
+                coroutineScope {
+                    val pollFilter = pollIds.joinToString(",")
+                    val pollRowsRequest = async {
+                        executeRequest(
+                            newRequestBuilder(
+                                "/rest/v1/polls?id=in.(\${pollFilter})&select=id,question,expires_at,allows_multiple",
+                                true
+                            ).get().build()
+                        ).use { response ->
+                            val raw = response.body?.string().orEmpty()
+                            if (response.isSuccessful) JSONArray(raw.ifBlank { "[]" }) else JSONArray()
+                        }
+                    }
+                    val optionRowsRequest = async {
+                        executeRequest(
+                            newRequestBuilder(
+                                "/rest/v1/poll_options?poll_id=in.(\${pollFilter})&select=id,poll_id,option_text,position,vote_count&order=position.asc",
+                                true
+                            ).get().build()
+                        ).use { response ->
+                            val raw = response.body?.string().orEmpty()
+                            if (response.isSuccessful) JSONArray(raw.ifBlank { "[]" }) else JSONArray()
+                        }
+                    }
+                    val myVotesRequest = async {
+                        executeRequest(
+                            newRequestBuilder(
+                                "/rest/v1/poll_votes?poll_id=in.(\${pollFilter})&user_id=eq.\${encodeValue(uid)}&select=poll_id,option_id",
+                                true
+                            ).get().build()
+                        ).use { response ->
+                            val raw = response.body?.string().orEmpty()
+                            if (response.isSuccessful) JSONArray(raw.ifBlank { "[]" }) else JSONArray()
+                        }
+                    }
+                    val pollRows = pollRowsRequest.await()
+                    val optionRows = optionRowsRequest.await()
+                    val myVotes = myVotesRequest.await()
+
+                    val votedOptionByPoll = mutableMapOf<String, String>()
+                    for (i in 0 until myVotes.length()) {
+                        val vote = myVotes.optJSONObject(i) ?: continue
+                        val pollId = vote.cleanString("poll_id")
+                        val optionId = vote.cleanString("option_id")
+                        if (pollId.isNotBlank() && optionId.isNotBlank()) {
+                            votedOptionByPoll[pollId] = optionId
+                        }
+                    }
+
+                    val optionsByPoll = mutableMapOf<String, MutableList<JSONObject>>()
+                    for (i in 0 until optionRows.length()) {
+                        val option = optionRows.optJSONObject(i) ?: continue
+                        val pollId = option.cleanString("poll_id")
+                        if (pollId.isBlank()) continue
+                        optionsByPoll.getOrPut(pollId) { mutableListOf() }.add(option)
+                    }
+
+                    buildMap {
+                        for (i in 0 until pollRows.length()) {
+                            val pollRow = pollRows.optJSONObject(i) ?: continue
+                            val pollId = pollRow.cleanString("id")
+                            if (pollId.isBlank()) continue
+                            val options = JSONArray()
+                            var totalVotes = 0
+                            optionsByPoll[pollId].orEmpty().forEach { option ->
+                                val votes = option.optInt("vote_count", 0)
+                                totalVotes += votes
+                                options.put(
+                                    JSONObject().apply {
+                                        put("id", option.cleanString("id"))
+                                        put("text", option.cleanString("option_text"))
+                                        put("votes", votes)
+                                        put(
+                                            "is_voted_by_me",
+                                            votedOptionByPoll[pollId] == option.cleanString("id")
+                                        )
+                                    }
+                                )
+                            }
+                            put(pollId, JSONObject().apply {
+                                put("question", pollRow.cleanString("question"))
+                                put("expires_at", pollRow.cleanString("expires_at"))
+                                put("allows_multiple", pollRow.optBoolean("allows_multiple", false))
+                                put("options", options)
+                                put("total_votes", totalVotes)
+                                put("has_voted", votedOptionByPoll.containsKey(pollId))
+                            })
+                        }
+                    }
+                }
+            }
+
+            FeedPageHydration(
+                profiles = profilesRequest.await(),
+                liked = likedRequest.await(),
+                bookmarked = bookmarkRequest.await(),
+                saveCounts = saveCountsRequest.await(),
+                pollDataById = pollDataRequest.await()
+            )
         }
+        val profiles = pageHydration.profiles
+        val liked = pageHydration.liked
+        val bookmarked = pageHydration.bookmarked
+        val saveCounts = pageHydration.saveCounts
+        val pollDataById = pageHydration.pollDataById
 
         buildList {
             for (i in 0 until postsRaw.length()) {
