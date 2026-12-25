@@ -188,10 +188,17 @@ object ContentViewCoordinator {
             }
         }
 
-        // One lightweight refetch per content window. The RPC writes were already durable;
-        // this request is presentation-only and never controls whether a view is recorded.
-        val fetchedCount = countReadSemaphore.withPermit {
-            ContentViewService.fetchAuthoritativeCount(postId)
+        // record_content_view already returns the authoritative aggregate count.
+        // Only refetch when every write failed/queued offline and no write supplied a count.
+        val hasAuthoritativeWriteResult = synchronized(windowLock) {
+            displayWindows[postId] === window && window.latestAuthoritativeCount != null
+        }
+        val fetchedCount = if (hasAuthoritativeWriteResult) {
+            null
+        } else {
+            countReadSemaphore.withPermit {
+                ContentViewService.fetchAuthoritativeCount(postId)
+            }
         }
 
         synchronized(windowLock) {
