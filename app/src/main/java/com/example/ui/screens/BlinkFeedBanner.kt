@@ -52,6 +52,14 @@ internal fun shouldShowBroadcastFeedSection(
     }
 }
 
+internal fun orderAnnouncementBanners(broadcasts: List<Broadcast>): List<Broadcast> =
+    broadcasts.filter { it.type == BroadcastType.ANNOUNCEMENT && !it.isDismissed }
+        .sortedWith(
+            compareByDescending<Broadcast> { it.isBlocking }
+                .thenByDescending { it.priority }
+                .thenByDescending { it.startsAt }
+        )
+
 @Composable
 fun BlinkFeedBanner(
     broadcasts: List<Broadcast>,
@@ -59,10 +67,7 @@ fun BlinkFeedBanner(
     onOpenDeepLink: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val items = remember(broadcasts) {
-        broadcasts.filter { it.type == BroadcastType.ANNOUNCEMENT && !it.isDismissed }
-            .sortedWith(compareByDescending<com.blinkng.shared.broadcast.Broadcast> { it.isBlocking }.thenByDescending { it.priority }.thenByDescending { it.startsAt })
-    }
+    val items = remember(broadcasts) { orderAnnouncementBanners(broadcasts) }
     if (items.isEmpty()) return
     val pager = rememberPagerState(pageCount = { items.size })
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
