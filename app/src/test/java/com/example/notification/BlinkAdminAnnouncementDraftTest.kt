@@ -12,14 +12,16 @@ class BlinkAdminAnnouncementDraftTest {
         assertTrue(message.canPublishWithExistingBackend())
     }
 
-    @Test fun cannotClaimUndeliverableChannelsAreLive() {
-        val push = BlinkAdminAnnouncementDraft("New", "Features", delivery = BlinkAnnouncementDelivery.PUSH)
-        val both = push.copy(delivery = BlinkAnnouncementDelivery.BOTH)
-        val scheduled = push.copy(delivery = BlinkAnnouncementDelivery.IN_APP, sendLater = true)
+    @Test fun onlyCombinedDeliveryIsEnabledUntilOtherChannelsAreSupported() {
+        val both = BlinkAdminAnnouncementDraft("New", "Features")
+        val push = both.copy(delivery = BlinkAnnouncementDelivery.PUSH)
+        val inApp = both.copy(delivery = BlinkAnnouncementDelivery.IN_APP)
+        val scheduled = both.copy(sendLater = true)
+        assertTrue(both.canPublishWithExistingBackend())
         assertFalse(push.canPublishWithExistingBackend())
-        assertFalse(both.canPublishWithExistingBackend())
+        assertFalse(inApp.canPublishWithExistingBackend())
         assertFalse(scheduled.canPublishWithExistingBackend())
-        assertTrue(push.unavailableReason()!!.contains("require"))
+        assertTrue(push.unavailableReason()!!.contains("combined"))
         assertTrue(scheduled.unavailableReason()!!.contains("scheduler"))
     }
 

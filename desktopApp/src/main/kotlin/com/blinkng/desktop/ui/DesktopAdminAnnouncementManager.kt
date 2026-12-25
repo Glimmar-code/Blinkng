@@ -49,7 +49,7 @@ fun DesktopAdminAnnouncementManager(
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    var delivery by remember { mutableStateOf(BlinkAnnouncementDelivery.IN_APP) }
+    var delivery by remember { mutableStateOf(BlinkAnnouncementDelivery.BOTH) }
     var audience by remember { mutableStateOf(BlinkAnnouncementAudience.EVERYONE) }
     var scheduled by remember { mutableStateOf(false) }
     var university by remember { mutableStateOf("") }
@@ -101,7 +101,7 @@ fun DesktopAdminAnnouncementManager(
                 OutlinedTextField(message, { message = it.take(1_600) }, modifier = Modifier.fillMaxWidth(), label = { Text("Message") }, minLines = 4)
                 Text("Delivery", fontWeight = FontWeight.SemiBold)
                 BlinkAnnouncementDelivery.entries.forEach { mode ->
-                    FilterChip(selected = delivery == mode, onClick = { delivery = mode }, label = { Text(mode.label) })
+                    FilterChip(selected = delivery == mode, onClick = { delivery = mode }, enabled = mode == BlinkAnnouncementDelivery.BOTH, label = { Text(mode.label) })
                 }
                 Text("Audience", fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -141,7 +141,7 @@ fun DesktopAdminAnnouncementManager(
                     OutlinedButton(onClick = onDismiss, enabled = !sending) { Text("Close") }
                 }
                 Text(
-                    "Phone push, combined delivery, and scheduled announcements are not activated yet. Choosing them never silently sends through a different channel.",
+                    "Official announcements are delivered in-app and to eligible phone devices. Recipient preferences and quiet hours are respected.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -267,7 +267,7 @@ fun DesktopAdminAnnouncementManager(
                         error = null
                         scope.launch {
                             runCatching {
-                                actions.adminSendInAppAnnouncement(
+                                actions.adminSendAnnouncement(
                                     message = draft.formattedMessage(),
                                     userId = if (audience == BlinkAnnouncementAudience.USER) selectedUser?.optString("id") else null,
                                     university = if (audience == BlinkAnnouncementAudience.UNIVERSITY) university.trim() else null,
@@ -276,7 +276,7 @@ fun DesktopAdminAnnouncementManager(
                                 sending = false
                                 confirm = false
                                 reloadAnalytics()
-                                onSent("Official in-app announcement delivered to $delivered users.")
+                                onSent("Official announcement delivered in-app and to eligible phones for $delivered users.")
                             }.onFailure {
                                 sending = false
                                 error = it.message ?: "Announcement could not be sent."

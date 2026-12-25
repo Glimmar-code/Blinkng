@@ -55,7 +55,7 @@ fun BlinkAdminAnnouncementManagerScreen(
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
-    var delivery by remember { mutableStateOf(BlinkAnnouncementDelivery.IN_APP) }
+    var delivery by remember { mutableStateOf(BlinkAnnouncementDelivery.BOTH) }
     var audience by remember { mutableStateOf(BlinkAnnouncementAudience.EVERYONE) }
     var scheduled by remember { mutableStateOf(false) }
     var university by remember { mutableStateOf("") }
@@ -138,6 +138,7 @@ fun BlinkAdminAnnouncementManagerScreen(
                 FilterChip(
                     selected = delivery == mode,
                     onClick = { delivery = mode },
+                    enabled = mode == BlinkAnnouncementDelivery.BOTH,
                     label = { Text(mode.label) },
                 )
             }
@@ -187,7 +188,7 @@ fun BlinkAdminAnnouncementManagerScreen(
                 Text("Preview & confirm delivery")
             }
             Text(
-                "Push-only, push + in-app, and scheduled broadcasts are shown for planning but remain disabled until a verified server dispatcher is available.",
+                "Official announcements are delivered in-app and to eligible phone devices. Recipient preferences, quiet hours and Android notification permission are respected.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
             )
@@ -347,7 +348,7 @@ fun BlinkAdminAnnouncementManagerScreen(
                                 title = ""
                                 body = ""
                                 reloadAnalytics()
-                                onSent("Official in-app announcement delivered to $count users.")
+                                onSent("Official announcement delivered in-app and to eligible phones for $count users.")
                             }.onFailure {
                                 sending = false
                                 error = it.message ?: "Announcement couldn't be delivered."

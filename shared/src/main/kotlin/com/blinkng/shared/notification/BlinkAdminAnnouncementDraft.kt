@@ -16,7 +16,7 @@ enum class BlinkAnnouncementAudience(val label: String) {
 data class BlinkAdminAnnouncementDraft(
     val title: String,
     val body: String,
-    val delivery: BlinkAnnouncementDelivery = BlinkAnnouncementDelivery.IN_APP,
+    val delivery: BlinkAnnouncementDelivery = BlinkAnnouncementDelivery.BOTH,
     val audience: BlinkAnnouncementAudience = BlinkAnnouncementAudience.EVERYONE,
     val userId: String? = null,
     val university: String? = null,
@@ -43,14 +43,14 @@ data class BlinkAdminAnnouncementDraft(
         return null
     }
 
-    /** Existing server RPC supports immediate in-app notifications only. */
+    /** Official announcements are persisted in-app and dispatched to eligible phone devices. */
     fun canPublishWithExistingBackend(): Boolean =
-        validate() == null && delivery == BlinkAnnouncementDelivery.IN_APP && !sendLater
+        validate() == null && delivery == BlinkAnnouncementDelivery.BOTH && !sendLater
 
     fun unavailableReason(): String? = when {
         sendLater -> "Scheduled delivery needs a verified server-side scheduler; no announcement has been queued."
-        delivery != BlinkAnnouncementDelivery.IN_APP ->
-            "Phone push and combined delivery require a verified server push dispatcher. They are not activated yet."
+        delivery != BlinkAnnouncementDelivery.BOTH ->
+            "Official announcements currently use combined in-app and phone delivery."
         else -> null
     }
 }
