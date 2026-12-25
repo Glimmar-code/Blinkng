@@ -2396,23 +2396,33 @@ private suspend fun restoreSupabaseSession() {
                                             activitiesLoadingMore = false,
                                             activitiesError = page.warning
                                         )
-                                    } else {
+                                    } else if (_uiState.value.myProfile.id == before.myProfile.id &&
+                                        notificationRefreshJob?.isActive != true &&
+                                        olderNotificationJob?.isActive != true) {
                                         _uiState.value = _uiState.value.copy(activitiesLoading = false)
                                     }
                                 },
-                                { error ->
-                                    _uiState.value = _uiState.value.copy(
-                                        activitiesLoading = false,
-                                        activitiesError = "Couldn't load notifications. Please try again."
-                                    )
+                                { _ ->
+                                    if (_uiState.value.myProfile.id == before.myProfile.id &&
+                                        notificationRefreshJob?.isActive != true &&
+                                        olderNotificationJob?.isActive != true) {
+                                        _uiState.value = _uiState.value.copy(
+                                            activitiesLoading = false,
+                                            activitiesError = "Couldn't load notifications. Please try again."
+                                        )
+                                    }
                                 }
                             )
                         }
-                        .onFailure { error ->
-                            _uiState.value = _uiState.value.copy(
-                                activitiesLoading = false,
-                                activitiesError = "Couldn't load notifications. Please try again."
-                            )
+                        .onFailure { _ ->
+                            if (_uiState.value.myProfile.id == before.myProfile.id &&
+                                notificationRefreshJob?.isActive != true &&
+                                olderNotificationJob?.isActive != true) {
+                                _uiState.value = _uiState.value.copy(
+                                    activitiesLoading = false,
+                                    activitiesError = "Couldn't load notifications. Please try again."
+                                )
+                            }
                         }
 
                     val curUser = supabaseService.getCurrentUsername() ?: myProfile.username
