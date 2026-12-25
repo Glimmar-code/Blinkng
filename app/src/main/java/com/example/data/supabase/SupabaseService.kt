@@ -5140,7 +5140,8 @@ suspend fun uploadPostMedia(
         val items: List<ActivityItem>,
         val activityCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor?,
         val notificationCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor?,
-        val warning: String? = null
+        val warning: String? = null,
+        val notificationSourceUnavailable: Boolean = false
     ) {
         val hasMore: Boolean get() = activityCursor != null || notificationCursor != null
     }
@@ -5159,16 +5160,7 @@ suspend fun uploadPostMedia(
                 NotificationHistoryPage(emptyList(), null, null)
             )
 
-            fun semanticKey(item: ActivityItem): String = listOf(
-                item.user.trim().lowercase(Locale.US),
-                item.action.trim().lowercase(Locale.US),
-                item.targetPostId.orEmpty(),
-                item.targetMarketId.orEmpty(),
-                item.targetType.orEmpty().uppercase(Locale.US),
-                item.rawTimestamp.trim().take(19)
-            ).joinToString("|")
-
-            var optionalSourceUnavailable = false
+            var notificationSourceUnavailable = false
             suspend fun fetchArray(path: String, label: String, required: Boolean): JSONArray {
                 return try {
                     val request = newRequestBuilder(path, authenticated = true).get().build()
@@ -5179,9 +5171,11 @@ suspend fun uploadPostMedia(
                         }
                         JSONArray(if (raw.isBlank()) "[]" else raw)
                     }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (error: Exception) {
                     if (required) throw error
-                    optionalSourceUnavailable = true
+                    notificationSourceUnavailable = true
                     Log.w(TAG, "$label fetch unavailable; continuing with remaining notification sources.", error)
                     JSONArray()
                 }
@@ -5334,11 +5328,14 @@ suspend fun uploadPostMedia(
                     items = merged,
                     activityCursor = nextCursor(activityArray),
                     notificationCursor = nextCursor(notificationArray),
-                    warning = if (optionalSourceUnavailable) {
+                    warning = if (notificationSourceUnavailable) {
                         "Some notifications couldn't be loaded. Tap Refresh to retry."
-                    } else null
+                    } else null,
+                    notificationSourceUnavailable = notificationSourceUnavailable
                 )
             )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "fetchActivitiesPage exception", e)
             Result.failure(e)
