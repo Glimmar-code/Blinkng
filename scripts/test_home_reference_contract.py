@@ -17,6 +17,7 @@ ITEMS = (ROOT / "app/src/main/java/com/example/ui/screens/BlinkItemsScreen.kt").
 MAIN = (ROOT / "app/src/main/java/com/example/MainActivity.kt").read_text()
 SERVICE = (ROOT / "app/src/main/java/com/example/data/supabase/SupabaseService.kt").read_text()
 VIEWMODEL = (ROOT / "app/src/main/java/com/example/viewmodel/BlinkViewModel.kt").read_text()
+EXPOSURE = (ROOT / "app/src/main/java/com/example/ui/components/ContentExposureTracker.kt").read_text()
 FEED_INTERACTION_INDEXES = (
     ROOT / "supabase/migrations/20261225200000_feed_page_interaction_lookup_indexes.sql"
 ).read_text()
@@ -236,6 +237,20 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn("fun BlinkUpdateMiniProgress(", popup)
         self.assertIn('Dialog(onDismissRequest = {})', popup)
         self.assertIn('BlinkUpdateMiniProgress(', MAIN)
+
+    def test_delayed_view_counts_only_recompose_the_changed_post(self):
+        counter = method_body(
+            EXPOSURE,
+            "fun rememberDelayedContentViewCount(",
+            "/**",
+        )
+        self.assertIn(".map { state -> state.displayedCount(contentId, modelCount) }", counter)
+        self.assertIn(".distinctUntilChanged()", counter)
+        self.assertIn("collectAsState(", counter)
+        self.assertNotIn(
+            "ContentViewCoordinator.displayState.collectAsState()",
+            counter,
+        )
 
     def test_feed_page_hydration_is_page_scoped_and_parallel(self):
         page = method_body(
