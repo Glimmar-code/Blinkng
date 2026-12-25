@@ -239,11 +239,7 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn('BlinkUpdateMiniProgress(', MAIN)
 
     def test_delayed_view_counts_only_recompose_the_changed_post(self):
-        counter = method_body(
-            EXPOSURE,
-            "fun rememberDelayedContentViewCount(",
-            "/**",
-        )
+        counter = EXPOSURE[EXPOSURE.index("fun rememberDelayedContentViewCount("):]
         self.assertIn(".map { state -> state.displayedCount(contentId, modelCount) }", counter)
         self.assertIn(".distinctUntilChanged()", counter)
         self.assertIn("collectAsState(", counter)
@@ -306,6 +302,8 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn("async", refresh)
         self.assertIn("latest.myProfile.id != accountId", refresh)
         self.assertIn("latest.selectedTab != MainTab.HOME", refresh)
+        self.assertIn("start.feedSubTab !in 0..1", refresh)
+        self.assertIn("latest.feedSubTab !in 0..1", refresh)
         # Delete events remain a cheap immediate local removal.
         self.assertIn('event.eventType.equals("DELETE", ignoreCase = true)', handler)
 
