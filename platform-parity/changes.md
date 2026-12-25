@@ -1,3 +1,10 @@
+## 2026-12-25 — Android media, notification and seller error UX (PR #742)
+
+- **PARITY-EXCEPTION: android-media-notification-seller-ux-20261225** — This change is limited to Android-native Compose presentation and platform feedback: keeping the media-review action tray clear of Android system navigation insets, displaying thumbnail loading/error placeholders and selection-limit feedback, removing a duplicate Android notification filter chip, and mapping seller RPC failures to actionable mobile messages. It does not add or remove a shared product capability, change notification filtering semantics, alter seller approval rules, or change the Supabase RPC/data contract.
+- **Windows equivalent:** Windows continues to use its native desktop media/file selection and notification surfaces, with desktop layout and system-inset behavior managed by Windows. Its existing seller client continues to use the same authenticated Supabase seller-application contract and its own desktop error presentation. This PR does not claim pixel parity or add an Android Compose layout to Windows.
+- **Scope:** The exception covers only Android system-inset handling, media thumbnail feedback, duplicate-chip presentation and Android error-copy mapping. Shared seller RPC authorization, message delivery, notification data and backend contracts remain platform-neutral.
+- **Verification:** Android unit, lint, instrumentation/runtime and APK build checks, Windows build/parity policy and Supabase safety checks remain required before merge.
+
 ## 2026-12-22 — Leaderboard Coin gifting on Android and Windows (Issue 2)
 
 - **Shared backend contract:** Both clients use the authenticated `gift_blink_coins_once` RPC and the same 20 / 50 / 100 Coin denominations. The server validates account identity, self-transfer, balance and idempotency; each UI preserves the request UUID after an uncertain response so a retry cannot double-charge.
