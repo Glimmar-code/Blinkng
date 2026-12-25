@@ -289,7 +289,11 @@ fun ActivityScreen(
         }
     }
     val sortedNotifications = remember(filtered, newestFirst) {
-        val chronological = compareBy<ActivityItem> { it.rawTimestamp }.thenBy { it.id }
+        val chronological = Comparator<ActivityItem> { left, right ->
+            val byTime = com.blinkng.shared.notification.BlinkNotificationTimelinePolicy
+                .compareTimestamps(left.rawTimestamp, right.rawTimestamp)
+            if (byTime != 0) byTime else left.id.compareTo(right.id)
+        }
         if (newestFirst) filtered.sortedWith(chronological.reversed())
         else filtered.sortedWith(chronological)
     }
