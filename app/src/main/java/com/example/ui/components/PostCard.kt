@@ -274,8 +274,8 @@ fun PostCard(
             .then(exposureModifier)
             .fillMaxWidth()
             .padding(
-                horizontal = if (xFeedStyle) 10.dp else 12.dp,
-                vertical = if (xFeedStyle) 5.dp else 7.dp
+                horizontal = if (xFeedStyle) 8.dp else 12.dp,
+                vertical = if (xFeedStyle) 8.dp else 7.dp
             ),
         shape = RoundedCornerShape(if (xFeedStyle) 14.dp else 16.dp),
         color = surfaceColor,
@@ -333,7 +333,7 @@ fun PostCard(
             if (xFeedStyle) {
                 Row(
                     modifier = Modifier.fillMaxWidth()
-                        .padding(start = 13.dp, top = 12.dp, end = 8.dp, bottom = 15.dp)
+                        .padding(start = 13.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)
                         // Header whitespace opens the full post; child controls
                         // (avatar, name, Follow and options) retain their actions.
                         .clickable(enabled = onOpenPost != null, role = Role.Button) {
@@ -748,7 +748,7 @@ fun PostCard(
                                 fontSize = 16.sp,
                                 lineHeight = 22.sp
                             ) else MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = if (xFeedStyle) 14.dp else 10.dp)
+                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = if (xFeedStyle) 18.dp else 10.dp)
                                 .clickable(enabled = onOpenPost != null) { onOpenPost?.invoke() },
                             maxLines = if (expandedText) Int.MAX_VALUE else 4,
                             overflow = TextOverflow.Ellipsis,
@@ -801,7 +801,7 @@ fun PostCard(
                         .padding(
                             start = if (xFeedStyle) 14.dp else 0.dp,
                             end = if (xFeedStyle) 14.dp else 0.dp,
-                            bottom = if (xFeedStyle) 6.dp else 0.dp
+                            bottom = if (xFeedStyle) 12.dp else 0.dp
                         )
                 ) {
                     if (displayImages.size == 1) {
@@ -870,7 +870,7 @@ fun PostCard(
                 // Like remains visible for every post, including posts with images.
                 // Views are read-only metadata below the action row (no eye icon).
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -912,7 +912,7 @@ fun PostCard(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Normal,
                     maxLines = 1,
-                    modifier = Modifier.padding(start = 15.dp, bottom = 9.dp)
+                    modifier = Modifier.padding(start = 15.dp, top = 2.dp, bottom = 12.dp)
                         .clickable(enabled = onOpenPost != null) { onOpenPost?.invoke() }
                 )
             } else {
