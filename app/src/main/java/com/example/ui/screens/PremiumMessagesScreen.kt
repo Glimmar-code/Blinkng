@@ -4125,12 +4125,29 @@ private fun MessageBubble(
                                 onLegacyPollChoice = onLegacyPollChoice)
                         }
                         Row(Modifier.padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(when (message.status) {
-                                MessageStatus.SENDING -> "Sending…"
-                                MessageStatus.FAILED -> "Retry"
-                                else -> message.timestamp
-                            }, color = if (message.status == MessageStatus.FAILED) palette.danger else palette.textSecondary,
-                                fontSize = 9.sp, maxLines = 1)
+                            Text(
+                                when (message.status) {
+                                    MessageStatus.SENDING -> "Sending…"
+                                    MessageStatus.FAILED -> "Not sent"
+                                    else -> message.timestamp
+                                },
+                                color = if (message.status == MessageStatus.FAILED) palette.danger else palette.textSecondary,
+                                fontSize = 9.sp,
+                                maxLines = 1
+                            )
+                            if (isMine && message.status == MessageStatus.FAILED) {
+                                Text(
+                                    "Retry",
+                                    color = palette.accent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRetry)
+                                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                                        .testTag("chat_retry_" + message.id)
+                                )
+                            }
                             if (isMine && message.status in setOf(MessageStatus.SENT, MessageStatus.DELIVERED, MessageStatus.READ)) {
                                 Icon(if (message.status == MessageStatus.SENT) Icons.Default.Check else Icons.Default.DoneAll,
                                     contentDescription = if (message.status == MessageStatus.READ) "Read" else if (message.status == MessageStatus.DELIVERED) "Delivered" else "Sent",
@@ -4269,6 +4286,19 @@ private fun MessageBubble(
                                     palette.outgoingText.copy(alpha = .52f) else palette.textSecondary,
                                 fontSize = 10.sp, maxLines = 1
                             )
+                            if (isMine && message.status == MessageStatus.FAILED) {
+                                Text(
+                                    "Retry",
+                                    color = palette.accent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRetry)
+                                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                                        .testTag("chat_retry_" + message.id)
+                                )
+                            }
                             if (isMine && message.status in setOf(
                                 MessageStatus.SENT, MessageStatus.DELIVERED, MessageStatus.READ
                             )) {
@@ -4315,6 +4345,19 @@ private fun MessageBubble(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
+                        if (isMine && message.status == MessageStatus.FAILED) {
+                            Text(
+                                "Retry",
+                                color = palette.accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRetry)
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                                    .testTag("chat_retry_" + message.id)
+                            )
+                        }
                         if (isMine && message.status in setOf(
                                 MessageStatus.SENT, MessageStatus.DELIVERED, MessageStatus.READ
                             )) {
