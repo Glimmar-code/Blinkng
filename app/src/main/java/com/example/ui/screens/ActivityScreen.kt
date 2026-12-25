@@ -242,7 +242,8 @@ fun ActivityScreen(
         }
     }
 
-    LaunchedEffect(openNotificationId, timelineActivities) {
+    LaunchedEffect(openNotificationId, timelineActivities, adminMessageLoading) {
+        if (adminMessageLoading) return@LaunchedEffect
         val requestedId = openNotificationId?.trim()?.takeIf { it.isNotBlank() }
             ?: return@LaunchedEffect
         val target = timelineActivities.firstOrNull { item ->
