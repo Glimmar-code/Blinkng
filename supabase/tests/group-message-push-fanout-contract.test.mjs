@@ -48,10 +48,12 @@ const routeTests = fs.readFileSync(
 
 // Every current active participant except the sender receives an independently gated dispatch.
 assert.match(edge, /from\("conversation_participants"\)[\s\S]*?\.eq\("conversation_id", message\.conversation_id\)[\s\S]*?\.neq\("user_id", senderId\)[\s\S]*?\.is\("left_at", null\)[\s\S]*?\.order\("user_id"/);
-assert.doesNotMatch(
-  edge.slice(edge.indexOf("const [{ data: conversation"), edge.indexOf("const { data: sender")),
-  /\.limit\(1\)|\.maybeSingle\(\)/,
+const activeParticipantQuery = edge.slice(
+  edge.indexOf('admin.from("conversation_participants")'),
+  edge.indexOf("]);", edge.indexOf('admin.from("conversation_participants")')),
 );
+assert.ok(activeParticipantQuery.length > 0, "Active participant query is required");
+assert.doesNotMatch(activeParticipantQuery, /\.limit\(1\)|\.maybeSingle\(\)/);
 assert.match(edge, /for \(const recipientId of recipientIds\)/);
 assert.match(edge, /conversation_user_state/);
 assert.match(edge, /notification_push_allowed/);
