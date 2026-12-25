@@ -450,7 +450,7 @@ Deno.serve(async (req) => {
         body: JSON.stringify({ message: {
           token, data,
           android: {
-            priority: type === "mention" || type === "comment" || type === "reply" ? "HIGH" : "NORMAL",
+            priority: ["mention", "comment", "reply", "admin", "security"].includes(type) ? "HIGH" : "NORMAL",
             ttl: "86400s",
             collapse_key: `blink_${type}_${collapseTarget}`.slice(0, 64),
           },
