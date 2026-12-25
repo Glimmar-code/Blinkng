@@ -12,7 +12,6 @@ declare
     'public.get_ranked_feed_page(text,integer,numeric,timestamptz,uuid,timestamptz)'::regprocedure;
   v_source text := pg_get_functiondef(v_oid);
   v_next text;
-  v_expected integer := 0;
 begin
   v_next := replace(
     v_source,
