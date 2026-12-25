@@ -4104,9 +4104,7 @@ suspend fun uploadPostMedia(
      * Records a buyer's contact-intent tap (Blink chat / WhatsApp / phone) against a
      * listing, via the `record_market_contact` RPC. The server ignores self-contact and
      * inactive listings and de-duplicates per buyer/listing/channel/day, so this is
-     * safe to call on every tap. Requires the staged
-     * 20261205090000_market_contact_intent.sql migration to be applied; until then this
-     * call fails silently (returns false) and the contact buttons still work normally.
+     * safe to call on every tap.
      */
     suspend fun recordMarketContact(itemId: String, channel: String): Boolean = withContext(Dispatchers.IO) {
         if (!isValidUuid(itemId)) return@withContext false
@@ -4133,12 +4131,7 @@ suspend fun uploadPostMedia(
 
     data class MarketContactStat(val channel: String, val contacts: Long, val uniqueBuyers: Long)
 
-    /**
-     * Owner-only per-channel contact counts for a listing, e.g. "12 chats, 3 WhatsApp
-     * clicks" over the last [days]. Backed by the staged `market_contact_summary` RPC;
-     * returns an empty list (not an error) until that migration is applied, or if the
-     * caller does not own the listing.
-     */
+    /** Owner-only contact counts for the requested listing and time window. */
     suspend fun fetchMarketContactSummary(itemId: String, days: Int = 30): List<MarketContactStat>? =
         withContext(Dispatchers.IO) {
             if (!isValidUuid(itemId)) return@withContext null
@@ -5234,7 +5227,9 @@ suspend fun uploadPostMedia(
         val items: List<ActivityItem>,
         val activityCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor?,
         val notificationCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor?,
-        val warning: String? = null
+        val warning: String? = null,
+        val notificationSourceUnavailable: Boolean = false,
+        val activitySourceUnavailable: Boolean = false
     ) {
         val hasMore: Boolean get() = activityCursor != null || notificationCursor != null
     }
@@ -5253,17 +5248,13 @@ suspend fun uploadPostMedia(
                 NotificationHistoryPage(emptyList(), null, null)
             )
 
-            fun semanticKey(item: ActivityItem): String = listOf(
-                item.user.trim().lowercase(Locale.US),
-                item.action.trim().lowercase(Locale.US),
-                item.targetPostId.orEmpty(),
-                item.targetMarketId.orEmpty(),
-                item.targetType.orEmpty().uppercase(Locale.US),
-                item.rawTimestamp.trim().take(19)
-            ).joinToString("|")
-
-            var optionalSourceUnavailable = false
-            suspend fun fetchArray(path: String, label: String, required: Boolean): JSONArray {
+            var activitySourceUnavailable = false
+            var notificationSourceUnavailable = false
+            suspend fun fetchArray(
+                path: String,
+                label: String,
+                onUnavailable: () -> Unit
+            ): JSONArray {
                 return try {
                     val request = newRequestBuilder(path, authenticated = true).get().build()
                     executeRequest(request).use { response ->
@@ -5273,9 +5264,10 @@ suspend fun uploadPostMedia(
                         }
                         JSONArray(if (raw.isBlank()) "[]" else raw)
                     }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (error: Exception) {
-                    if (required) throw error
-                    optionalSourceUnavailable = true
+                    onUnavailable()
                     Log.w(TAG, "$label fetch unavailable; continuing with remaining notification sources.", error)
                     JSONArray()
                 }
@@ -5291,14 +5283,12 @@ suspend fun uploadPostMedia(
             }.orEmpty()
             val activityArray = if (includeActivities) fetchArray(
                 "/rest/v1/activities?recipient_id=eq.${encodeValue(uid)}${activityFilter}&order=created_at.desc,id.desc&limit=100",
-                "Activity",
-                required = true
-            ) else JSONArray()
+                "Activity"
+            ) { activitySourceUnavailable = true } else JSONArray()
             val notificationArray = if (includeNotifications) fetchArray(
                 "/rest/v1/notifications?user_id=eq.${encodeValue(uid)}&archived_at=is.null${notificationFilter}&order=created_at.desc,id.desc&limit=100",
-                "Notification",
-                required = false
-            ) else JSONArray()
+                "Notification"
+            ) { notificationSourceUnavailable = true } else JSONArray()
 
             val activityItems = buildList {
                 for (i in 0 until activityArray.length()) {
@@ -5407,9 +5397,11 @@ suspend fun uploadPostMedia(
                 officialMirror || socialMirror
             }
             val merged = (notificationItems + legacyFallback)
-                .sortedWith(
-                    compareByDescending<ActivityItem> { it.rawTimestamp }.thenByDescending { it.id }
-                )
+                .sortedWith { left, right ->
+                    val byTime = com.blinkng.shared.notification.BlinkNotificationTimelinePolicy
+                        .compareTimestamps(right.rawTimestamp, left.rawTimestamp)
+                    if (byTime != 0) byTime else right.id.compareTo(left.id)
+                }
                 .distinctBy { it.id }
                 // Each source fetches 100 rows. Retaining fewer than 200 would
                 // discard fetched rows that pagination can never recover.
@@ -5426,13 +5418,23 @@ suspend fun uploadPostMedia(
             Result.success(
                 NotificationHistoryPage(
                     items = merged,
-                    activityCursor = nextCursor(activityArray),
-                    notificationCursor = nextCursor(notificationArray),
-                    warning = if (optionalSourceUnavailable) {
-                        "Some notifications couldn't be loaded. Tap Refresh to retry."
-                    } else null
+                    activityCursor = if (activitySourceUnavailable) null else nextCursor(activityArray),
+                    notificationCursor = if (notificationSourceUnavailable) null else nextCursor(notificationArray),
+                    warning = when {
+                        activitySourceUnavailable && notificationSourceUnavailable ->
+                            "Some activity and notification history couldn't be loaded. Showing saved items. Tap Refresh to retry."
+                        activitySourceUnavailable ->
+                            "Some activity history couldn't be loaded. Tap Refresh to retry."
+                        notificationSourceUnavailable ->
+                            "Some notifications couldn't be loaded. Tap Refresh to retry."
+                        else -> null
+                    },
+                    notificationSourceUnavailable = notificationSourceUnavailable,
+                    activitySourceUnavailable = activitySourceUnavailable
                 )
             )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "fetchActivitiesPage exception", e)
             Result.failure(e)

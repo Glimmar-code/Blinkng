@@ -107,6 +107,9 @@ object BlinkNotificationHelper {
     const val EXTRA_MARKET_ID = "EXTRA_MARKET_ID"
     const val EXTRA_PROFILE_IDENTIFIER = "EXTRA_PROFILE_IDENTIFIER"
     const val EXTRA_BROADCAST_DEEP_LINK = "EXTRA_BROADCAST_DEEP_LINK"
+    const val EXTRA_NOTIFICATION_ID = "EXTRA_NOTIFICATION_ID"
+    const val EXTRA_CHAT_CONVERSATION_ID = "EXTRA_CHAT_CONVERSATION_ID"
+    const val EXTRA_CHAT_IS_GROUP = "EXTRA_CHAT_IS_GROUP"
 
     const val ACTION_OPEN_CHANNEL = "OPEN_CHANNEL"
     const val ACTION_OPEN_CHAT = "OPEN_CHAT"
@@ -120,6 +123,7 @@ object BlinkNotificationHelper {
     const val ACTION_OPEN_BOOST = "OPEN_BOOST"
     const val ACTION_OPEN_CONTEST = "OPEN_CONTEST"
     const val ACTION_OPEN_BROADCAST = "OPEN_BROADCAST"
+    const val ACTION_OPEN_ANNOUNCEMENT = "OPEN_ANNOUNCEMENT"
 
     // ================================================================
     // COLORS
@@ -527,7 +531,9 @@ object BlinkNotificationHelper {
         context: Context,
         senderUsername: String,
         senderName: String,
-        senderAvatar: String = ""
+        senderAvatar: String = "",
+        conversationId: String = "",
+        isGroupConversation: Boolean = false
     ): PendingIntent {
 
         val intent =
@@ -539,11 +545,16 @@ object BlinkNotificationHelper {
                 flags =
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP
+                data = android.net.Uri.parse(
+                    "blink://chat/" + android.net.Uri.encode(conversationId.ifBlank { senderUsername })
+                )
 
                 putExtra(
                     EXTRA_ACTION,
                     ACTION_OPEN_CHAT
                 )
+                putExtra(EXTRA_CHAT_CONVERSATION_ID, conversationId)
+                putExtra(EXTRA_CHAT_IS_GROUP, isGroupConversation)
 
                 putExtra(
                     EXTRA_PARTNER_USERNAME,
@@ -564,7 +575,7 @@ object BlinkNotificationHelper {
         return PendingIntent.getActivity(
             context,
             positiveHash(
-                senderUsername
+                conversationId.ifBlank { senderUsername }
             ),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or
@@ -626,6 +637,21 @@ object BlinkNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
+
+    private fun buildAnnouncementPendingIntent(context: Context, notificationId: String): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_ACTION, ACTION_OPEN_ANNOUNCEMENT)
+            putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+        }
+        return PendingIntent.getActivity(
+            context,
+            positiveHash("blink_announcement_route:$notificationId"),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
 
     private fun buildDropsPendingIntent(
         context: Context,
@@ -744,7 +770,10 @@ object BlinkNotificationHelper {
         senderName: String,
         messageText: String,
         senderAvatar: String = "",
-        messageId: String = ""
+        messageId: String = "",
+        conversationId: String = "",
+        isGroupConversation: Boolean = false,
+        conversationTitle: String = ""
     ) {
         // Legacy notification entry point must follow the same privacy, mute
         // and account rules as FCM; never construct an unfiltered alert here.
@@ -754,7 +783,10 @@ object BlinkNotificationHelper {
             senderName = senderName,
             messageText = messageText,
             senderAvatar = senderAvatar,
-            messageId = messageId
+            messageId = messageId,
+            conversationId = conversationId,
+            isGroupConversation = isGroupConversation,
+            conversationTitle = conversationTitle
         )
     }
 
@@ -844,6 +876,41 @@ object BlinkNotificationHelper {
             positiveHash("blink_message_summary_$senderUsername"),
             notification
         )
+    }
+
+    // ================================================================
+    // OFFICIAL BLINK ANNOUNCEMENT
+    // ================================================================
+
+    fun showAnnouncementNotification(
+        context: Context,
+        title: String,
+        body: String,
+        notificationId: String
+    ) {
+        val safeId = notificationId.trim()
+        if (safeId.isBlank()) {
+            showSocialNotification(context, title, body)
+            return
+        }
+        if (!hasNotificationPermission(context)) return
+
+        createNotificationChannels(context)
+        val notification = NotificationCompat.Builder(context, CHANNEL_SOCIAL)
+            .setSmallIcon(com.example.R.drawable.ic_stat_blink)
+            .setContentTitle(title.ifBlank { "BLINK Announcement" })
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setColor(GOLD_COLOR)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(buildAnnouncementPendingIntent(context, safeId))
+            .setGroup(GROUP_KEY_SOCIAL)
+            .build()
+
+        notifySafely(context, positiveHash("blink_announcement_$safeId"), notification)
     }
 
     // ================================================================

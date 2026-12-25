@@ -13,6 +13,7 @@ import com.blinkng.shared.BlinkMerchantListing
 import com.example.data.models.MarketItem
 import com.example.data.supabase.SupabaseService
 import org.json.JSONObject
+import kotlinx.coroutines.launch
 
 /** Owner-only live server dashboard with optional, read-only Gold listing diagnostics. */
 @Composable
@@ -26,10 +27,16 @@ internal fun MarketSellerInsightsPanel(
     val service = remember { SupabaseService() }
     var dashboard by remember(sellerId) { mutableStateOf<JSONObject?>(null) }
     var loading by remember(sellerId) { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    fun refreshDashboard() {
+        scope.launch {
+            loading = true
+            dashboard = service.getMarketSellerDashboard()
+            loading = false
+        }
+    }
     LaunchedEffect(sellerId) {
-        loading = true
-        dashboard = service.getMarketSellerDashboard()
-        loading = false
+        refreshDashboard()
     }
     val owned = remember(loadedItems, sellerId) {
         loadedItems.filter { it.sellerId == sellerId && it.id.isNotBlank() }
@@ -58,12 +65,30 @@ internal fun MarketSellerInsightsPanel(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                MarketSectionHeader("Seller dashboard", "Based on currently loaded listings")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        MarketSectionHeader("Seller dashboard", "Based on currently loaded listings")
+                    }
+                    TextButton(
+                        onClick = ::refreshDashboard,
+                        enabled = !loading
+                    ) {
+                        Text(if (loading) "Refreshing…" else "Refresh")
+                    }
+                }
                 if (loading) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 } else if (dashboard == null) {
-                    Text("Seller insights are not available until Market is activated.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "Seller insights couldn't be loaded. Check your connection and try again.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = ::refreshDashboard) {
+                        Text("Try again")
+                    }
                 } else {
                     Text("Active products: ${dashboard?.optInt("products") ?: 0}  •  Sold: ${dashboard?.optInt("sold") ?: 0}")
                     Text("Views: ${dashboard?.optLong("views") ?: 0L}  •  Saves: ${dashboard?.optLong("saves") ?: 0L}")

@@ -274,9 +274,32 @@ fun BecomeSellerScreen(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
-                    OutlinedTextField(operatingHours, { operatingHours = it.take(180) },
+                    Text("Quick opening-hours presets", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = operatingHours == "Mon–Fri, 9am–5pm",
+                            onClick = { operatingHours = "Mon–Fri, 9am–5pm" },
+                            label = { Text("Weekdays", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = operatingHours == "Mon–Sat, 9am–6pm",
+                            onClick = { operatingHours = "Mon–Sat, 9am–6pm" },
+                            label = { Text("Mon–Sat", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = operatingHours == "Daily, 10am–8pm",
+                            onClick = { operatingHours = "Daily, 10am–8pm" },
+                            label = { Text("Daily", fontSize = 11.sp) }
+                        )
+                    }
+                    OutlinedTextField(
+                        operatingHours,
+                        { operatingHours = it.take(180) },
                         label = { Text("Operating hours (optional)") },
-                        placeholder = { Text("e.g. Mon–Sat, 9am–6pm") }, modifier = Modifier.fillMaxWidth())
+                        placeholder = { Text("e.g. Mon–Sat, 9am–6pm") },
+                        supportingText = { Text("Choose a preset or enter your own opening hours. Buyers will see this on your store.") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Divider()
                     Text("Optional direct contact", fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(phone, { phone = it.take(20) }, label = { Text("Phone number (optional)") },

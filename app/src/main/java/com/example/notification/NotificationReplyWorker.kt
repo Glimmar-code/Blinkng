@@ -5,6 +5,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.data.repository.ChatRepository
 import com.example.data.supabase.SupabaseService
+import com.blinkng.shared.BlinkGroupRoute
 
 /**
  * Persists a notification quick-reply to Supabase without opening the UI.
@@ -20,6 +21,11 @@ class NotificationReplyWorker(
         val receiverUsername = inputData.getString(KEY_RECEIVER_USERNAME)?.trim().orEmpty()
         val receiverName = inputData.getString(KEY_RECEIVER_NAME).orEmpty()
         val replyText = inputData.getString(KEY_REPLY_TEXT)?.trim().orEmpty()
+        val isGroupConversation = inputData.getBoolean(KEY_IS_GROUP_CONVERSATION, false)
+        val groupConversationId = if (isGroupConversation) {
+            BlinkGroupRoute.conversationId(receiverUsername)
+                ?: return Result.failure()
+        } else null
         val notificationId = inputData.getInt(KEY_NOTIFICATION_ID, 0)
         // Keep the same client identity for every WorkManager retry. The deterministic
         // fallback also covers work enqueued by older app versions without this field.
@@ -33,11 +39,22 @@ class NotificationReplyWorker(
 
         SupabaseService.initialize(applicationContext)
         val repository = ChatRepository()
-        val sendResult = repository.sendMessage(
-            receiverUsername = receiverUsername,
-            text = replyText,
-            clientMessageId = clientMessageId
-        )
+        val sendResult = if (groupConversationId != null) {
+            repository.sendGroupMessage(
+                conversationId = groupConversationId,
+                content = replyText,
+                clientMessageId = clientMessageId
+            )
+        } else if (BlinkGroupRoute.conversationId(receiverUsername) != null) {
+            // A group route must never be reinterpreted as a direct-message username.
+            return Result.failure()
+        } else {
+            repository.sendMessage(
+                receiverUsername = receiverUsername,
+                text = replyText,
+                clientMessageId = clientMessageId
+            )
+        }
 
         return sendResult.fold(
             onSuccess = { message ->
@@ -82,6 +99,7 @@ class NotificationReplyWorker(
         const val KEY_RECEIVER_NAME = "receiver_name"
         const val KEY_REPLY_TEXT = "reply_text"
         const val KEY_NOTIFICATION_ID = "notification_id"
+        const val KEY_IS_GROUP_CONVERSATION = "is_group_conversation"
         const val KEY_CLIENT_MESSAGE_ID = "client_message_id"
         private const val MAX_ATTEMPTS = 6
     }

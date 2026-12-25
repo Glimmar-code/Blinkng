@@ -271,6 +271,8 @@ class BlinkFirebaseMessagingService : FirebaseMessagingService() {
         val senderName = data["sender_name"] ?: sender.ifBlank { "Blink" }
         val senderAvatar = data["sender_avatar"].orEmpty()
         val conversationId = data["conversation_id"].orEmpty()
+        val isGroupConversation = data["is_group"].equals("true", ignoreCase = true)
+        val conversationTitle = data["conversation_title"].orEmpty()
         val messageId = data["message_id"].orEmpty()
         // Use the same account-scoped preview policy for foreground banners and
         // for the system notification. Never copy a hidden body to a second UI.
@@ -408,6 +410,9 @@ class BlinkFirebaseMessagingService : FirebaseMessagingService() {
                     senderName = if (type == BlinkNotificationType.MESSAGE) visibleTitle else senderName,
                     senderAvatar = if (type == BlinkNotificationType.MESSAGE &&
                         chatPreviewMode == "hidden") "" else senderAvatar,
+                    conversationId = conversationId,
+                    isGroupConversation = type == BlinkNotificationType.MESSAGE && isGroupConversation,
+                    conversationTitle = conversationTitle,
                     postId = postTarget.ifBlank { null },
                     marketId = marketTarget.ifBlank { null },
                     targetType = targetType.ifBlank { null },
@@ -491,7 +496,9 @@ class BlinkFirebaseMessagingService : FirebaseMessagingService() {
                         messageText = body,
                         senderAvatar = senderAvatar,
                         conversationId = conversationId,
-                        messageId = messageId
+                        messageId = messageId,
+                        isGroupConversation = isGroupConversation,
+                        conversationTitle = conversationTitle
                     )
                 }
             }
@@ -595,6 +602,28 @@ class BlinkFirebaseMessagingService : FirebaseMessagingService() {
                 title = title,
                 body = body
             )
+
+            BlinkNotificationType.ADMIN,
+            BlinkNotificationType.SYSTEM -> {
+                if (targetType.equals("system", ignoreCase = true) && notificationId.isNotBlank()) {
+                    BlinkNotificationHelper.showAnnouncementNotification(
+                        context = this,
+                        title = title,
+                        body = body,
+                        notificationId = notificationId
+                    )
+                } else {
+                    // Contest launches and other admin-scoped updates retain their own targets.
+                    BlinkNotificationHelper.showSocialNotification(
+                        context = this,
+                        title = title,
+                        body = body,
+                        targetPostId = data["post_id"],
+                        targetType = targetType.ifBlank { null },
+                        targetId = genericTarget.ifBlank { null }
+                    )
+                }
+            }
 
             else -> BlinkNotificationHelper.showSocialNotification(
                 context = this,

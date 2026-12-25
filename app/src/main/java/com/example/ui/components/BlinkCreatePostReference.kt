@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -108,6 +109,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.example.data.models.PostDraft
 import org.json.JSONArray
 
@@ -934,6 +936,9 @@ internal fun BlinkReferenceMediaReview(
     Column(
         Modifier.fillMaxSize().background(Color(BlinkPostReferenceStyle.Canvas))
             .testTag("blink_media_review")
+            // Keep the selected-media tray and Next action above Android's
+            // gesture/navigation bar on edge-to-edge devices.
+            .navigationBarsPadding()
             .padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1052,15 +1057,49 @@ internal fun BlinkReferenceMediaReview(
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF20242B))
                     ) {
-                        AsyncImage(
+                        SubcomposeAsyncImage(
                             model = uri,
                             contentDescription = if (index >= 0) "Selected photo " + (index + 1) else "Available device photo",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize().testTag(if (index >= 0) "blink_gallery_photo_" + index else "blink_gallery_available_" + uri)
                                 .clickable {
-                                    if (index >= 0) previewIndex = index
-                                    else if (images.size < BlinkPostComposerPolicy.MAX_PHOTOS) onSelectPhoto(uri)
+                                    if (index >= 0) {
+                                        previewIndex = index
+                                    } else if (images.size < BlinkPostComposerPolicy.MAX_PHOTOS) {
+                                        onSelectPhoto(uri)
+                                    } else {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "You can select up to ${BlinkPostComposerPolicy.MAX_PHOTOS} photos in one post.",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                            loading = {
+                                Box(
+                                    Modifier.fillMaxSize().background(Color(0xFF20242B)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    androidx.compose.material3.CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = Color(0xFFB7ADFF),
+                                        strokeWidth = 2.dp
+                                    )
                                 }
+                            },
+                            error = {
+                                Box(
+                                    Modifier.fillMaxSize().background(Color(0xFF20242B)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.Image,
+                                        contentDescription = "Photo preview unavailable",
+                                        tint = Color(0xFF9299AD),
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
                         )
                         if (index >= 0) Surface(
                             modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
@@ -1135,11 +1174,6 @@ internal fun BlinkReferenceMediaReview(
                     }
                 }
             }
-            Text(
-                images.size.toString() + " selected",
-                color = Color(0xFFD3D6DE), fontSize = 12.sp,
-                modifier = Modifier.testTag("blink_gallery_selected_count")
-            )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Button(

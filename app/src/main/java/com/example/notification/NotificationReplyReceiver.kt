@@ -23,11 +23,21 @@ class NotificationReplyReceiver : BroadcastReceiver() {
             ?.toString()
             ?.trim()
             .orEmpty()
-        val receiverUsername = intent.getStringExtra(InstantChatNotification.EXTRA_SENDER_USERNAME)
+        val senderUsername = intent.getStringExtra(InstantChatNotification.EXTRA_SENDER_USERNAME)
             ?.trim()
             .orEmpty()
         val senderName = intent.getStringExtra(InstantChatNotification.EXTRA_SENDER_NAME)
             .orEmpty()
+        val conversationId = intent.getStringExtra(InstantChatNotification.EXTRA_CONVERSATION_ID).orEmpty()
+        val isGroupConversation = intent.getBooleanExtra(
+            InstantChatNotification.EXTRA_IS_GROUP_CONVERSATION, false
+        )
+        val conversationTitle = intent.getStringExtra(InstantChatNotification.EXTRA_CONVERSATION_TITLE)
+            .orEmpty()
+        val receiverUsername = if (isGroupConversation) {
+            runCatching { com.blinkng.shared.BlinkGroupRoute.key(conversationId) }.getOrNull().orEmpty()
+        } else senderUsername
+        val replyDisplayName = if (isGroupConversation) conversationTitle.ifBlank { senderName } else senderName
         val notificationId = intent.getIntExtra(
             InstantChatNotification.EXTRA_NOTIFICATION_ID,
             receiverUsername.hashCode() and Int.MAX_VALUE
@@ -41,7 +51,7 @@ class NotificationReplyReceiver : BroadcastReceiver() {
         InstantChatNotification.showReplyQueued(
             context = context,
             notificationId = notificationId,
-            senderName = senderName,
+            senderName = replyDisplayName,
             replyText = replyText
         )
 
@@ -52,9 +62,10 @@ class NotificationReplyReceiver : BroadcastReceiver() {
             .setInputData(
                 workDataOf(
                     NotificationReplyWorker.KEY_RECEIVER_USERNAME to receiverUsername,
-                    NotificationReplyWorker.KEY_RECEIVER_NAME to senderName,
+                    NotificationReplyWorker.KEY_RECEIVER_NAME to replyDisplayName,
                     NotificationReplyWorker.KEY_REPLY_TEXT to replyText,
                     NotificationReplyWorker.KEY_NOTIFICATION_ID to notificationId,
+                    NotificationReplyWorker.KEY_IS_GROUP_CONVERSATION to isGroupConversation,
                     // Persist once with the work request; retries must reuse this ID.
                     NotificationReplyWorker.KEY_CLIENT_MESSAGE_ID to UUID.randomUUID().toString()
                 )

@@ -30,6 +30,8 @@ object InstantChatNotification {
     const val EXTRA_SENDER_USERNAME = "blink_direct_reply_sender_username"
     const val EXTRA_SENDER_NAME = "blink_direct_reply_sender_name"
     const val EXTRA_SENDER_AVATAR = "blink_direct_reply_sender_avatar"
+    const val EXTRA_IS_GROUP_CONVERSATION = "blink_direct_reply_is_group_conversation"
+    const val EXTRA_CONVERSATION_TITLE = "blink_direct_reply_conversation_title"
 
     private const val ACTION_DIRECT_REPLY = "com.example.notification.ACTION_DIRECT_REPLY"
     private const val GROUP_KEY_MESSAGES = "blink_group_messages"
@@ -101,7 +103,9 @@ object InstantChatNotification {
         messageText: String,
         senderAvatar: String = "",
         conversationId: String = "",
-        messageId: String = ""
+        messageId: String = "",
+        isGroupConversation: Boolean = false,
+        conversationTitle: String = ""
     ) {
         if (!BlinkNotificationHelper.hasNotificationPermission(context)) return
         if (!NotificationPreferenceStore.isAllowed(context, BlinkNotificationType.MESSAGE)) return
@@ -111,7 +115,10 @@ object InstantChatNotification {
         val accountId = runCatching { SupabaseService().getCurrentUserId().orEmpty() }.getOrDefault("")
         if (accountId.isBlank()) return
         val previewMode = NotificationPreferenceStore.chatPreviewMode(context)
-        val displayTitle = ChatNotificationPreviewPolicy.title(previewMode, senderName)
+        val displaySenderName = ChatNotificationPreviewPolicy.title(previewMode, senderName)
+        val displayTitle = if (isGroupConversation) {
+            conversationTitle.trim().ifBlank { "Group chat" }
+        } else displaySenderName
         val displayText = ChatNotificationPreviewPolicy.body(previewMode, messageText)
         if (!MessageNotificationLedger.claim(context, messageId)) return
         BlinkNotificationHelper.createNotificationChannels(context)
@@ -119,7 +126,7 @@ object InstantChatNotification {
         val stableConversationKey = conversationId.ifBlank { senderUsername }
         val notificationId = NotificationIdentity.conversationId(stableConversationKey)
         val sender = Person.Builder()
-            .setName(displayTitle)
+            .setName(displaySenderName)
             .setKey(senderUsername.ifBlank { stableConversationKey })
             .build()
         val me = Person.Builder().setName("You").setKey("blink_self").build()
@@ -139,8 +146,8 @@ object InstantChatNotification {
         // Show a short conversation history without disk-caching private previews or
         // blocking FCM's time-limited handler with a network/avatar request.
         val messagingStyle = NotificationCompat.MessagingStyle(me)
-            .setConversationTitle(sender.name)
-            .setGroupConversation(false)
+            .setConversationTitle(displayTitle)
+            .setGroupConversation(isGroupConversation)
         previews.forEach { entry ->
             messagingStyle.addMessage(entry.text, entry.timestampMillis, sender)
         }
@@ -149,7 +156,9 @@ object InstantChatNotification {
             context = context,
             senderUsername = senderUsername,
             senderName = senderName,
-            senderAvatar = senderAvatar
+            senderAvatar = senderAvatar,
+            conversationId = conversationId,
+            isGroupConversation = isGroupConversation
         )
         val replyAction = buildReplyAction(
             context = context,
@@ -158,7 +167,9 @@ object InstantChatNotification {
             senderName = senderName,
             senderAvatar = senderAvatar,
             conversationId = conversationId,
-            originalMessageId = messageId
+            originalMessageId = messageId,
+            isGroupConversation = isGroupConversation,
+            conversationTitle = displayTitle
         )
 
         val notification = NotificationCompat.Builder(context, BlinkNotificationHelper.CHANNEL_MESSAGES)
@@ -252,7 +263,9 @@ object InstantChatNotification {
         senderName: String,
         senderAvatar: String,
         conversationId: String,
-        originalMessageId: String
+        originalMessageId: String,
+        isGroupConversation: Boolean,
+        conversationTitle: String
     ): NotificationCompat.Action {
         val remoteInput = RemoteInput.Builder(KEY_TEXT_REPLY)
             .setLabel("Reply")
@@ -269,6 +282,8 @@ object InstantChatNotification {
             putExtra(EXTRA_SENDER_USERNAME, senderUsername)
             putExtra(EXTRA_SENDER_NAME, senderName)
             putExtra(EXTRA_SENDER_AVATAR, senderAvatar)
+            putExtra(EXTRA_IS_GROUP_CONVERSATION, isGroupConversation)
+            putExtra(EXTRA_CONVERSATION_TITLE, conversationTitle)
         }
         val replyPendingIntent = PendingIntent.getBroadcast(
             context,
@@ -293,18 +308,24 @@ object InstantChatNotification {
         context: Context,
         senderUsername: String,
         senderName: String,
-        senderAvatar: String
+        senderAvatar: String,
+        conversationId: String,
+        isGroupConversation: Boolean
     ): PendingIntent {
+        val stableRoute = conversationId.ifBlank { senderUsername }
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            data = Uri.parse("blink://chat/${Uri.encode(stableRoute)}")
             putExtra(BlinkNotificationHelper.EXTRA_ACTION, BlinkNotificationHelper.ACTION_OPEN_CHAT)
             putExtra(BlinkNotificationHelper.EXTRA_PARTNER_USERNAME, senderUsername)
             putExtra(BlinkNotificationHelper.EXTRA_PARTNER_NAME, senderName)
             putExtra(BlinkNotificationHelper.EXTRA_PARTNER_AVATAR, senderAvatar)
+            putExtra(BlinkNotificationHelper.EXTRA_CHAT_CONVERSATION_ID, conversationId)
+            putExtra(BlinkNotificationHelper.EXTRA_CHAT_IS_GROUP, isGroupConversation)
         }
         return PendingIntent.getActivity(
             context,
-            positiveHash(senderUsername),
+            positiveHash(stableRoute),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: BlinkViewModel by viewModels()
     private val broadcastViewModel: com.example.viewmodel.BlinkBroadcastViewModel by viewModels()
     private var pendingBroadcastRoute by mutableStateOf<String?>(null)
+    private var pendingActivityNotificationId by mutableStateOf<String?>(null)
     private lateinit var rewardedAdManager: BlinkRewardedAdManager
     private lateinit var adConsentManager: BlinkAdConsentManager
     private var presenceHeartbeatJob: Job? = null
@@ -405,6 +406,14 @@ class MainActivity : ComponentActivity() {
             BlinkNotificationHelper.ACTION_OPEN_BROADCAST -> {
                 pendingBroadcastRoute = BlinkBroadcastRoutes.INBOX
             }
+            BlinkNotificationHelper.ACTION_OPEN_ANNOUNCEMENT -> {
+                val notificationId = intent.getStringExtra(BlinkNotificationHelper.EXTRA_NOTIFICATION_ID)
+                    .orEmpty().trim()
+                if (runCatching { java.util.UUID.fromString(notificationId) }.isSuccess) {
+                    pendingActivityNotificationId = notificationId
+                    viewModel.openActivity(true)
+                }
+            }
             BlinkNotificationHelper.ACTION_OPEN_CHANNEL -> {
                 val id = intent.getStringExtra(BlinkNotificationHelper.EXTRA_CHANNEL_ID).orEmpty()
                 if (runCatching { java.util.UUID.fromString(id) }.isSuccess) {
@@ -422,9 +431,25 @@ class MainActivity : ComponentActivity() {
                 val username = intent.getStringExtra(BlinkNotificationHelper.EXTRA_PARTNER_USERNAME).orEmpty()
                 val name = intent.getStringExtra(BlinkNotificationHelper.EXTRA_PARTNER_NAME)
                 val avatar = intent.getStringExtra(BlinkNotificationHelper.EXTRA_PARTNER_AVATAR)
-                if (username.isNotBlank()) {
-                    viewModel.setTab(MainTab.MESSAGES)
-                    viewModel.openChatWithUser(username, name, avatar)
+                val conversationId = intent.getStringExtra(BlinkNotificationHelper.EXTRA_CHAT_CONVERSATION_ID).orEmpty()
+                val isGroup = intent.getBooleanExtra(BlinkNotificationHelper.EXTRA_CHAT_IS_GROUP, false)
+                when (val route = com.example.notification.ChatNotificationRoutePolicy.resolve(
+                    conversationId = conversationId,
+                    isGroupConversation = isGroup,
+                    senderUsername = username
+                )) {
+                    is com.example.notification.ChatNotificationRoute.Group -> {
+                        viewModel.setTab(MainTab.MESSAGES)
+                        viewModel.openGroupConversation(route.conversationId)
+                    }
+                    is com.example.notification.ChatNotificationRoute.Direct -> {
+                        viewModel.setTab(MainTab.MESSAGES)
+                        viewModel.openChatWithUser(route.partnerUsername, name, avatar)
+                    }
+                    null -> {
+                        viewModel.setTab(MainTab.MESSAGES)
+                        viewModel.openActivity(true)
+                    }
                 }
             }
 
@@ -484,9 +509,16 @@ class MainActivity : ComponentActivity() {
 
         intent.removeExtra(BlinkNotificationHelper.EXTRA_ACTION)
         intent.removeExtra(BlinkNotificationHelper.EXTRA_BROADCAST_DEEP_LINK)
+        intent.removeExtra(BlinkNotificationHelper.EXTRA_NOTIFICATION_ID)
     }
 
     private fun handleInAppNotification(event: BlinkInAppNotification) {
+        if (event.destination == BlinkInAppNotificationDestination.NOTIFICATIONS) {
+            val notificationId = event.notificationId.trim()
+            if (runCatching { java.util.UUID.fromString(notificationId) }.isSuccess) {
+                pendingActivityNotificationId = notificationId
+            }
+        }
         event.activity?.let { activity ->
             viewModel.handleNotificationClick(activity)
             return
@@ -502,15 +534,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
             BlinkInAppNotificationDestination.CHAT -> {
-                if (event.senderUsername.isNotBlank()) {
-                    viewModel.setTab(MainTab.MESSAGES)
-                    viewModel.openChatWithUser(
-                        event.senderUsername,
-                        event.senderName.takeIf { it.isNotBlank() },
-                        event.senderAvatar.takeIf { it.isNotBlank() }
-                    )
-                } else {
-                    viewModel.openActivity(true)
+                when (val route = com.example.notification.ChatNotificationRoutePolicy.resolve(
+                    conversationId = event.conversationId,
+                    isGroupConversation = event.isGroupConversation,
+                    senderUsername = event.senderUsername
+                )) {
+                    is com.example.notification.ChatNotificationRoute.Group -> {
+                        viewModel.setTab(MainTab.MESSAGES)
+                        viewModel.openGroupConversation(route.conversationId)
+                    }
+                    is com.example.notification.ChatNotificationRoute.Direct -> {
+                        viewModel.setTab(MainTab.MESSAGES)
+                        viewModel.openChatWithUser(
+                            route.partnerUsername,
+                            event.senderName.takeIf { it.isNotBlank() },
+                            event.senderAvatar.takeIf { it.isNotBlank() }
+                        )
+                    }
+                    null -> viewModel.openActivity(true)
                 }
             }
 
@@ -1127,6 +1168,12 @@ class MainActivity : ComponentActivity() {
                                         broadcastViewModel = broadcastViewModel,
                                         initialBroadcastRoute = pendingBroadcastRoute,
                                         onConsumeBroadcastRoute = { pendingBroadcastRoute = null },
+                                        initialActivityNotificationId = pendingActivityNotificationId,
+                                        onConsumeActivityNotification = { id ->
+                                            if (pendingActivityNotificationId == id) {
+                                                pendingActivityNotificationId = null
+                                            }
+                                        },
                                         contestTarget = pendingContestTarget,
                                         onContestTargetOpened = {
                                             ContestVoteRoute.clear(this@MainActivity)
@@ -1318,6 +1365,8 @@ fun MainAppContent(
     broadcastViewModel: com.example.viewmodel.BlinkBroadcastViewModel,
     initialBroadcastRoute: String? = null,
     onConsumeBroadcastRoute: () -> Unit = {},
+    initialActivityNotificationId: String? = null,
+    onConsumeActivityNotification: (String) -> Unit = {},
     contestTarget: ContestVoteTarget? = null,
     onContestTargetOpened: () -> Unit = {},
     onWatchAdForCoins: () -> Unit,
@@ -3245,7 +3294,9 @@ fun MainAppContent(
                 hasMore = uiState.activitiesHasMore,
                 isLoadingMore = uiState.activitiesLoadingMore,
                 onMarkAllRead = { viewModel.markAllActivitiesRead() },
-                onToggleRead = { activity -> viewModel.toggleActivityReadState(activity) }
+                onToggleRead = { activity -> viewModel.toggleActivityReadState(activity) },
+                openNotificationId = initialActivityNotificationId,
+                onOpenNotificationConsumed = onConsumeActivityNotification
             )
         }
 

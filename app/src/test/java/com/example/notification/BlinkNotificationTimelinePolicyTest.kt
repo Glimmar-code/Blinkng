@@ -69,4 +69,73 @@ class BlinkNotificationTimelinePolicyTest {
         assertFalse(matches("other", "post-1"))
         assertFalse(matches("author", "post-2"))
     }
+
+    @Test
+    fun cachedRowsAreRetainedOnlyForTheirUnavailableSource() {
+        assertTrue(BlinkNotificationTimelinePolicy.shouldRetainCachedItem(
+            isCanonicalNotification = true,
+            activitySourceUnavailable = false,
+            notificationSourceUnavailable = true
+        ))
+        assertTrue(BlinkNotificationTimelinePolicy.shouldRetainCachedItem(
+            isCanonicalNotification = false,
+            activitySourceUnavailable = true,
+            notificationSourceUnavailable = false
+        ))
+        assertFalse(BlinkNotificationTimelinePolicy.shouldRetainCachedItem(
+            isCanonicalNotification = true,
+            activitySourceUnavailable = true,
+            notificationSourceUnavailable = false
+        ))
+        assertFalse(BlinkNotificationTimelinePolicy.shouldRetainCachedItem(
+            isCanonicalNotification = false,
+            activitySourceUnavailable = false,
+            notificationSourceUnavailable = true
+        ))
+    }
+
+    @Test
+    fun timelineOrderingComparesOffsetsAsInstants() {
+        val earlier = "2026-12-25T10:30:00+01:00" // 09:30 UTC
+        val later = "2026-12-25T10:00:00Z" // 10:00 UTC
+        assertTrue(BlinkNotificationTimelinePolicy.compareTimestamps(earlier, later) < 0)
+        assertTrue(BlinkNotificationTimelinePolicy.compareTimestamps(later, earlier) > 0)
+        assertTrue(
+            BlinkNotificationTimelinePolicy.compareTimestamps(
+                "2026-12-25T10:00:00Z",
+                "2026-12-25T11:00:00+01:00"
+            ) == 0
+        )
+    }
+
+    @Test fun realtimeTimestampIdentityPreservesSubsecondDifferences() {
+        val firstComment = BlinkNotificationTimelinePolicy.normalizedTimestampIdentity(
+            "2026-12-25T10:00:00.111Z"
+        )
+        val secondComment = BlinkNotificationTimelinePolicy.normalizedTimestampIdentity(
+            "2026-12-25T10:00:00.222Z"
+        )
+        val sameInstantDifferentOffset = BlinkNotificationTimelinePolicy.normalizedTimestampIdentity(
+            "2026-12-25T11:00:00.111+01:00"
+        )
+        assertFalse(firstComment == secondComment)
+        assertTrue(firstComment == sameInstantDifferentOffset)
+    }
+
+    @Test fun mirroredEventsWithEquivalentTimezoneTimestampsDeduplicate() {
+        assertTrue(
+            BlinkNotificationTimelinePolicy.isSameSocialEvent(
+                "author", "author", "LIKE", "LIKE",
+                "2026-12-25T10:00:00.100Z", "2026-12-25T11:00:00.900+01:00",
+                "post-1", "post-1", "post"
+            )
+        )
+        assertTrue(
+            BlinkNotificationTimelinePolicy.isSameSocialEvent(
+                "author", "author", "COMMENT", "COMMENT",
+                "2026-12-25T10:00:00.100Z", "2026-12-25T11:00:00.100+01:00",
+                "post-1", "post-1", "post"
+            )
+        )
+    }
 }

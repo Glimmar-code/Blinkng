@@ -69,12 +69,14 @@ import com.example.data.models.VerificationBadge
 import com.example.data.supabase.AdminAnnouncementDetail
 import com.example.data.supabase.AdminAnnouncementService
 import com.example.data.supabase.SupabaseService
+import com.example.util.TimeFormatters
 import com.example.ui.components.VerifiedMark
 import com.example.ui.components.BlinkVipMarkForUsername
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.Instant
@@ -127,6 +129,8 @@ fun ActivityScreen(
     onMarkAllRead: () -> Unit = {},
     onToggleRead: (ActivityItem) -> Unit = {},
     accountId: String = "",
+    openNotificationId: String? = null,
+    onOpenNotificationConsumed: (String) -> Unit = {},
 ) {
     var filter by remember(accountId) { mutableStateOf(NotificationCategory.ALL) }
     var viewMode by remember(accountId) { mutableStateOf(NotificationViewMode.ALL) }
@@ -136,6 +140,12 @@ fun ActivityScreen(
     var searchQuery by remember(accountId) { mutableStateOf("") }
     var showSavedUpdates by remember(accountId) { mutableStateOf(false) }
     val context = LocalContext.current
+    val notificationClock by produceState(Instant.now(), accountId) {
+        while (true) {
+            delay(60_000L)
+            value = Instant.now()
+        }
+    }
     var savedUpdates by remember(accountId) {
         mutableStateOf(BlinkOfflineAnnouncementCache.read(context, accountId))
     }
@@ -196,6 +206,61 @@ fun ActivityScreen(
             com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.belongsInActivityTimeline(it.targetType)
         }.filterNot { it.id in locallyArchivedIds }
     }
+
+    val handleNotificationTap: (ActivityItem) -> Unit = { tapped ->
+        if (!com.blinkng.shared.notification.BlinkNotificationPresentation.isOfficial(
+                tapped.targetType, tapped.eventType, tapped.action
+            )) {
+            onNotificationClick(tapped)
+        } else if (!adminMessageLoading) {
+            scope.launch {
+                adminMessageLoading = true
+                adminMessageError = null
+                (if (tapped.targetType.equals("system", true) ||
+                    tapped.eventType.equals("system", true)) {
+                    // Legacy official broadcasts have no campaign-detail row.
+                    // Their notification text is the authoritative message.
+                    Result.success<AdminAnnouncementDetail?>(null)
+                } else {
+                    announcementService.fetchForActivity(tapped.id)
+                }).onSuccess { detail ->
+                    if (detail != null) {
+                        selectedAdminMessage = detail
+                        if (tapped.isUnread) onToggleRead(tapped)
+                    } else {
+                        selectedAdminMessage = AdminAnnouncementDetail(
+                            activityId = tapped.id,
+                            notificationId = tapped.id.removePrefix("notification:"),
+                            campaignId = "",
+                            topic = tapped.action,
+                            subtopic = "",
+                            message = tapped.previewText
+                                .takeUnless { it.isNullOrBlank() || it.equals("Blink", ignoreCase = true) }
+                                ?: tapped.action,
+                            senderName = "BLINK",
+                            createdAt = tapped.rawTimestamp
+                        )
+                        if (tapped.isUnread) onToggleRead(tapped)
+                    }
+                }.onFailure {
+                    adminMessageError = it.message ?: "Couldn't open this Blink message."
+                }
+                adminMessageLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(openNotificationId, timelineActivities, adminMessageLoading) {
+        if (adminMessageLoading) return@LaunchedEffect
+        val requestedId = openNotificationId?.trim()?.takeIf { it.isNotBlank() }
+            ?: return@LaunchedEffect
+        val target = timelineActivities.firstOrNull { item ->
+            item.id == requestedId || item.id.removePrefix("notification:") == requestedId
+        } ?: return@LaunchedEffect
+
+        handleNotificationTap(target)
+        onOpenNotificationConsumed(requestedId)
+    }
     val unread = timelineActivities.count { it.isUnread }
     val compactToolbar = BlinkAdaptiveLayoutPolicy.compactToolbar(
         LocalConfiguration.current.screenWidthDp,
@@ -224,11 +289,15 @@ fun ActivityScreen(
         }
     }
     val sortedNotifications = remember(filtered, newestFirst) {
-        val chronological = compareBy<ActivityItem> { it.rawTimestamp }.thenBy { it.id }
+        val chronological = Comparator<ActivityItem> { left, right ->
+            val byTime = com.blinkng.shared.notification.BlinkNotificationTimelinePolicy
+                .compareTimestamps(left.rawTimestamp, right.rawTimestamp)
+            if (byTime != 0) byTime else left.id.compareTo(right.id)
+        }
         if (newestFirst) filtered.sortedWith(chronological.reversed())
         else filtered.sortedWith(chronological)
     }
-    val sections = remember(sortedNotifications, viewMode, newestFirst) {
+    val sections = remember(sortedNotifications, viewMode, newestFirst, notificationClock) {
         buildNotificationSections(sortedNotifications, viewMode, newestFirst)
     }
     val listState = rememberLazyListState()
@@ -399,7 +468,8 @@ fun ActivityScreen(
                     filter = filter,
                     onFilterChange = { filter = it },
                     viewMode = viewMode,
-                    onViewModeChange = { viewMode = it }
+                    onViewModeChange = { viewMode = it },
+                    activities = timelineActivities
                 )
             }
 
@@ -435,7 +505,7 @@ fun ActivityScreen(
             if (!isConnected) {
                 NotificationConnectionNotice()
             } else if (!errorMessage.isNullOrBlank() && activities.isNotEmpty()) {
-                NotificationRefreshNotice(onRefresh)
+                NotificationRefreshNotice(errorMessage, onRefresh)
             }
 
             when {
@@ -485,7 +555,11 @@ fun ActivityScreen(
                                 onToggleRead = { onToggleRead(item) }
                             ) {
                                 NotificationCard(
-                                    item = item,
+                                    item = item.copy(
+                                        time = item.rawTimestamp.takeIf { it.isNotBlank() }
+                                            ?.let { TimeFormatters.relativeOrDate(it, notificationClock) }
+                                            ?: item.time
+                                    ),
                                     profile = actorProfiles[item.user],
                                     onProfileClick = onProfileClick,
                                     onArchive = if (item.id.startsWith("notification:")) {
@@ -520,46 +594,7 @@ fun ActivityScreen(
                                             }
                                         }
                                     } else null,
-                                    onNotificationClick = { tapped ->
-                                        if (!com.blinkng.shared.notification.BlinkNotificationPresentation.isOfficial(
-                                                tapped.targetType, tapped.eventType, tapped.action
-                                            )) {
-                                            onNotificationClick(tapped)
-                                        } else if (!adminMessageLoading) {
-                                            scope.launch {
-                                                adminMessageLoading = true
-                                                adminMessageError = null
-                                                (if (tapped.targetType.equals("system", true)) {
-                                                    Result.success<AdminAnnouncementDetail?>(null)
-                                                } else {
-                                                    announcementService.fetchForActivity(tapped.id)
-                                                }).onSuccess { detail ->
-                                                        if (detail != null) {
-                                                            selectedAdminMessage = detail
-                                                            if (tapped.isUnread) onToggleRead(tapped)
-                                                        } else {
-                                                            // Ordinary notices may not belong to admin campaigns.
-                                                            selectedAdminMessage = AdminAnnouncementDetail(
-                                                                activityId = tapped.id,
-                                                                notificationId = tapped.id.removePrefix("notification:"),
-                                                                campaignId = "",
-                                                                topic = tapped.action,
-                                                                subtopic = "",
-                                                                message = tapped.previewText.orEmpty().ifBlank { tapped.action },
-                                                                senderName = "BLINK",
-                                                                createdAt = tapped.rawTimestamp
-                                                            )
-                                                            if (tapped.isUnread) onToggleRead(tapped)
-                                                        }
-                                                    }
-                                                    .onFailure {
-                                                        adminMessageError = it.message
-                                                            ?: "Couldn't open this Blink message."
-                                                    }
-                                                adminMessageLoading = false
-                                            }
-                                        }
-                                    }
+                                    onNotificationClick = { tapped -> handleNotificationTap(tapped) }
                                 )
                             }
                         }
@@ -594,7 +629,8 @@ private fun NotificationControls(
     filter: NotificationCategory,
     onFilterChange: (NotificationCategory) -> Unit,
     viewMode: NotificationViewMode,
-    onViewModeChange: (NotificationViewMode) -> Unit
+    onViewModeChange: (NotificationViewMode) -> Unit,
+    activities: List<ActivityItem>
 ) {
     Column {
         Row(
@@ -604,7 +640,7 @@ private fun NotificationControls(
             NotificationViewMode.values().forEach { mode ->
                 FilterChip(
                     selected = viewMode == mode,
-                    onClick = { onViewModeChange(mode) },
+                    onClick = { onViewModeChange(mode); if (mode == NotificationViewMode.ALL) onFilterChange(NotificationCategory.ALL) },
                     label = { Text(mode.label, fontSize = 12.sp) }
                 )
             }
@@ -614,11 +650,30 @@ private fun NotificationControls(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(NotificationCategory.values()) { item ->
+            // "All" already lives in the All/Unread control above.
+            // Showing it again here duplicated the filter in the activity header.
+            items(NotificationCategory.values().filterNot { it == NotificationCategory.ALL }) { item ->
+                val unreadCount = activities.count { activity ->
+                    activity.isUnread && resolvedNotificationCategory(activity) == item
+                }
                 FilterChip(
                     selected = filter == item,
                     onClick = { onFilterChange(item) },
-                    label = { Text(item.label, fontSize = 12.sp) },
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(item.label, fontSize = 12.sp)
+                            if (unreadCount > 0) {
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    unreadCount.coerceAtMost(99).let { if (unreadCount > 99) "99+" else it.toString() },
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (filter == item) MaterialTheme.colorScheme.onSecondaryContainer
+                                        else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    },
                     leadingIcon = {
                         Icon(
                             filterIcon(item),
@@ -732,7 +787,7 @@ private fun NotificationConnectionNotice() {
 }
 
 @Composable
-private fun NotificationRefreshNotice(onRefresh: () -> Unit) {
+private fun NotificationRefreshNotice(message: String?, onRefresh: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -740,7 +795,7 @@ private fun NotificationRefreshNotice(onRefresh: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "Couldn't refresh. Showing recent activity.",
+            message?.takeIf { it.isNotBlank() } ?: "Couldn't refresh. Showing recent activity.",
             modifier = Modifier.weight(1f),
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant

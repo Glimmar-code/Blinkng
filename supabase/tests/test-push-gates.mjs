@@ -43,8 +43,17 @@ for (const file of backendFiles) {
     `Decode-only JWT subject remains in ${file}`);
   assert.ok(source.includes("pushPreferenceDecision(allowed, allowedError)"),
     `Push preferences can be bypassed in ${file}`);
-  assert.ok(source.includes('error: "notification_preferences_unavailable"'),
-    `Unknown preferences are not retried in ${file}`);
+  if (file === "../functions/send-push-notification/index.ts") {
+    // Group fan-out must continue for other members, but an unknown preference
+    // remains fail-closed and keeps this message retryable for that recipient.
+    assert.ok(source.includes('if (preference === "retry")'));
+    assert.ok(source.includes('failureDetails.push("notification_preferences_unavailable")'));
+    assert.ok(source.includes('if (preference === "skip")'));
+    assert.ok(source.includes('failedDevices++'));
+  } else {
+    assert.ok(source.includes('error: "notification_preferences_unavailable"'),
+      `Unknown preferences are not retried in ${file}`);
+  }
   assert.ok(source.includes('"dispatch_ledger_unavailable"') ||
       source.includes('"call_dispatch_ledger_unavailable"'),
     `Failed dispatch ledger must not send untracked push in ${file}`);
@@ -90,11 +99,18 @@ assert.equal(chatPushPreview("full", "Alice", "x".repeat(1500)).body.length, 120
 console.log("Recipient-side chat preview privacy: hidden, sender-only, full, unknown and truncation passed.");
 
 assert.ok(directMessage.includes('.from("user_chat_privacy")'),"Push must load authoritative recipient preview setting");
-assert.ok(directMessage.includes('error: "chat_preview_preferences_unavailable"'),"Unknown server preview preferences must not disclose content");
-assert.ok(directMessage.includes("message.content, senderAvatar, senderUsername, senderId"),
+assert.ok(
+  directMessage.includes('error: "chat_preview_preferences_unavailable"') ||
+    directMessage.includes('failureDetails.push("chat_preview_preferences_unavailable")'),
+  "Unknown server preview preferences must fail closed and remain retryable"
+);
+assert.ok(/message\.content,\s*senderAvatar,\s*senderUsername,\s*senderId/.test(directMessage),
   "Firebase push must sanitize sender identifiers along with message content");
 assert.ok(directMessage.includes("sender_id: preview.senderId,"),
   "Hidden-preview FCM data must not contain the raw sender ID");
 assert.ok(directMessage.includes("sender_username: preview.senderUsername,"),
   "Hidden-preview FCM data must not expose the raw username");
 assert.ok(!directMessage.includes('body: notificationBody'),'Firebase must not send an unchecked raw message body');
+
+// Run the group-specific push/routing contract in the migration-safety workflow too.
+await import("./group-message-push-fanout-contract.test.mjs");

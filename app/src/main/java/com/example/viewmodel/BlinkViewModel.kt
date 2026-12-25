@@ -1274,6 +1274,7 @@ private suspend fun restoreSupabaseSession() {
                 if (connectionRestored && _uiState.value.destination == AppDestination.MAIN) {
                     drainMessageOutbox()
                     prepareAuthenticatedStartup()
+                    if (_uiState.value.isActivityOpen) refreshNotifications()
                 }
             }
         }
@@ -2379,32 +2380,46 @@ private suspend fun restoreSupabaseSession() {
                                     if (_uiState.value.myProfile.id == before.myProfile.id &&
                                         notificationRefreshJob?.isActive != true &&
                                         olderNotificationJob?.isActive != true) {
-                                        activityHistoryCursor = page.activityCursor
-                                        canonicalHistoryCursor = page.notificationCursor
+                                        if (!page.activitySourceUnavailable) {
+                                            activityHistoryCursor = page.activityCursor
+                                        }
+                                        if (!page.notificationSourceUnavailable) {
+                                            canonicalHistoryCursor = page.notificationCursor
+                                        }
                                         _uiState.value = _uiState.value.copy(
-                                            activities = page.items,
+                                            activities = mergeAvailableNotificationSources(page, before.activities),
                                             activitiesLoading = false,
-                                            activitiesHasMore = page.hasMore,
+                                            activitiesHasMore = activityHistoryCursor != null || canonicalHistoryCursor != null,
                                             activitiesLoadingMore = false,
                                             activitiesError = page.warning
                                         )
-                                    } else {
+                                    } else if (_uiState.value.myProfile.id == before.myProfile.id &&
+                                        notificationRefreshJob?.isActive != true &&
+                                        olderNotificationJob?.isActive != true) {
                                         _uiState.value = _uiState.value.copy(activitiesLoading = false)
                                     }
                                 },
-                                { error ->
-                                    _uiState.value = _uiState.value.copy(
-                                        activitiesLoading = false,
-                                        activitiesError = "Couldn't load notifications. Please try again."
-                                    )
+                                { _ ->
+                                    if (_uiState.value.myProfile.id == before.myProfile.id &&
+                                        notificationRefreshJob?.isActive != true &&
+                                        olderNotificationJob?.isActive != true) {
+                                        _uiState.value = _uiState.value.copy(
+                                            activitiesLoading = false,
+                                            activitiesError = "Couldn't load notifications. Please try again."
+                                        )
+                                    }
                                 }
                             )
                         }
-                        .onFailure { error ->
-                            _uiState.value = _uiState.value.copy(
-                                activitiesLoading = false,
-                                activitiesError = "Couldn't load notifications. Please try again."
-                            )
+                        .onFailure { _ ->
+                            if (_uiState.value.myProfile.id == before.myProfile.id &&
+                                notificationRefreshJob?.isActive != true &&
+                                olderNotificationJob?.isActive != true) {
+                                _uiState.value = _uiState.value.copy(
+                                    activitiesLoading = false,
+                                    activitiesError = "Couldn't load notifications. Please try again."
+                                )
+                            }
                         }
 
                     val curUser = supabaseService.getCurrentUsername() ?: myProfile.username
@@ -3559,42 +3574,99 @@ private suspend fun restoreSupabaseSession() {
         if (open && _uiState.value.isOnline) refreshNotifications()
     }
 
+    private fun reconcileNotificationTimeline(items: List<ActivityItem>): List<ActivityItem> {
+        val unique = items.filter { it.id.isNotBlank() }.distinctBy { it.id }
+        val canonical = unique.filter { it.id.startsWith("notification:") }
+        val canonicalIds = canonical.mapNotNull { it.targetEntityId }.toSet()
+
+        return unique.filterNot { legacy ->
+            !legacy.id.startsWith("notification:") && (
+                com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.isOfficialMirror(
+                    legacy.targetType, legacy.targetEntityId, canonicalIds
+                ) || canonical.any { item ->
+                    com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.isSameSocialEvent(
+                        legacy.user, item.user, legacy.eventType, item.eventType,
+                        legacy.rawTimestamp, item.rawTimestamp,
+                        legacy.targetPostId, item.targetPostId, item.targetType
+                    )
+                }
+            )
+        }.sortedWith { left, right ->
+            val byTime = com.blinkng.shared.notification.BlinkNotificationTimelinePolicy
+                .compareTimestamps(right.rawTimestamp, left.rawTimestamp)
+            if (byTime != 0) byTime else right.id.compareTo(left.id)
+        }
+    }
+
+    private fun mergeAvailableNotificationSources(
+        page: SupabaseService.NotificationHistoryPage,
+        existing: List<ActivityItem>
+    ): List<ActivityItem> {
+        val retainedFromUnavailableSources = existing.filter { item ->
+            val isCanonical = item.id.startsWith("notification:")
+            com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.shouldRetainCachedItem(
+                isCanonicalNotification = isCanonical,
+                activitySourceUnavailable = page.activitySourceUnavailable,
+                notificationSourceUnavailable = page.notificationSourceUnavailable
+            )
+        }
+        return reconcileNotificationTimeline(page.items + retainedFromUnavailableSources)
+    }
+
     private var notificationRefreshJob: kotlinx.coroutines.Job? = null
     private var olderNotificationJob: kotlinx.coroutines.Job? = null
     private var activityHistoryCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor? = null
     private var canonicalHistoryCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor? = null
 
     fun refreshNotifications() {
-        if (notificationRefreshJob?.isActive == true || olderNotificationJob?.isActive == true) return
-        if (!_uiState.value.isOnline) {
-            _uiState.value = _uiState.value.copy(activitiesError = "You're offline. Showing saved activity.")
+        val before = _uiState.value
+        if (!before.isOnline) {
+            _uiState.value = before.copy(activitiesError = "You're offline. Showing saved activity.")
             return
         }
+
+        // A user-requested refresh is authoritative: cancel an older-page read and
+        // any previous refresh rather than silently ignoring the retry.
+        notificationRefreshJob?.cancel()
+        olderNotificationJob?.cancel()
+        val accountId = before.myProfile.id
+        _uiState.value = before.copy(
+            activitiesLoading = before.activities.isEmpty(),
+            activitiesLoadingMore = false,
+            activitiesError = null
+        )
+
         notificationRefreshJob = viewModelScope.launch {
-            val accountId = _uiState.value.myProfile.id
-            _uiState.value = _uiState.value.copy(
-                activitiesLoading = _uiState.value.activities.isEmpty(),
-                activitiesError = null
-            )
             supabaseService.fetchActivitiesPage().fold(
                 onSuccess = { page ->
-                    if (_uiState.value.myProfile.id != accountId) return@fold
-                    activityHistoryCursor = page.activityCursor
-                    canonicalHistoryCursor = page.notificationCursor
-                    _uiState.value = _uiState.value.copy(
-                        activities = page.items,
+                    val latest = _uiState.value
+                    if (latest.myProfile.id != accountId) return@fold
+
+                    if (!page.activitySourceUnavailable) {
+                        activityHistoryCursor = page.activityCursor
+                    }
+                    if (!page.notificationSourceUnavailable) {
+                        canonicalHistoryCursor = page.notificationCursor
+                    }
+                    // Preserve the cached rows belonging to either source while it is unavailable.
+                    _uiState.value = latest.copy(
+                        activities = mergeAvailableNotificationSources(page, latest.activities),
                         activitiesLoading = false,
-                        activitiesHasMore = page.hasMore,
+                        activitiesHasMore = activityHistoryCursor != null || canonicalHistoryCursor != null,
                         activitiesLoadingMore = false,
                         activitiesError = page.warning
                     )
                     persistExtendedCache()
                 },
                 onFailure = {
-                    _uiState.value = _uiState.value.copy(
-                        activitiesLoading = false,
-                        activitiesError = "Couldn't refresh notifications."
-                    )
+                    val latest = _uiState.value
+                    if (latest.myProfile.id == accountId) {
+                        _uiState.value = latest.copy(
+                            activitiesLoading = false,
+                            activitiesLoadingMore = false,
+                            activitiesError = "Couldn't refresh notifications."
+                        )
+                    }
                 }
             )
         }
@@ -3619,39 +3691,30 @@ private suspend fun restoreSupabaseSession() {
                 includeNotifications = notificationBefore != null
             ).fold(
                 onSuccess = { page ->
-                    if (_uiState.value.myProfile.id != accountId) return@fold
-                    activityHistoryCursor = page.activityCursor
-                    canonicalHistoryCursor = page.notificationCursor
-                    val combined = (_uiState.value.activities + page.items)
-                        .distinctBy { it.id }
-                        .sortedByDescending { it.rawTimestamp }
-                    val canonical = combined.filter { it.id.startsWith("notification:") }
-                    val canonicalIds = canonical.mapNotNull { it.targetEntityId }.toSet()
-                    val reconciled = combined.filterNot { legacy ->
-                        !legacy.id.startsWith("notification:") &&
-                            (com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.isOfficialMirror(
-                                legacy.targetType, legacy.targetEntityId, canonicalIds
-                            ) || canonical.any { item ->
-                                com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.isSameSocialEvent(
-                                    legacy.user, item.user, legacy.eventType, item.eventType,
-                                    legacy.rawTimestamp, item.rawTimestamp,
-                                    legacy.targetPostId, item.targetPostId, item.targetType
-                                )
-                            })
+                    val latest = _uiState.value
+                    if (latest.myProfile.id != accountId) return@fold
+                    if (!page.activitySourceUnavailable) {
+                        activityHistoryCursor = page.activityCursor
                     }
-                    _uiState.value = _uiState.value.copy(
-                        activities = reconciled,
-                        activitiesHasMore = page.hasMore,
+                    if (!page.notificationSourceUnavailable) {
+                        canonicalHistoryCursor = page.notificationCursor
+                    }
+                    _uiState.value = latest.copy(
+                        activities = mergeAvailableNotificationSources(page, latest.activities),
+                        activitiesHasMore = activityHistoryCursor != null || canonicalHistoryCursor != null,
                         activitiesLoadingMore = false,
                         activitiesError = page.warning
                     )
                     persistExtendedCache()
                 },
                 onFailure = {
-                    _uiState.value = _uiState.value.copy(
-                        activitiesLoadingMore = false,
-                        activitiesError = "Couldn't load older notifications."
-                    )
+                    val latest = _uiState.value
+                    if (latest.myProfile.id == accountId) {
+                        _uiState.value = latest.copy(
+                            activitiesLoadingMore = false,
+                            activitiesError = "Couldn't load older notifications."
+                        )
+                    }
                 }
             )
         }
@@ -5626,7 +5689,10 @@ private suspend fun restoreSupabaseSession() {
                 if (!activeOutboxIds.add(tempId)) return@launch
                 try {
                     chatRepository.sendGroupMessage(
-                        group.id, cleanText, tempId.removePrefix("temp_group_")
+                        group.id,
+                        cleanText,
+                        tempId.removePrefix("temp_group_"),
+                        replyToMessageId
                     ).fold(
                         onSuccess = { confirmed ->
                             withContext(Dispatchers.Main) {
@@ -6304,10 +6370,6 @@ private suspend fun restoreSupabaseSession() {
     }
 
     fun retrySendMessage(partnerUsername: String, failedMessage: ChatMessage) {
-        if (com.blinkng.shared.BlinkGroupRoute.conversationId(partnerUsername.trim()) != null) {
-            showToast("Refresh this group before retrying; delivery may already be complete.")
-            return
-        }
         if (failedMessage.id.startsWith("temp_attachment_")) {
             if (!pendingAttachments.containsKey(failedMessage.id)) {
                 restoreDurablePictureDrafts()
@@ -6326,16 +6388,31 @@ private suspend fun restoreSupabaseSession() {
             return
         }
         if (failedMessage.text.isBlank()) return
-        updateMessageStatusInState(partnerUsername, failedMessage.id, MessageStatus.SENDING)
+        val retryPartner = partnerUsername.trim().removePrefix("@")
+        if (!ChatMessageRetryPolicy.isSafeTextRetry(retryPartner, failedMessage.id)) {
+            showToast("Refresh this conversation before retrying this message.")
+            return
+        }
+        updateMessageStatusInState(retryPartner, failedMessage.id, MessageStatus.SENDING)
         persistConversations()
         viewModelScope.launch(Dispatchers.IO) {
             val pending = offlineContentStore.pendingOutbox(100).firstOrNull { it.localId == failedMessage.id }
             failedMessage.replyToMessageId?.takeIf { it.isNotBlank() }?.let { pendingReplyTargets[failedMessage.id] = it }
             if (pending == null) {
-                offlineContentStore.enqueueMessage(failedMessage.id, partnerUsername.trim(), failedMessage.text.trim())
+                offlineContentStore.enqueueMessage(
+                    failedMessage.id,
+                    retryPartner,
+                    failedMessage.text.trim(),
+                    failedMessage.replyToMessageId
+                )
             } else {
                 offlineContentStore.resetOutbox(failedMessage.id)
             }
+            // Re-arm durable delivery even when the previous WorkManager run has finished.
+            scheduleTextOutboxWorker(
+                supabaseService.getCurrentUserId().orEmpty(),
+                offlineContentStore.cachedOwnerUsername()
+            )
             drainMessageOutbox()
         }
     }
@@ -6351,7 +6428,10 @@ private suspend fun restoreSupabaseSession() {
                 val stableId = item.localId.removePrefix("temp_group_").removePrefix("temp_")
                 val groupId = com.blinkng.shared.BlinkGroupRoute.conversationId(item.receiverUsername)
                 val delivery = if (groupId != null) chatRepository.sendGroupMessage(
-                    groupId, item.content, stableId
+                    groupId,
+                    item.content,
+                    stableId,
+                    item.replyToMessageId
                 ) else chatRepository.sendMessage(
                     item.receiverUsername, item.content,
                     item.replyToMessageId ?: pendingReplyTargets[item.localId], stableId
@@ -7090,7 +7170,8 @@ private suspend fun restoreSupabaseSession() {
             targetMarketId = marketId,
             targetType = entityType.takeIf { it.isNotBlank() },
             targetEntityId = event.entityId.takeIf { it.isNotBlank() },
-            targetResourceId = event.entityId.takeIf { it.isNotBlank() }
+            targetResourceId = event.entityId.takeIf { it.isNotBlank() },
+            eventType = normalizedType
         )
 
         val semanticKey = notificationSemanticKey(activity)
@@ -7153,7 +7234,8 @@ private suspend fun restoreSupabaseSession() {
         item.targetPostId.orEmpty(),
         item.targetMarketId.orEmpty(),
         item.targetType.orEmpty().uppercase(),
-        item.rawTimestamp.trim().take(19)
+        item.eventType.orEmpty().uppercase(),
+        com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.normalizedTimestampIdentity(item.rawTimestamp)
     ).joinToString("|")
 
     private fun handleIncomingRealtimeNotification(event: RealtimeEvent.NotificationEvent) {
@@ -7201,7 +7283,8 @@ private suspend fun restoreSupabaseSession() {
             targetType = targetType,
             targetEntityId = event.id,
             targetResourceId = event.targetId.takeIf { it.isNotBlank() },
-            previewText = event.subText.takeIf { it.isNotBlank() }
+            previewText = event.subText.takeIf { it.isNotBlank() },
+            eventType = normalizedType
         )
 
         val semanticKey = notificationSemanticKey(activity)
@@ -7941,8 +8024,8 @@ private suspend fun restoreSupabaseSession() {
                 sellerUsername = p.username,
                 sellerAvatar = p.avatarUrl,
                 sellerName = p.fullName.ifBlank { p.username },
-                // Numbers are listing-public only when the seller explicitly enables
-                // the corresponding contact channel in the publishing form.
+                // Contact details become listing-public only when the seller
+                // explicitly enables the matching contact option.
                 sellerPhone = cleanPhone.takeIf { MarketContactChannel.PHONE in cleanContactOptions }.orEmpty(),
                 sellerWhatsapp = cleanWhatsapp.takeIf { MarketContactChannel.WHATSAPP in cleanContactOptions }.orEmpty(),
                 sellerIsVerified = p.activeVerificationBadge() != VerificationBadge.NONE,
@@ -8237,8 +8320,36 @@ private suspend fun restoreSupabaseSession() {
                 else "Seller draft saved securely.")
             } catch (failure: Exception) {
                 _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast(failure.message?.takeIf(String::isNotBlank)
-                    ?: "Seller application could not be saved. Check your connection and retry.")
+                val backendMessage = failure.message.orEmpty()
+                val normalizedMessage = backendMessage.lowercase()
+                val userMessage = when {
+                    "pgrst202" in normalizedMessage ||
+                        "schema cache" in normalizedMessage ||
+                        "save_market_seller_application" in normalizedMessage ->
+                        "Seller applications are temporarily unavailable. Your entries are still on this screen; please try again shortly."
+                    "incomplete_seller_application" in normalizedMessage ->
+                        "Complete the required store, location, category and fulfilment details before submitting."
+                    "verification_required_or_expired" in normalizedMessage ->
+                        "An active Blue or Gold BLINK verification is required before submitting. You can save a draft and renew verification first."
+                    "invalid_seller_phone" in normalizedMessage ->
+                        "Enter a valid phone number containing 10–15 digits."
+                    "invalid_seller_whatsapp" in normalizedMessage ->
+                        "Enter a valid WhatsApp number containing 10–15 digits."
+                    "phone_visibility_requires_number" in normalizedMessage ->
+                        "Add a phone number before making it visible to buyers."
+                    "whatsapp_visibility_requires_number" in normalizedMessage ->
+                        "Add a WhatsApp number before making it visible to buyers."
+                    "seller_already_approved" in normalizedMessage ->
+                        "Your store is already approved. Use your seller settings to update its details."
+                    "unable to resolve host" in normalizedMessage ||
+                        "timeout" in normalizedMessage ||
+                        "network" in normalizedMessage ||
+                        "connection" in normalizedMessage ->
+                        "We couldn't reach BLINK. Your entries are still on this screen; check your connection and retry."
+                    else ->
+                        "We couldn't save your seller application. Your entries are still on this screen; please try again."
+                }
+                showToast(userMessage)
                 Log.w(TAG, "MARKET_APPLICATION_SAVE failed", failure)
             }
         }
