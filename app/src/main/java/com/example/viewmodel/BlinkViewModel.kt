@@ -2135,6 +2135,8 @@ private suspend fun restoreSupabaseSession() {
             if (!_uiState.value.isOnline) {
                 _uiState.value = _uiState.value.copy(
                     isFeedLoading = false,
+                    isLoadingReels = false,
+                    isLoadingFollowing = false,
                     isRefreshingContent = false,
                     isSyncingContent = false,
                     isLiveSupabaseConnected = false
