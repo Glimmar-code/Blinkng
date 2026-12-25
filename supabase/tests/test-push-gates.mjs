@@ -100,7 +100,7 @@ console.log("Recipient-side chat preview privacy: hidden, sender-only, full, unk
 
 assert.ok(directMessage.includes('.from("user_chat_privacy")'),"Push must load authoritative recipient preview setting");
 assert.ok(directMessage.includes('error: "chat_preview_preferences_unavailable"'),"Unknown server preview preferences must not disclose content");
-assert.ok(directMessage.includes("message.content, senderAvatar, senderUsername, senderId"),
+assert.ok(/message\.content,\\s*senderAvatar,\\s*senderUsername,\\s*senderId/.test(directMessage),
   "Firebase push must sanitize sender identifiers along with message content");
 assert.ok(directMessage.includes("sender_id: preview.senderId,"),
   "Hidden-preview FCM data must not contain the raw sender ID");
