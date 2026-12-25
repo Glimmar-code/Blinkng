@@ -2105,7 +2105,11 @@ fun getCurrentUserId(): String? {
         parseFeedPost(mapped).copy(isLiked = liked, isBookmarked = bookmarked)
     }
 
-    private suspend fun recordFeedImpressions(items: JSONArray, sessionId: String) {
+    /**
+     * Impression analytics are best-effort and must not sit on the feed's first-paint path.
+     * Dispatch through OkHttp's async queue; a temporary telemetry failure never delays posts.
+     */
+    private fun recordFeedImpressions(items: JSONArray, sessionId: String) {
         val postIds = JSONArray()
         val reelIds = JSONArray()
         for (index in 0 until items.length()) {
@@ -2114,26 +2118,35 @@ fun getCurrentUserId(): String? {
             if (!isValidUuid(id)) continue
             if (item.optBoolean("is_reel")) reelIds.put(id) else postIds.put(id)
         }
-        suspend fun send(surface: String, ids: JSONArray) {
+
+        fun send(surface: String, ids: JSONArray) {
             if (ids.length() == 0) return
             runCatching {
                 val body = JSONObject()
                     .put("p_surface", surface)
                     .put("p_post_ids", ids)
                     .put("p_session_id", sessionId)
-                executeRequest(
-                    newRequestBuilder("/rest/v1/rpc/record_feed_impressions", authenticated = true)
-                        .addHeader("Content-Type", "application/json")
-                        .addHeader("Cache-Control", "no-cache, no-store")
-                        .post(body.toString().toRequestBody(jsonMediaType))
-                        .build()
-                ).use { response ->
-                    if (!response.isSuccessful) {
-                        Log.w(TAG, "FEED_IMPRESSIONS failed status=${response.code} body=${response.body?.string().orEmpty().take(300)}")
+                val request = newRequestBuilder("/rest/v1/rpc/record_feed_impressions", authenticated = true)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Cache-Control", "no-cache, no-store")
+                    .post(body.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(request).enqueue(object : okhttp3.Callback {
+                    override fun onFailure(call: okhttp3.Call, error: java.io.IOException) {
+                        Log.w(TAG, "FEED_IMPRESSIONS $surface delivery failed", error)
                     }
-                }
-            }.onFailure { Log.w(TAG, "FEED_IMPRESSIONS exception", it) }
+
+                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                        response.use {
+                            if (!it.isSuccessful) {
+                                Log.w(TAG, "FEED_IMPRESSIONS $surface failed status=${it.code}")
+                            }
+                        }
+                    }
+                })
+            }.onFailure { Log.w(TAG, "FEED_IMPRESSIONS $surface queue failed", it) }
         }
+
         send("feed", postIds)
         send("reels", reelIds)
     }
