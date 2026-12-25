@@ -127,6 +127,8 @@ fun ActivityScreen(
     onMarkAllRead: () -> Unit = {},
     onToggleRead: (ActivityItem) -> Unit = {},
     accountId: String = "",
+    openNotificationId: String? = null,
+    onOpenNotificationConsumed: (String) -> Unit = {},
 ) {
     var filter by remember(accountId) { mutableStateOf(NotificationCategory.ALL) }
     var viewMode by remember(accountId) { mutableStateOf(NotificationViewMode.ALL) }
@@ -195,6 +197,60 @@ fun ActivityScreen(
         activities.filter {
             com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.belongsInActivityTimeline(it.targetType)
         }.filterNot { it.id in locallyArchivedIds }
+    }
+
+    val handleNotificationTap: (ActivityItem) -> Unit = { tapped ->
+        if (!com.blinkng.shared.notification.BlinkNotificationPresentation.isOfficial(
+                tapped.targetType, tapped.eventType, tapped.action
+            )) {
+            onNotificationClick(tapped)
+        } else if (!adminMessageLoading) {
+            scope.launch {
+                adminMessageLoading = true
+                adminMessageError = null
+                (if (tapped.targetType.equals("system", true) ||
+                    tapped.eventType.equals("system", true)) {
+                    // Legacy official broadcasts have no campaign-detail row.
+                    // Their notification text is the authoritative message.
+                    Result.success<AdminAnnouncementDetail?>(null)
+                } else {
+                    announcementService.fetchForActivity(tapped.id)
+                }).onSuccess { detail ->
+                    if (detail != null) {
+                        selectedAdminMessage = detail
+                        if (tapped.isUnread) onToggleRead(tapped)
+                    } else {
+                        selectedAdminMessage = AdminAnnouncementDetail(
+                            activityId = tapped.id,
+                            notificationId = tapped.id.removePrefix("notification:"),
+                            campaignId = "",
+                            topic = tapped.action,
+                            subtopic = "",
+                            message = tapped.previewText
+                                .takeUnless { it.isNullOrBlank() || it.equals("Blink", ignoreCase = true) }
+                                ?: tapped.action,
+                            senderName = "BLINK",
+                            createdAt = tapped.rawTimestamp
+                        )
+                        if (tapped.isUnread) onToggleRead(tapped)
+                    }
+                }.onFailure {
+                    adminMessageError = it.message ?: "Couldn't open this Blink message."
+                }
+                adminMessageLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(openNotificationId, timelineActivities) {
+        val requestedId = openNotificationId?.trim()?.takeIf { it.isNotBlank() }
+            ?: return@LaunchedEffect
+        val target = timelineActivities.firstOrNull { item ->
+            item.id == requestedId || item.id.removePrefix("notification:") == requestedId
+        } ?: return@LaunchedEffect
+
+        handleNotificationTap(target)
+        onOpenNotificationConsumed(requestedId)
     }
     val unread = timelineActivities.count { it.isUnread }
     val compactToolbar = BlinkAdaptiveLayoutPolicy.compactToolbar(
@@ -521,51 +577,7 @@ fun ActivityScreen(
                                             }
                                         }
                                     } else null,
-                                    onNotificationClick = { tapped ->
-                                        if (!com.blinkng.shared.notification.BlinkNotificationPresentation.isOfficial(
-                                                tapped.targetType, tapped.eventType, tapped.action
-                                            )) {
-                                            onNotificationClick(tapped)
-                                        } else if (!adminMessageLoading) {
-                                            scope.launch {
-                                                adminMessageLoading = true
-                                                adminMessageError = null
-                                                (if (tapped.targetType.equals("system", true) ||
-                                                    tapped.eventType.equals("system", true)) {
-                                                    // Legacy official broadcasts have no campaign-detail row.
-                                                    // Their notification text is the authoritative message.
-                                                    Result.success<AdminAnnouncementDetail?>(null)
-                                                } else {
-                                                    announcementService.fetchForActivity(tapped.id)
-                                                }).onSuccess { detail ->
-                                                        if (detail != null) {
-                                                            selectedAdminMessage = detail
-                                                            if (tapped.isUnread) onToggleRead(tapped)
-                                                        } else {
-                                                            // Ordinary notices may not belong to admin campaigns.
-                                                            selectedAdminMessage = AdminAnnouncementDetail(
-                                                                activityId = tapped.id,
-                                                                notificationId = tapped.id.removePrefix("notification:"),
-                                                                campaignId = "",
-                                                                topic = tapped.action,
-                                                                subtopic = "",
-                                                                message = tapped.previewText
-                                                                    .takeUnless { it.isNullOrBlank() || it.equals("Blink", ignoreCase = true) }
-                                                                    ?: tapped.action,
-                                                                senderName = "BLINK",
-                                                                createdAt = tapped.rawTimestamp
-                                                            )
-                                                            if (tapped.isUnread) onToggleRead(tapped)
-                                                        }
-                                                    }
-                                                    .onFailure {
-                                                        adminMessageError = it.message
-                                                            ?: "Couldn't open this Blink message."
-                                                    }
-                                                adminMessageLoading = false
-                                            }
-                                        }
-                                    }
+                                    onNotificationClick = { tapped -> handleNotificationTap(tapped) }
                                 )
                             }
                         }
