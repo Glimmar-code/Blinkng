@@ -37,6 +37,7 @@ import com.blinkng.shared.notification.BlinkAdminAnnouncementDraft
 import com.blinkng.shared.notification.BlinkAnnouncementAudience
 import com.blinkng.shared.notification.BlinkAnnouncementDelivery
 import com.example.data.supabase.AdminSupabaseService
+import com.example.data.supabase.AdminAnnouncementDeliveryAnalytics
 import com.example.data.supabase.AdminUserSummary
 import kotlinx.coroutines.launch
 
@@ -67,6 +68,22 @@ fun BlinkAdminAnnouncementManagerScreen(
     var confirmAll by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    var analyticsRows by remember { mutableStateOf<List<AdminAnnouncementDeliveryAnalytics>>(emptyList()) }
+    var analyticsLoading by remember { mutableStateOf(true) }
+    var analyticsError by remember { mutableStateOf<String?>(null) }
+
+    fun reloadAnalytics() {
+        scope.launch {
+            analyticsLoading = true
+            service.fetchAnnouncementDeliveryAnalytics()
+                .onSuccess { analyticsRows = it; analyticsError = null }
+                .onFailure { analyticsError = it.message ?: "Couldn't load delivery analytics." }
+            analyticsLoading = false
+        }
+    }
+
+    LaunchedEffect(Unit) { reloadAnalytics() }
 
     val draft = BlinkAdminAnnouncementDraft(
         title = title,
@@ -174,6 +191,71 @@ fun BlinkAdminAnnouncementManagerScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
             )
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Recent delivery analytics", fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = ::reloadAnalytics, enabled = !analyticsLoading) {
+                    Text(if (analyticsLoading) "Refreshing…" else "Refresh")
+                }
+            }
+            when {
+                analyticsLoading && analyticsRows.isEmpty() -> Text(
+                    "Loading announcement delivery records…",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                analyticsError != null && analyticsRows.isEmpty() -> Text(
+                    "Delivery analytics unavailable: ${analyticsError}. Apply the analytics migration and retry.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                analyticsRows.isEmpty() -> Text(
+                    "No announcement history is available yet.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> analyticsRows.forEach { row ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(row.messagePreview, fontWeight = FontWeight.Medium)
+                        Text(
+                            row.createdAt ?: "Date unavailable",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        Text(
+                            "Recipients recorded: ${row.recipientCount} • Linked notifications: ${row.linkedNotificationCount}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (row.notificationTrackingAvailable) {
+                            Text(
+                                "Read: ${row.readCount} • Unread: ${row.unreadCount}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                "Push processing — complete: ${row.pushCompleteCount} • retry needed: ${row.pushFailedCount} • pending: ${row.pushPendingCount} • untracked: ${row.pushUntrackedCount}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            Text(
+                                "Legacy record: recipient total is preserved, but per-notification read and push tracking is not linked.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                }
+            }
+            Text(
+                "“Push complete” means the server dispatcher finished processing. It is not a confirmed handset receipt. Recipient identities, device tokens and raw provider errors are not shown here.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+            )
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -264,6 +346,7 @@ fun BlinkAdminAnnouncementManagerScreen(
                                 sending = false
                                 title = ""
                                 body = ""
+                                reloadAnalytics()
                                 onSent("Official in-app announcement delivered to $count users.")
                             }.onFailure {
                                 sending = false

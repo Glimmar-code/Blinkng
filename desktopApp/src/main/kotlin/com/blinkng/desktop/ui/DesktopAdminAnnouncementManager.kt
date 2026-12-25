@@ -62,6 +62,21 @@ fun DesktopAdminAnnouncementManager(
     var confirmEveryone by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var analyticsRows by remember { mutableStateOf(JSONArray()) }
+    var analyticsLoading by remember { mutableStateOf(true) }
+    var analyticsError by remember { mutableStateOf<String?>(null) }
+
+    fun reloadAnalytics() {
+        scope.launch {
+            analyticsLoading = true
+            runCatching { actions.adminAnnouncementDeliveryAnalytics() }
+                .onSuccess { analyticsRows = it; analyticsError = null }
+                .onFailure { analyticsError = it.message ?: "Couldn't load delivery analytics." }
+            analyticsLoading = false
+        }
+    }
+
+    LaunchedEffect(Unit) { reloadAnalytics() }
 
     val draft = BlinkAdminAnnouncementDraft(
         title = title,
@@ -130,6 +145,62 @@ fun DesktopAdminAnnouncementManager(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Recent delivery analytics", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = ::reloadAnalytics, enabled = !analyticsLoading) {
+                            Text(if (analyticsLoading) "Refreshing…" else "Refresh analytics")
+                        }
+                    }
+                    when {
+                        analyticsLoading && analyticsRows.length() == 0 -> Text(
+                            "Loading announcement delivery records…",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        analyticsError != null && analyticsRows.length() == 0 -> Text(
+                            "Delivery analytics unavailable: $analyticsError. Apply the analytics migration and retry.",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        analyticsRows.length() == 0 -> Text(
+                            "No announcement history is available yet.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        else -> {
+                            for (index in 0 until analyticsRows.length()) {
+                                val row = analyticsRows.optJSONObject(index) ?: continue
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(row.optString("message_preview"), fontWeight = FontWeight.Medium)
+                                    Text(row.optString("created_at", "Date unavailable"), style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        "Recipients recorded: ${row.optLong("recipient_count")} • Linked notifications: ${row.optLong("linked_notification_count")}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    if (row.optBoolean("notification_tracking_available", false)) {
+                                        Text(
+                                            "Read: ${row.optLong("read_count")} • Unread: ${row.optLong("unread_count")}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        Text(
+                                            "Push processing — complete: ${row.optLong("push_complete_count")} • retry needed: ${row.optLong("push_failed_count")} • pending: ${row.optLong("push_pending_count")} • untracked: ${row.optLong("push_untracked_count")}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    } else {
+                                        Text(
+                                            "Legacy record: recipient total is preserved, but per-notification read and push tracking is not linked.",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        "“Push complete” means the server dispatcher finished processing. It is not a confirmed handset receipt. Recipient identities, device tokens and raw provider errors are not shown here.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
             }
         }
     }
@@ -204,6 +275,7 @@ fun DesktopAdminAnnouncementManager(
                             }.onSuccess { delivered ->
                                 sending = false
                                 confirm = false
+                                reloadAnalytics()
                                 onSent("Official in-app announcement delivered to $delivered users.")
                             }.onFailure {
                                 sending = false
