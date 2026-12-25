@@ -5689,7 +5689,10 @@ private suspend fun restoreSupabaseSession() {
                 if (!activeOutboxIds.add(tempId)) return@launch
                 try {
                     chatRepository.sendGroupMessage(
-                        group.id, cleanText, tempId.removePrefix("temp_group_")
+                        group.id,
+                        cleanText,
+                        tempId.removePrefix("temp_group_"),
+                        replyToMessageId
                     ).fold(
                         onSuccess = { confirmed ->
                             withContext(Dispatchers.Main) {
@@ -6425,7 +6428,10 @@ private suspend fun restoreSupabaseSession() {
                 val stableId = item.localId.removePrefix("temp_group_").removePrefix("temp_")
                 val groupId = com.blinkng.shared.BlinkGroupRoute.conversationId(item.receiverUsername)
                 val delivery = if (groupId != null) chatRepository.sendGroupMessage(
-                    groupId, item.content, stableId
+                    groupId,
+                    item.content,
+                    stableId,
+                    item.replyToMessageId
                 ) else chatRepository.sendMessage(
                     item.receiverUsername, item.content,
                     item.replyToMessageId ?: pendingReplyTargets[item.localId], stableId
