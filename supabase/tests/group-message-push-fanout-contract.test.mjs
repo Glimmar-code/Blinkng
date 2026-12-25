@@ -134,5 +134,7 @@ assert.ok(edge.includes("verifiedNotificationActor(auth"));
 assert.ok(edge.includes("if (!isInternalRetry && message.sender_id !== authenticatedSenderId)"));
 assert.ok(edge.includes("previousAttempts >= 8"));
 assert.ok(edge.includes('reason: "attempt_limit"'));
+assert.ok(edge.includes("deleted_for_everyone"));
+assert.ok(edge.includes('skipped: "message_deleted"'));
 
 console.log("PASS group fan-out, group routing, quick replies and scheduled message-push recovery contracts");
