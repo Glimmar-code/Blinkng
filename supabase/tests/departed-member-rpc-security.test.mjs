@@ -91,6 +91,9 @@ test('departed members cannot read unread DMs or acknowledge delivery via privil
     );
     assert.equal(Number(departedRead.rows[0].changed), 0, 'Departed user cannot mark direct messages as read');
 
+    // Inspect the stored rows as the fixture owner; authenticated users only
+    // receive the security-definer RPC surface in this test schema.
+    await db.exec('reset role');
     const secretState = await db.query(
       "select is_read,delivered_at,read_at from public.messages where id='aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'"
     );
@@ -98,6 +101,7 @@ test('departed members cannot read unread DMs or acknowledge delivery via privil
     assert.equal(secretState.rows[0].delivered_at, null);
     assert.equal(secretState.rows[0].read_at, null);
 
+    await db.exec("set role authenticated");
     await db.exec("select set_config('request.jwt.claim.sub','33333333-3333-4333-8333-333333333333',false)");
 
     const activeUnread = await db.query(
@@ -120,6 +124,7 @@ test('departed members cannot read unread DMs or acknowledge delivery via privil
     );
     assert.equal(Number(activeRead.rows[0].changed), 1, 'Active participant can mark a direct message as read');
 
+    await db.exec('reset role');
     const activeState = await db.query(
       "select is_read,delivered_at,read_at from public.messages where id='bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb'"
     );
@@ -131,8 +136,6 @@ test('departed members cannot read unread DMs or acknowledge delivery via privil
       "select is_read from public.notifications where user_id='33333333-3333-4333-8333-333333333333'"
     );
     assert.equal(notificationState.rows[0].is_read, true);
-
-    await db.exec('reset role');
   } finally {
     await db.close();
   }

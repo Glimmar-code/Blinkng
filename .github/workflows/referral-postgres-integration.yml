@@ -67,6 +67,10 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261025190000_blink_group_invitation_requests.sql
       - name: Apply source-attributed viewability impression migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261025201000_referral_viewability_impressions.sql
+      - name: Apply group invitation recipient eligibility migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261225160000_group_invitation_recipient_eligibility.sql
+      - name: Apply group invitation expiry and revocation migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261225180000_group_invitation_expiry_revocation.sql
       - name: Pause temporary discovery during unresolved referral fraud review
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261026110000_referral_review_pauses_discovery_boost.sql
       - name: Verify one-referrer credit, RLS, privacy, duplicate prevention and recommendations

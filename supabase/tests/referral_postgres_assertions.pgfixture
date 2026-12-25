@@ -432,6 +432,8 @@ insert into public.profiles(id,username,full_name,university,onboarding_complete
 values ('00000000-0000-0000-0000-000000000007','delta','Delta','FUTA',true),
        ('00000000-0000-0000-0000-000000000008','epsilon','Epsilon','FUTA',true);
 update public.profiles set onboarding_completed=true where username='gamma';
+update public.profiles set onboarding_completed=false
+where id='00000000-0000-0000-0000-000000000008';
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
 set role authenticated;
 do $$
@@ -449,6 +451,19 @@ begin
     raise exception 'Private account was invited';
   exception when others then
     if SQLERRM='Private account was invited' then raise; end if;
+  end;
+  -- Direct admin invites must use the same privacy/onboarding gate as group creation.
+  begin
+    perform public.blink_group_invite(group_id,'00000000-0000-0000-0000-000000000005');
+    raise exception 'Private account received a direct group invitation';
+  exception when others then
+    if SQLERRM<>'GROUP_INVITEE_NOT_ELIGIBLE' then raise; end if;
+  end;
+  begin
+    perform public.blink_group_invite(group_id,'00000000-0000-0000-0000-000000000008');
+    raise exception 'Unonboarded account received a direct group invitation';
+  exception when others then
+    if SQLERRM<>'GROUP_INVITEE_NOT_ELIGIBLE' then raise; end if;
   end;
 end $$;
 reset role;
