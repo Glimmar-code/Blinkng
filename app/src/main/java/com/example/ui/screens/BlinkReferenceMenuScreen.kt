@@ -121,7 +121,7 @@ fun BlinkReferenceMenuScreen(
     val updateScope = rememberCoroutineScope()
 
     if (showReferGrow) {
-        BlinkReferGrowDialog(username = profile.username, onDismiss = { showReferGrow = false })
+        BlinkReferralCentreScreen(username = profile.username, onDismiss = { showReferGrow = false })
     }
 
     BackHandler {
