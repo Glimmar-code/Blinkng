@@ -1272,6 +1272,7 @@ private suspend fun restoreSupabaseSession() {
                 if (connectionRestored && _uiState.value.destination == AppDestination.MAIN) {
                     drainMessageOutbox()
                     prepareAuthenticatedStartup()
+                    if (_uiState.value.isActivityOpen) refreshNotifications()
                 }
             }
         }
@@ -2378,11 +2379,18 @@ private suspend fun restoreSupabaseSession() {
                                         notificationRefreshJob?.isActive != true &&
                                         olderNotificationJob?.isActive != true) {
                                         activityHistoryCursor = page.activityCursor
-                                        canonicalHistoryCursor = page.notificationCursor
+                                        if (!page.notificationSourceUnavailable) {
+                                            canonicalHistoryCursor = page.notificationCursor
+                                        }
+                                        val retainedCanonical = if (page.notificationSourceUnavailable) {
+                                            before.activities.filter { it.id.startsWith("notification:") }
+                                        } else {
+                                            emptyList()
+                                        }
                                         _uiState.value = _uiState.value.copy(
-                                            activities = page.items,
+                                            activities = reconcileNotificationTimeline(page.items + retainedCanonical),
                                             activitiesLoading = false,
-                                            activitiesHasMore = page.hasMore,
+                                            activitiesHasMore = activityHistoryCursor != null || canonicalHistoryCursor != null,
                                             activitiesLoadingMore = false,
                                             activitiesError = page.warning
                                         )
@@ -3557,42 +3565,86 @@ private suspend fun restoreSupabaseSession() {
         if (open && _uiState.value.isOnline) refreshNotifications()
     }
 
+    private fun reconcileNotificationTimeline(items: List<ActivityItem>): List<ActivityItem> {
+        val unique = items.filter { it.id.isNotBlank() }.distinctBy { it.id }
+        val canonical = unique.filter { it.id.startsWith("notification:") }
+        val canonicalIds = canonical.mapNotNull { it.targetEntityId }.toSet()
+
+        return unique.filterNot { legacy ->
+            !legacy.id.startsWith("notification:") && (
+                com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.isOfficialMirror(
+                    legacy.targetType, legacy.targetEntityId, canonicalIds
+                ) || canonical.any { item ->
+                    com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.isSameSocialEvent(
+                        legacy.user, item.user, legacy.eventType, item.eventType,
+                        legacy.rawTimestamp, item.rawTimestamp,
+                        legacy.targetPostId, item.targetPostId, item.targetType
+                    )
+                }
+            )
+        }.sortedWith(
+            compareByDescending<ActivityItem> { it.rawTimestamp }.thenByDescending { it.id }
+        )
+    }
+
     private var notificationRefreshJob: kotlinx.coroutines.Job? = null
     private var olderNotificationJob: kotlinx.coroutines.Job? = null
     private var activityHistoryCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor? = null
     private var canonicalHistoryCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor? = null
 
     fun refreshNotifications() {
-        if (notificationRefreshJob?.isActive == true || olderNotificationJob?.isActive == true) return
-        if (!_uiState.value.isOnline) {
-            _uiState.value = _uiState.value.copy(activitiesError = "You're offline. Showing saved activity.")
+        val before = _uiState.value
+        if (!before.isOnline) {
+            _uiState.value = before.copy(activitiesError = "You're offline. Showing saved activity.")
             return
         }
+
+        // A user-requested refresh is authoritative: cancel an older-page read and
+        // any previous refresh rather than silently ignoring the retry.
+        notificationRefreshJob?.cancel()
+        olderNotificationJob?.cancel()
+        val accountId = before.myProfile.id
+        _uiState.value = before.copy(
+            activitiesLoading = before.activities.isEmpty(),
+            activitiesLoadingMore = false,
+            activitiesError = null
+        )
+
         notificationRefreshJob = viewModelScope.launch {
-            val accountId = _uiState.value.myProfile.id
-            _uiState.value = _uiState.value.copy(
-                activitiesLoading = _uiState.value.activities.isEmpty(),
-                activitiesError = null
-            )
             supabaseService.fetchActivitiesPage().fold(
                 onSuccess = { page ->
-                    if (_uiState.value.myProfile.id != accountId) return@fold
+                    val latest = _uiState.value
+                    if (latest.myProfile.id != accountId) return@fold
+
                     activityHistoryCursor = page.activityCursor
-                    canonicalHistoryCursor = page.notificationCursor
-                    _uiState.value = _uiState.value.copy(
-                        activities = page.items,
+                    if (!page.notificationSourceUnavailable) {
+                        canonicalHistoryCursor = page.notificationCursor
+                    }
+                    // A temporary notifications-endpoint outage must not erase the
+                    // last successfully loaded canonical notifications from the inbox.
+                    val retainedCanonical = if (page.notificationSourceUnavailable) {
+                        latest.activities.filter { it.id.startsWith("notification:") }
+                    } else {
+                        emptyList()
+                    }
+                    _uiState.value = latest.copy(
+                        activities = reconcileNotificationTimeline(page.items + retainedCanonical),
                         activitiesLoading = false,
-                        activitiesHasMore = page.hasMore,
+                        activitiesHasMore = activityHistoryCursor != null || canonicalHistoryCursor != null,
                         activitiesLoadingMore = false,
                         activitiesError = page.warning
                     )
                     persistExtendedCache()
                 },
                 onFailure = {
-                    _uiState.value = _uiState.value.copy(
-                        activitiesLoading = false,
-                        activitiesError = "Couldn't refresh notifications."
-                    )
+                    val latest = _uiState.value
+                    if (latest.myProfile.id == accountId) {
+                        _uiState.value = latest.copy(
+                            activitiesLoading = false,
+                            activitiesLoadingMore = false,
+                            activitiesError = "Couldn't refresh notifications."
+                        )
+                    }
                 }
             )
         }
@@ -3617,39 +3669,28 @@ private suspend fun restoreSupabaseSession() {
                 includeNotifications = notificationBefore != null
             ).fold(
                 onSuccess = { page ->
-                    if (_uiState.value.myProfile.id != accountId) return@fold
+                    val latest = _uiState.value
+                    if (latest.myProfile.id != accountId) return@fold
                     activityHistoryCursor = page.activityCursor
-                    canonicalHistoryCursor = page.notificationCursor
-                    val combined = (_uiState.value.activities + page.items)
-                        .distinctBy { it.id }
-                        .sortedByDescending { it.rawTimestamp }
-                    val canonical = combined.filter { it.id.startsWith("notification:") }
-                    val canonicalIds = canonical.mapNotNull { it.targetEntityId }.toSet()
-                    val reconciled = combined.filterNot { legacy ->
-                        !legacy.id.startsWith("notification:") &&
-                            (com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.isOfficialMirror(
-                                legacy.targetType, legacy.targetEntityId, canonicalIds
-                            ) || canonical.any { item ->
-                                com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.isSameSocialEvent(
-                                    legacy.user, item.user, legacy.eventType, item.eventType,
-                                    legacy.rawTimestamp, item.rawTimestamp,
-                                    legacy.targetPostId, item.targetPostId, item.targetType
-                                )
-                            })
+                    if (!page.notificationSourceUnavailable) {
+                        canonicalHistoryCursor = page.notificationCursor
                     }
-                    _uiState.value = _uiState.value.copy(
-                        activities = reconciled,
-                        activitiesHasMore = page.hasMore,
+                    _uiState.value = latest.copy(
+                        activities = reconcileNotificationTimeline(latest.activities + page.items),
+                        activitiesHasMore = activityHistoryCursor != null || canonicalHistoryCursor != null,
                         activitiesLoadingMore = false,
                         activitiesError = page.warning
                     )
                     persistExtendedCache()
                 },
                 onFailure = {
-                    _uiState.value = _uiState.value.copy(
-                        activitiesLoadingMore = false,
-                        activitiesError = "Couldn't load older notifications."
-                    )
+                    val latest = _uiState.value
+                    if (latest.myProfile.id == accountId) {
+                        _uiState.value = latest.copy(
+                            activitiesLoadingMore = false,
+                            activitiesError = "Couldn't load older notifications."
+                        )
+                    }
                 }
             )
         }
