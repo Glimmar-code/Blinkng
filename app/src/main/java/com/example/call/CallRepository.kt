@@ -30,6 +30,7 @@ class CallRepository {
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(4, TimeUnit.SECONDS)
         .writeTimeout(4, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.SECONDS)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -267,7 +268,8 @@ class CallRepository {
                         .url("$baseUrl/functions/v1/call-turn-credentials")
                         .post("{}".toRequestBody(jsonMediaType))
                 },
-                httpClient = turnClient
+                httpClient = turnClient,
+                refreshOnUnauthorized = false
             )
             response.use {
                 val body = it.body?.string().orEmpty()
@@ -331,7 +333,8 @@ class CallRepository {
 
     private suspend fun executeAuthorized(
         builder: () -> Request.Builder,
-        httpClient: OkHttpClient = client
+        httpClient: OkHttpClient = client,
+        refreshOnUnauthorized: Boolean = true
     ): okhttp3.Response {
         val firstToken = SupabaseService.accessToken()?.takeIf { it.isNotBlank() }
             ?: throw CallApiException("Your session has expired. Sign in again before calling.", 401)
@@ -348,6 +351,9 @@ class CallRepository {
         if (response.code != 401) return response
 
         response.close()
+        if (!refreshOnUnauthorized) {
+            throw CallApiException("Unable to obtain secure relay credentials. Sign in again if calling continues to fail.", 401)
+        }
         if (!refreshSession()) {
             throw CallApiException("Your session has expired. Sign in again before calling.", 401)
         }
