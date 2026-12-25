@@ -68,7 +68,8 @@ const activityScreen = fs.readFileSync(
   new URL('../../app/src/main/java/com/example/ui/screens/ActivityScreen.kt', import.meta.url),
   'utf8',
 );
-assert.match(activityScreen, /LaunchedEffect\(openNotificationId, timelineActivities\)/);
+assert.match(activityScreen, /LaunchedEffect\(openNotificationId, timelineActivities, adminMessageLoading\)/);
+assert.match(activityScreen, /if \(adminMessageLoading\) return@LaunchedEffect/);
 assert.match(activityScreen, /item\.id\.removePrefix\("notification:"\) == requestedId/);
 assert.match(edge, /\["mention", "comment", "reply", "admin", "security"\]\.includes\(type\)/);
 console.log('PASS announcement push tap-through, recipient inbox selection and Android priority contracts');
