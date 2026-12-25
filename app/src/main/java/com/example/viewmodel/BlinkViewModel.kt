@@ -78,6 +78,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -334,6 +336,8 @@ class BlinkViewModel(application: Application) : AndroidViewModel(application) {
     private val offlineContentStore = OfflineContentStore(appContext)
     private val networkMonitor = NetworkMonitor(appContext)
     private val syncMutex = Mutex()
+    // Collapse bursts of feed_posts realtime events into one bounded refresh request.
+    private val realtimeFeedRefreshRequests = Channel<Unit>(Channel.CONFLATED)
     private val cacheWriteMutex = Mutex()
     private val chatPrivacySaveMutex = Mutex()
     // CHAT_CACHE_RECONCILIATION_V1: stale async snapshots must never write after newer ones.
@@ -445,6 +449,23 @@ class BlinkViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { Log.w(TAG, "Offline cache pruning failed", it) }
         }
         viewModelScope.launch { realtimeManager.events.collect { handleRealtimeEvent(it) } }
+        viewModelScope.launch {
+            var lastRefreshStartedAt = 0L
+            for (ignored in realtimeFeedRefreshRequests) {
+                // Coalesce a burst of INSERT/UPDATE events before issuing REST reads.
+                delay(650L)
+                while (realtimeFeedRefreshRequests.tryReceive().isSuccess) Unit
+
+                val elapsed = SystemClock.elapsedRealtime()
+                val remainingCooldown = (1_800L - (elapsed - lastRefreshStartedAt)).coerceAtLeast(0L)
+                if (remainingCooldown > 0L) delay(remainingCooldown)
+                // A second burst may have arrived during the cooldown.
+                while (realtimeFeedRefreshRequests.tryReceive().isSuccess) Unit
+
+                lastRefreshStartedAt = SystemClock.elapsedRealtime()
+                refreshFeedsFromRealtime()
+            }
+        }
         viewModelScope.launch {
             BlinkWalletStore.balance.collectLatest { balance ->
                 if (balance != null && _uiState.value.blinkCoinBalance != balance) {
@@ -7064,9 +7085,9 @@ private suspend fun restoreSupabaseSession() {
                     persistExtendedCache()
                 }
             }
-            is RealtimeEvent.FeedPostEvent -> viewModelScope.launch {
-                val current = _uiState.value
+            is RealtimeEvent.FeedPostEvent -> {
                 if (event.eventType.equals("DELETE", ignoreCase = true)) {
+                    val current = _uiState.value
                     _uiState.value = current.copy(
                         posts = current.posts.filterNot { it.id == event.postId },
                         followingPosts = current.followingPosts.filterNot { it.id == event.postId },
@@ -7074,13 +7095,29 @@ private suspend fun restoreSupabaseSession() {
                         hiddenFeedPostIds = current.hiddenFeedPostIds + event.postId
                     )
                     persistCurrentFeed()
-                    return@launch
+                } else {
+                    realtimeFeedRefreshRequests.trySend(Unit)
                 }
+            }
+        }
+    }
 
-                // Timeouts are independent for the For You and Following lanes.
-                // Preserve cached lists and do not cancel this realtime handler
-                // on ordinary HTTP/SQL failures. Keep coroutine cancellation intact.
-                val fresh = try {
+    /**
+     * Reconcile feed changes from a coalesced realtime notification.
+     * Keep cached rows on errors and never apply a response to a different account.
+     */
+    private suspend fun refreshFeedsFromRealtime() {
+        val start = _uiState.value
+        if (start.destination != AppDestination.MAIN ||
+            start.selectedTab != MainTab.HOME ||
+            !start.isOnline ||
+            start.myProfile.id.isBlank()
+        ) return
+        val accountId = start.myProfile.id
+
+        val (fresh, following) = coroutineScope {
+            val rankedRequest = async {
+                try {
                     postRepository.fetchFeed()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -7088,7 +7125,9 @@ private suspend fun restoreSupabaseSession() {
                     Log.w(TAG, "Realtime ranked refresh failed; retaining cached posts", error)
                     emptyList()
                 }
-                val following = try {
+            }
+            val followingRequest = async {
+                try {
                     postRepository.fetchFollowingFeed(limit = 30)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -7096,33 +7135,39 @@ private suspend fun restoreSupabaseSession() {
                     Log.w(TAG, "Realtime Following refresh failed; retaining cached posts", error)
                     emptyList()
                 }
-                val latest = _uiState.value
-                val muted = latest.mutedUsers
-
-                if (fresh.isNotEmpty() || following.isNotEmpty()) {
-                    val freshPosts = fresh.filter {
-                        it.videoUrl.isNullOrBlank() &&
-                            !it.isReel &&
-                            it.author.lowercase() !in muted
-                    }
-                    val freshReels = fresh.filter {
-                        !it.videoUrl.isNullOrBlank() &&
-                            it.author.lowercase() !in muted
-                    }
-                    _uiState.value = latest.copy(
-                        posts = if (freshPosts.isNotEmpty()) reconcileRefreshedFeed(latest.posts, freshPosts) else latest.posts,
-                        followingPosts = if (following.isNotEmpty())
-                reconcileFollowingChronologicalPage(latest.followingPosts, following, 30, FeedPost::id)
-                else latest.followingPosts,
-                        reels = if (freshReels.isNotEmpty()) reconcileRefreshedFeed(latest.reels, freshReels) else latest.reels
-                    )
-                    persistCurrentFeed()
-                }
             }
+            rankedRequest.await() to followingRequest.await()
+        }
+
+        val latest = _uiState.value
+        if (latest.myProfile.id != accountId ||
+            latest.destination != AppDestination.MAIN ||
+            latest.selectedTab != MainTab.HOME
+        ) return
+
+        val muted = latest.mutedUsers
+        if (fresh.isNotEmpty() || following.isNotEmpty()) {
+            val freshPosts = fresh.filter {
+                it.videoUrl.isNullOrBlank() &&
+                    !it.isReel &&
+                    it.author.lowercase() !in muted
+            }
+            val freshReels = fresh.filter {
+                !it.videoUrl.isNullOrBlank() &&
+                    it.author.lowercase() !in muted
+            }
+            _uiState.value = latest.copy(
+                posts = if (freshPosts.isNotEmpty()) reconcileRefreshedFeed(latest.posts, freshPosts) else latest.posts,
+                followingPosts = if (following.isNotEmpty()) {
+                    reconcileFollowingChronologicalPage(latest.followingPosts, following, 30, FeedPost::id)
+                } else latest.followingPosts,
+                reels = if (freshReels.isNotEmpty()) reconcileRefreshedFeed(latest.reels, freshReels) else latest.reels
+            )
+            persistCurrentFeed()
         }
     }
 
-    private fun handleIncomingRealtimeActivity(event: RealtimeEvent.ActivityEvent) {
+
         if (!event.eventType.equals("INSERT", ignoreCase = true) || event.isRead || event.id.isBlank()) return
 
         val state = _uiState.value
