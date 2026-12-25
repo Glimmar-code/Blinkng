@@ -43,8 +43,17 @@ for (const file of backendFiles) {
     `Decode-only JWT subject remains in ${file}`);
   assert.ok(source.includes("pushPreferenceDecision(allowed, allowedError)"),
     `Push preferences can be bypassed in ${file}`);
-  assert.ok(source.includes('error: "notification_preferences_unavailable"'),
-    `Unknown preferences are not retried in ${file}`);
+  if (file === "../functions/send-push-notification/index.ts") {
+    // Group fan-out must continue for other members, but an unknown preference
+    // remains fail-closed and keeps this message retryable for that recipient.
+    assert.ok(source.includes('if (preference === "retry")'));
+    assert.ok(source.includes('failureDetails.push("notification_preferences_unavailable")'));
+    assert.ok(source.includes('if (preference === "skip")'));
+    assert.ok(source.includes('failedDevices++'));
+  } else {
+    assert.ok(source.includes('error: "notification_preferences_unavailable"'),
+      `Unknown preferences are not retried in ${file}`);
+  }
   assert.ok(source.includes('"dispatch_ledger_unavailable"') ||
       source.includes('"call_dispatch_ledger_unavailable"'),
     `Failed dispatch ledger must not send untracked push in ${file}`);
