@@ -8221,8 +8221,36 @@ private suspend fun restoreSupabaseSession() {
                 else "Seller draft saved securely.")
             } catch (failure: Exception) {
                 _uiState.value = _uiState.value.copy(isSellerActivationLoading = false)
-                showToast(failure.message?.takeIf(String::isNotBlank)
-                    ?: "Seller application could not be saved. Check your connection and retry.")
+                val backendMessage = failure.message.orEmpty()
+                val normalizedMessage = backendMessage.lowercase()
+                val userMessage = when {
+                    "pgrst202" in normalizedMessage ||
+                        "schema cache" in normalizedMessage ||
+                        "save_market_seller_application" in normalizedMessage ->
+                        "Seller applications are temporarily unavailable. Your entries are still on this screen; please try again shortly."
+                    "incomplete_seller_application" in normalizedMessage ->
+                        "Complete the required store, location, category and fulfilment details before submitting."
+                    "verification_required_or_expired" in normalizedMessage ->
+                        "An active Blue or Gold BLINK verification is required before submitting. You can save a draft and renew verification first."
+                    "invalid_seller_phone" in normalizedMessage ->
+                        "Enter a valid phone number containing 10–15 digits."
+                    "invalid_seller_whatsapp" in normalizedMessage ->
+                        "Enter a valid WhatsApp number containing 10–15 digits."
+                    "phone_visibility_requires_number" in normalizedMessage ->
+                        "Add a phone number before making it visible to buyers."
+                    "whatsapp_visibility_requires_number" in normalizedMessage ->
+                        "Add a WhatsApp number before making it visible to buyers."
+                    "seller_already_approved" in normalizedMessage ->
+                        "Your store is already approved. Use your seller settings to update its details."
+                    "unable to resolve host" in normalizedMessage ||
+                        "timeout" in normalizedMessage ||
+                        "network" in normalizedMessage ||
+                        "connection" in normalizedMessage ->
+                        "We couldn't reach BLINK. Your entries are still on this screen; check your connection and retry."
+                    else ->
+                        "We couldn't save your seller application. Your entries are still on this screen; please try again."
+                }
+                showToast(userMessage)
                 Log.w(TAG, "MARKET_APPLICATION_SAVE failed", failure)
             }
         }
