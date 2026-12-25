@@ -604,7 +604,7 @@ private fun NotificationControls(
             NotificationViewMode.values().forEach { mode ->
                 FilterChip(
                     selected = viewMode == mode,
-                    onClick = { onViewModeChange(mode) },
+                    onClick = { onViewModeChange(mode); if (mode == NotificationViewMode.ALL) onFilterChange(NotificationCategory.ALL) },
                     label = { Text(mode.label, fontSize = 12.sp) }
                 )
             }
