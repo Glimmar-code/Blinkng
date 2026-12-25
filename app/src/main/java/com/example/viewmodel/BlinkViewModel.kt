@@ -2131,7 +2131,6 @@ private suspend fun restoreSupabaseSession() {
         if (syncJob?.isActive == true) return
 
         syncJob = viewModelScope.launch {
-            if (_uiState.value.isOnline) runCatching { chatRepository.ackPendingDeliveries() }
             if (!_uiState.value.isOnline) {
                 _uiState.value = _uiState.value.copy(
                     isFeedLoading = false,
@@ -2145,6 +2144,13 @@ private suspend fun restoreSupabaseSession() {
                     showToast("You're offline. Showing saved content.")
                 }
                 return@launch
+            }
+
+            // Message delivery acknowledgement is useful background work, but it
+            // must not serialize the first feed request behind another RPC.
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { chatRepository.ackPendingDeliveries() }
+                    .onFailure { Log.w(TAG, "Pending delivery acknowledgement failed", it) }
             }
 
             syncMutex.withLock {
@@ -2169,7 +2175,12 @@ private suspend fun restoreSupabaseSession() {
                 )
 
                 try {
-                    runCatching { supabaseService.setMyPresence(true) }
+                    // Presence is independent of feed content and should never
+                    // sit in front of the first ranked-post request.
+                    viewModelScope.launch(Dispatchers.IO) {
+                        runCatching { supabaseService.setMyPresence(true) }
+                            .onFailure { Log.w(TAG, "Presence update failed", it) }
+                    }
                     val activityPulsePolicyRequest = async {
                         runCatching { supabaseService.fetchActivityPulsePolicy() }
                             .onFailure { Log.w(TAG, "Activity pulse policy fetch failed", it) }
