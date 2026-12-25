@@ -45,12 +45,14 @@ Deno.serve(async (request: Request) => {
     console.error("message_rank_reward_outbox_failed", rankRewardsError.message);
   }
 
-  const [channelBacklog, activityBacklog] = await Promise.all([
+  const [channelBacklog, activityBacklog, messageBacklog] = await Promise.all([
     admin.rpc("blink_claim_channel_push_notifications", { p_limit: 40 }),
     admin.rpc("blink_claim_failed_activity_push_notifications", { p_limit: 40 }),
+    admin.rpc("blink_list_due_message_push_retries", { p_limit: 25 }),
   ]);
-  if (channelBacklog.error || activityBacklog.error ||
-      !Array.isArray(channelBacklog.data) || !Array.isArray(activityBacklog.data)) {
+  if (channelBacklog.error || activityBacklog.error || messageBacklog.error ||
+      !Array.isArray(channelBacklog.data) || !Array.isArray(activityBacklog.data) ||
+      !Array.isArray(messageBacklog.data)) {
     return reply({
       error: "Unable to query notification delivery backlog",
       rank_rewards_processed: Number(rankRewardsProcessed ?? 0),
@@ -115,6 +117,54 @@ Deno.serve(async (request: Request) => {
       stats.failed++;
     }
   }
+  // Failed direct/group message push deliveries use the original message row
+  // and the same internal edge dispatcher. Its sender is read from the database;
+  // this worker never supplies an actor ID. The message and per-device ledgers
+  // provide CAS/idempotency if two minute ticks overlap.
+  const messageStats = { checked: 0, retried: 0, settled: 0, failed: 0 };
+  for (const item of messageBacklog.data as Array<{ message_id: string }>) {
+    messageStats.checked++;
+    const messageId = String(item?.message_id ?? "");
+    if (!/^[a-f0-9-]{36}$/i.test(messageId)) {
+      messageStats.failed++;
+      continue;
+    }
+    try {
+      const response = await fetch(`${url}/functions/v1/send-push-notification`, {
+        method: "POST",
+        headers: {
+          apikey: serviceRole,
+          Authorization: `Bearer ${serviceRole}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ message_id: messageId }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const output = await response.json() as Record<string, unknown>;
+      const skipped = String(output.skipped ?? "");
+      if (output.ok === true && Number(output.failed ?? 0) === 0) {
+        if (Number(output.delivered ?? 0) > 0) messageStats.retried++;
+        else messageStats.settled++;
+      } else if ([
+        "already_sent",
+        "already_sending",
+        "concurrent_dispatch",
+        "no_active_recipients",
+        "attempt_limit",
+      ].includes(skipped)) {
+        // Another invocation owns the CAS, the message has already settled,
+        // there is no active audience, or the bounded retry budget is exhausted.
+        messageStats.settled++;
+      } else {
+        messageStats.failed++;
+      }
+    } catch {
+      // The dispatch ledger remains "sending"; the scheduler reclaims it after
+      // the three-minute lease expires. Never invent a sent acknowledgement.
+      messageStats.failed++;
+    }
+  }
+
   // The same minute worker drains Contest launch email outbox rows through
   // the existing Brevo worker. Service-role auth is server-only; clients never hold it.
   let email: Record<string, unknown> = { skipped: "not_attempted" };
@@ -136,5 +186,11 @@ Deno.serve(async (request: Request) => {
     email = { error: "email_worker_unavailable" };
   }
   // A retry is eligible only when the existing dispatch ledger allows it.
-  return reply({ ...stats, rank_rewards_processed: Number(rankRewardsProcessed ?? 0), email }, stats.failed && !stats.delivered && !stats.settled ? 503 : 200);
+  const totalFailures = stats.failed + messageStats.failed;
+  return reply({
+    ...stats,
+    message_push: messageStats,
+    rank_rewards_processed: Number(rankRewardsProcessed ?? 0),
+    email,
+  }, totalFailures && !stats.delivered && !stats.settled && !messageStats.retried && !messageStats.settled ? 503 : 200);
 });
