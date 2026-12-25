@@ -520,7 +520,7 @@ class DesktopRpcActions(private val client: DesktopSupabaseClient) {
         ) as? JSONArray ?: JSONArray()
     }
 
-    suspend fun adminSendInAppAnnouncement(
+    suspend fun adminSendAnnouncement(
         message: String,
         userId: String? = null,
         university: String? = null,

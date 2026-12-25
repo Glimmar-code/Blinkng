@@ -73,3 +73,23 @@ assert.match(activityScreen, /if \(adminMessageLoading\) return@LaunchedEffect/)
 assert.match(activityScreen, /item\.id\.removePrefix\("notification:"\) == requestedId/);
 assert.match(edge, /\["mention", "comment", "reply", "admin", "security"\]\.includes\(type\)/);
 console.log('PASS announcement push tap-through, recipient inbox selection and Android priority contracts');
+const draft = fs.readFileSync(
+  new URL('../../shared/src/main/kotlin/com/blinkng/shared/notification/BlinkAdminAnnouncementDraft.kt', import.meta.url),
+  'utf8',
+);
+assert.match(draft, /delivery: BlinkAnnouncementDelivery = BlinkAnnouncementDelivery\.BOTH/);
+assert.match(draft, /delivery == BlinkAnnouncementDelivery\.BOTH && !sendLater/);
+const androidComposer = fs.readFileSync(
+  new URL('../../app/src/main/java/com/example/ui/screens/BlinkAdminAnnouncementManagerScreen.kt', import.meta.url),
+  'utf8',
+);
+assert.match(androidComposer, /mutableStateOf\(BlinkAnnouncementDelivery\.BOTH\)/);
+assert.match(androidComposer, /service\.sendAnnouncement\(/);
+const desktopComposer = fs.readFileSync(
+  new URL('../../desktopApp/src/main/kotlin/com/blinkng/desktop/ui/DesktopAdminAnnouncementManager.kt', import.meta.url),
+  'utf8',
+);
+assert.match(desktopComposer, /mutableStateOf\(BlinkAnnouncementDelivery\.BOTH\)/);
+assert.match(desktopComposer, /actions\.adminSendAnnouncement\(/);
+assert.match(desktopComposer, /Channel: \\$\{delivery\.label\}/);
+console.log('PASS Android and Windows combined in-app + eligible-phone announcement composer contracts');
