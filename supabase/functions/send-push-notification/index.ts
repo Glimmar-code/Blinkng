@@ -343,7 +343,13 @@ Deno.serve(async (req) => {
   const recipientIds = [...new Set((participantRows ?? [])
     .map(row => String(row.user_id ?? "").trim())
     .filter(id => id && id !== senderId))];
-  if (recipientIds.length === 0) return json({ ok: true, skipped: "no_active_recipients" });
+  if (recipientIds.length === 0) {
+    const emptyAudienceClaim = await claimDispatch(admin, messageId);
+    if (emptyAudienceClaim.proceed) {
+      await finishDispatch(admin, messageId, emptyAudienceClaim.tracked, true, "no_active_recipients");
+    }
+    return json({ ok: true, skipped: "no_active_recipients" });
+  }
 
   const { data: sender, error: senderError } = await admin
     .from("profiles")
