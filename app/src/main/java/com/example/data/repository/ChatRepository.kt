@@ -564,10 +564,9 @@ class ChatRepository(
             require(clean.isNotEmpty() && clean.length <= 5000) {
                 "Messages must contain 1–5,000 characters."
             }
-            val validReplyId = replyToMessageId
-                ?.takeIf { id -> runCatching { java.util.UUID.fromString(id) }.isSuccess }
-            require(replyToMessageId.isNullOrBlank() || validReplyId != null) {
-                "Invalid group reply target."
+            val validReplyId = replyToMessageId?.takeIf { it.isNotBlank() }?.let { rawId ->
+                runCatching { java.util.UUID.fromString(rawId).toString() }
+                    .getOrElse { throw IllegalArgumentException("Invalid group reply target.") }
             }
             val raw = postAuthenticatedRpc(
                 "blink_send_group_text_idempotent",
