@@ -7110,6 +7110,7 @@ private suspend fun restoreSupabaseSession() {
         val start = _uiState.value
         if (start.destination != AppDestination.MAIN ||
             start.selectedTab != MainTab.HOME ||
+            start.feedSubTab !in 0..1 ||
             !start.isOnline ||
             start.myProfile.id.isBlank()
         ) return
@@ -7142,7 +7143,8 @@ private suspend fun restoreSupabaseSession() {
         val latest = _uiState.value
         if (latest.myProfile.id != accountId ||
             latest.destination != AppDestination.MAIN ||
-            latest.selectedTab != MainTab.HOME
+            latest.selectedTab != MainTab.HOME ||
+            latest.feedSubTab !in 0..1
         ) return
 
         val muted = latest.mutedUsers
