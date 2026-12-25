@@ -50,6 +50,8 @@ import com.blinkng.shared.BlinkActivityPulseDefaults
 import com.blinkng.shared.BlinkActivityPulsePolicy
 import com.example.util.safeString
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -2311,52 +2313,63 @@ fun getCurrentUserId(): String? {
             }
         }
 
-        val liked = executeRequest(
-            newRequestBuilder(
-                "/rest/v1/post_likes?select=post_id&user_id=eq.${encodeValue(uid)}",
-                true
-            ).get().build()
-        ).use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (response.isSuccessful && raw.isNotBlank() && raw != "[]") {
-                val array = JSONArray(raw)
-                buildSet {
-                    for (i in 0 until array.length()) {
-                        array.getJSONObject(i).optString("post_id")
-                            .takeIf { it.isNotBlank() }
-                            ?.let { add(it) }
-                    }
+        // Hydrate only the interaction state for this page. Fetching every like
+        // and bookmark owned by an account made feed latency grow with account age.
+        val pageIds = (0 until postsRaw.length())
+            .mapNotNull { postsRaw.optJSONObject(it)?.cleanString("id")?.takeIf(::isValidUuid) }
+            .distinct()
+            .take(60)
+        val pageIdFilter = pageIds.joinToString(",")
+        val (liked, bookmarked) = coroutineScope {
+            val likedRequest = async(Dispatchers.IO) {
+                if (pageIds.isEmpty()) return@async emptySet<String>()
+                executeRequest(
+                    newRequestBuilder(
+                        "/rest/v1/post_likes?select=post_id&user_id=eq.${encodeValue(uid)}&post_id=in.(${pageIdFilter})&limit=${pageIds.size}",
+                        true
+                    ).get().build()
+                ).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (response.isSuccessful && raw.isNotBlank() && raw != "[]") {
+                        val array = JSONArray(raw)
+                        buildSet {
+                            for (i in 0 until array.length()) {
+                                array.getJSONObject(i).optString("post_id")
+                                    .takeIf { it.isNotBlank() }
+                                    ?.let { add(it) }
+                            }
+                        }
+                    } else emptySet()
                 }
-            } else emptySet()
-        }
-
-        val bookmarked = executeRequest(
-            newRequestBuilder(
-                "/rest/v1/post_bookmarks?select=post_id&user_id=eq.${encodeValue(uid)}",
-                true
-            ).get().build()
-        ).use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (response.isSuccessful && raw.isNotBlank() && raw != "[]") {
-                val array = JSONArray(raw)
-                buildSet {
-                    for (i in 0 until array.length()) {
-                        array.getJSONObject(i).optString("post_id")
-                            .takeIf { it.isNotBlank() }
-                            ?.let { add(it) }
-                    }
+            }
+            val bookmarkRequest = async(Dispatchers.IO) {
+                if (pageIds.isEmpty()) return@async emptySet<String>()
+                executeRequest(
+                    newRequestBuilder(
+                        "/rest/v1/post_bookmarks?select=post_id&user_id=eq.${encodeValue(uid)}&post_id=in.(${pageIdFilter})&limit=${pageIds.size}",
+                        true
+                    ).get().build()
+                ).use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (response.isSuccessful && raw.isNotBlank() && raw != "[]") {
+                        val array = JSONArray(raw)
+                        buildSet {
+                            for (i in 0 until array.length()) {
+                                array.getJSONObject(i).optString("post_id")
+                                    .takeIf { it.isNotBlank() }
+                                    ?.let { add(it) }
+                            }
+                        }
+                    } else emptySet()
                 }
-            } else emptySet()
+            }
+            likedRequest.await() to bookmarkRequest.await()
         }
 
         // One bounded aggregate RPC per feed page, never a per-card network call.
         // On older production schemas (before the verified migration is deployed),
         // leave the count unknown rather than displaying a fabricated zero.
         val saveCounts: Map<String, Int>? = runCatching {
-            val pageIds = (0 until postsRaw.length())
-                .mapNotNull { postsRaw.optJSONObject(it)?.cleanString("id")?.takeIf(::isValidUuid) }
-                .distinct()
-                .take(60)
             if (pageIds.isEmpty()) {
                 emptyMap()
             } else {
