@@ -2142,6 +2142,9 @@ fun MainAppContent(
                         onSendAttachment = { partner, uri, kind ->
                             viewModel.sendAttachmentMessage(partner, uri, kind)
                         },
+                        onSendVoiceNote = { partner, uri, durationMs ->
+                            viewModel.sendAttachmentMessage(partner, uri, com.blinkng.shared.BlinkChatAttachmentKind.VOICE, durationMs = durationMs)
+                        },
                         onPresenceChange = { partner, state ->
                             viewModel.updateChatPresence(partner, state)
                         },
@@ -3154,6 +3157,9 @@ fun MainAppContent(
                             convo.partnerUsername, uri, kind,
                             caption = caption, imageQuality = quality, album = album
                         )
+                    },
+                    onSendVoiceNote = { uri, durationMs ->
+                        viewModel.sendAttachmentMessage(convo.partnerUsername, uri, com.blinkng.shared.BlinkChatAttachmentKind.VOICE, durationMs = durationMs)
                     },
                     onSendViewOncePicture = { uri, caption, quality ->
                         viewModel.sendViewOncePicture(convo.partnerUsername, uri, caption, quality)
