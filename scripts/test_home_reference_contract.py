@@ -16,6 +16,7 @@ NAV = (ROOT / "app/src/main/java/com/example/ui/components/FloatingBottomBar.kt"
 ITEMS = (ROOT / "app/src/main/java/com/example/ui/screens/BlinkItemsScreen.kt").read_text()
 MAIN = (ROOT / "app/src/main/java/com/example/MainActivity.kt").read_text()
 DESKTOP = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt").read_text()
+MOBILE_CSS = (ROOT / "web/mobile-redesign.css").read_text()
 
 
 def method_body(code: str, start: str, end: str) -> str:
