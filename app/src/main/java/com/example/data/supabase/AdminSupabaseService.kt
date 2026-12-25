@@ -308,6 +308,35 @@ class AdminSupabaseService {
         )
     }
 
+    /** Aggregate-only official announcement analytics; the RPC rechecks the caller's admin role. */
+    suspend fun fetchAnnouncementDeliveryAnalytics(limit: Int = 20): Result<List<AdminAnnouncementDeliveryAnalytics>> = runCatching {
+        val rows = JSONArray(rpc(
+            "admin_announcement_delivery_analytics",
+            JSONObject().put("p_limit", limit.coerceIn(1, 50))
+        ))
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                add(
+                    AdminAnnouncementDeliveryAnalytics(
+                        announcementId = row.optString("announcement_id"),
+                        messagePreview = row.optString("message_preview"),
+                        createdAt = row.nullableString("created_at"),
+                        recipientCount = row.optLong("recipient_count", 0L),
+                        linkedNotificationCount = row.optLong("linked_notification_count", 0L),
+                        readCount = row.optLong("read_count", 0L),
+                        unreadCount = row.optLong("unread_count", 0L),
+                        pushCompleteCount = row.optLong("push_complete_count", 0L),
+                        pushFailedCount = row.optLong("push_failed_count", 0L),
+                        pushPendingCount = row.optLong("push_pending_count", 0L),
+                        pushUntrackedCount = row.optLong("push_untracked_count", 0L),
+                        notificationTrackingAvailable = row.optBoolean("notification_tracking_available", false),
+                    )
+                )
+            }
+        }
+    }
+
     suspend fun fetchSectionsV3(): Result<List<AdminSection>> = runCatching {
         val array = JSONArray(rpc("admin_list_sections_v3"))
         buildList {
@@ -660,3 +689,18 @@ class AdminSupabaseService {
         return optString(key).takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
     }
 }
+
+data class AdminAnnouncementDeliveryAnalytics(
+    val announcementId: String,
+    val messagePreview: String,
+    val createdAt: String?,
+    val recipientCount: Long,
+    val linkedNotificationCount: Long,
+    val readCount: Long,
+    val unreadCount: Long,
+    val pushCompleteCount: Long,
+    val pushFailedCount: Long,
+    val pushPendingCount: Long,
+    val pushUntrackedCount: Long,
+    val notificationTrackingAvailable: Boolean,
+)
