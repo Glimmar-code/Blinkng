@@ -596,6 +596,28 @@ class BlinkFirebaseMessagingService : FirebaseMessagingService() {
                 body = body
             )
 
+            BlinkNotificationType.ADMIN,
+            BlinkNotificationType.SYSTEM -> {
+                if (targetType.equals("system", ignoreCase = true) && notificationId.isNotBlank()) {
+                    BlinkNotificationHelper.showAnnouncementNotification(
+                        context = this,
+                        title = title,
+                        body = body,
+                        notificationId = notificationId
+                    )
+                } else {
+                    // Contest launches and other admin-scoped updates retain their own targets.
+                    BlinkNotificationHelper.showSocialNotification(
+                        context = this,
+                        title = title,
+                        body = body,
+                        targetPostId = data["post_id"],
+                        targetType = targetType.ifBlank { null },
+                        targetId = genericTarget.ifBlank { null }
+                    )
+                }
+            }
+
             else -> BlinkNotificationHelper.showSocialNotification(
                 context = this,
                 title = title,
