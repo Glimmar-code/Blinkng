@@ -31,3 +31,16 @@ const inbox = fs.readFileSync(
 assert.match(inbox, /tapped\.eventType\.equals\("system", true\)/);
 assert.match(inbox, /it\.equals\("Blink", ignoreCase = true\)/);
 console.log('PASS BLINK admin announcement actor attribution, push preference routing and inbox detail contracts');
+
+const backfill = fs.readFileSync(
+  new URL('../migrations/20261225144000_backfill_legacy_admin_announcements.sql', import.meta.url),
+  'utf8',
+).toLowerCase();
+assert.match(backfill, /n\.created_at = c\.created_at/);
+assert.match(backfill, /notification_match_count = 1/);
+assert.match(backfill, /activity_match_count = 1/);
+assert.match(backfill, /actor_id = s\.sender_id/);
+assert.match(backfill, /entity_type = 'notification'/);
+assert.match(backfill, /entity_id = s\.notification_id/);
+assert.match(backfill, /metadata = coalesce\(n\.metadata, '\{\}'::jsonb\)/);
+console.log('PASS unambiguous historical announcement backfill and duplicate-mirror repair');
