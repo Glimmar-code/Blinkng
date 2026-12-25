@@ -120,10 +120,33 @@ private fun BroadcastInboxRow(
             verticalAlignment = Alignment.CenterVertically) {
             if (!item.read) Badge(Modifier.padding(end = 10.dp))
             Column(Modifier.weight(1f).padding(vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                BlinkBroadcastTypeBadge(item.broadcast.type)
+                BlinkBroadcastTypeBadge(item.broadcast.type, official = item.broadcast.type == BroadcastType.ANNOUNCEMENT)
+                if (item.broadcast.isBlocking) {
+                    Text(
+                        "PINNED • IMPORTANT",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 Text(item.broadcast.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Text(item.broadcast.body, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                var expanded by remember(item.broadcast.id) { mutableStateOf(false) }
+                Text(
+                    item.broadcast.body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                )
+                Text(
+                    "Received " + java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
+                        .withZone(java.time.ZoneId.systemDefault()).format(item.receivedAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.heightIn(min = 44.dp),
+                ) { Text(if (expanded) "Show less" else "Read full announcement") }
             }
             IconButton(onDismiss, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
                 Icon(Icons.Default.Close, contentDescription = stringResource(R.string.broadcast_close))

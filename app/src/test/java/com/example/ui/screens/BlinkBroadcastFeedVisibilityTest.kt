@@ -56,6 +56,17 @@ class BlinkBroadcastFeedVisibilityTest {
         ))
     }
 
+    @Test fun urgentAnnouncementsArePinnedAheadOfPriorityAndRecentItems() {
+        val ordinary = broadcast().copy(id = "ordinary", priority = 100)
+        val urgent = broadcast().copy(id = "urgent", isBlocking = true, priority = 1)
+        val recent = broadcast().copy(id = "recent", priority = 10, startsAt = now)
+        val dismissedUrgent = broadcast().copy(id = "dismissed", isBlocking = true, isDismissed = true)
+
+        val ordered = orderAnnouncementBanners(listOf(ordinary, recent, dismissedUrgent, urgent))
+
+        assertTrue(ordered.map { it.id } == listOf("urgent", "ordinary", "recent"))
+    }
+
     @Test fun scheduledAndExpiredBroadcastsDoNotCreateFeedContent() {
         assertFalse(shouldShowBroadcastFeedSection(
             listOf(broadcast(status = BroadcastStatus.SCHEDULED)), now
