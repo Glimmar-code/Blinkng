@@ -7,7 +7,6 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.util.Log
-import com.example.BuildConfig
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.Camera1Enumerator
@@ -367,20 +366,6 @@ class WebRtcCallClient(
                         .setPassword(temporary.credential)
                         .createIceServer()
                 )
-            }
-        } else {
-            // Transitional fallback only. Production should enable server-issued credentials
-            // after the protected Supabase function has passed Testlab validation.
-            val turnUrl = BuildConfig.BLINK_TURN_URL.trim()
-            if (turnUrl.isNotBlank()) {
-                val builder = PeerConnection.IceServer.builder(turnUrl)
-                if (BuildConfig.BLINK_TURN_USERNAME.isNotBlank()) {
-                    builder.setUsername(BuildConfig.BLINK_TURN_USERNAME)
-                }
-                if (BuildConfig.BLINK_TURN_CREDENTIAL.isNotBlank()) {
-                    builder.setPassword(BuildConfig.BLINK_TURN_CREDENTIAL)
-                }
-                add(builder.createIceServer())
             }
         }
     }

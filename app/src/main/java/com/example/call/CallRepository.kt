@@ -24,6 +24,15 @@ class CallRepository {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    // Relay credentials are optional for call setup. Keep this request bounded so a
+    // slow Edge Function never delays microphone/camera startup or leaves the call hanging.
+    private val turnClient = client.newBuilder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .writeTimeout(4, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.SECONDS)
+        .build()
+
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val baseUrl = SupabaseConfig.url.trimEnd('/')
     private val anonKey = SupabaseConfig.anonKey
@@ -186,8 +195,16 @@ class CallRepository {
                     throw CallApiException(parseError(responseBody, "Unable to notify the other caller."), it.code)
                 }
                 val json = runCatching { JSONObject(responseBody) }.getOrNull()
-                if (json?.optBoolean("ok", true) == false) {
-                    Log.w(TAG, "Call push returned ok=false: ${responseBody.take(400)}")
+                when {
+                    json?.optBoolean("ok", true) == false -> {
+                        throw CallApiException("The incoming-call notification could not be delivered.", 502)
+                    }
+                    json?.optString("skipped") == "recipient_has_no_push_token" -> {
+                        throw CallApiException(
+                            "The other device has no active Blink notification token. Open Blink there and enable notifications.",
+                            424
+                        )
+                    }
                 }
             }
         }
@@ -245,19 +262,27 @@ class CallRepository {
             return@withContext Result.success(null)
         }
         runCatching {
-            val response = executeAuthorized {
-                Request.Builder()
-                    .url("$baseUrl/functions/v1/call-turn-credentials")
-                    .post("{}".toRequestBody(jsonMediaType))
-            }
+            val response = executeAuthorized(
+                builder = {
+                    Request.Builder()
+                        .url("$baseUrl/functions/v1/call-turn-credentials")
+                        .post("{}".toRequestBody(jsonMediaType))
+                },
+                httpClient = turnClient,
+                refreshOnUnauthorized = false
+            )
             response.use {
                 val body = it.body?.string().orEmpty()
                 if (!it.isSuccessful) {
                     throw CallApiException(parseError(body, "Unable to obtain secure relay credentials."), it.code)
                 }
                 TurnCredentials.fromJson(JSONObject(body)).takeIf { credentials -> credentials.isUsable }
-                    ?: throw CallApiException("TURN relay credentials were incomplete.", 502)
+                    ?: throw CallApiException("TURN relay credentials were incomplete or expired.", 502)
             }
+        }.onFailure { error ->
+            // TURN is an enhancement over STUN. Keep the call usable while configuration
+            // is being completed, and record a credential-free diagnostic for operators.
+            Log.w(TAG, "Dynamic TURN credentials unavailable; continuing with STUN fallback.", error)
         }
     }
 
@@ -306,11 +331,15 @@ class CallRepository {
         return BlinkCall.fromJson(JSONObject(trimmed))
     }
 
-    private suspend fun executeAuthorized(builder: () -> Request.Builder): okhttp3.Response {
+    private suspend fun executeAuthorized(
+        builder: () -> Request.Builder,
+        httpClient: OkHttpClient = client,
+        refreshOnUnauthorized: Boolean = true
+    ): okhttp3.Response {
         val firstToken = SupabaseService.accessToken()?.takeIf { it.isNotBlank() }
             ?: throw CallApiException("Your session has expired. Sign in again before calling.", 401)
         var response = withContext(Dispatchers.IO) {
-            client.newCall(
+            httpClient.newCall(
                 builder()
                     .addHeader("apikey", anonKey)
                     .addHeader("Authorization", "Bearer $firstToken")
@@ -322,13 +351,16 @@ class CallRepository {
         if (response.code != 401) return response
 
         response.close()
+        if (!refreshOnUnauthorized) {
+            throw CallApiException("Unable to obtain secure relay credentials. Sign in again if calling continues to fail.", 401)
+        }
         if (!refreshSession()) {
             throw CallApiException("Your session has expired. Sign in again before calling.", 401)
         }
         val refreshedToken = SupabaseService.accessToken()?.takeIf { it.isNotBlank() }
             ?: throw CallApiException("Your session has expired. Sign in again before calling.", 401)
         response = withContext(Dispatchers.IO) {
-            client.newCall(
+            httpClient.newCall(
                 builder()
                     .addHeader("apikey", anonKey)
                     .addHeader("Authorization", "Bearer $refreshedToken")
