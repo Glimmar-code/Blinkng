@@ -28,6 +28,15 @@ class BlinkNotificationTypeTest {
     }
 
     @Test
+    fun `official announcements use the admin preference category`() {
+        assertEquals(BlinkNotificationType.ADMIN, BlinkNotificationType.fromWire("admin"))
+        assertEquals(BlinkNotificationType.ADMIN, BlinkNotificationType.fromWire("announcement"))
+        assertEquals(BlinkNotificationType.SYSTEM, BlinkNotificationType.fromWire("system"))
+        assertEquals("admin", BlinkNotificationType.ADMIN.preferenceKey)
+        assertEquals("admin", BlinkNotificationType.SYSTEM.preferenceKey)
+    }
+
+    @Test
     fun `future unknown payloads stay visible as safe fallback`() {
         assertEquals(BlinkNotificationType.UNKNOWN, BlinkNotificationType.fromWire("future_notification_type"))
         assertEquals(BlinkNotificationType.SOCIAL, BlinkNotificationType.fromWire(null))
