@@ -157,6 +157,107 @@ async function finishDispatch(
     .eq("message_id", messageId);
 }
 
+type DeviceDispatchClaim = {
+  proceed: boolean;
+  attempts: number;
+  reason?: string;
+  retryable?: boolean;
+};
+
+async function hashFcmToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest))
+    .map(value => value.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function claimDeviceDispatch(
+  admin: ReturnType<typeof createClient>,
+  messageId: string,
+  recipientId: string,
+  tokenHash: string,
+): Promise<DeviceDispatchClaim> {
+  const { data: existing, error: readError } = await admin
+    .from("message_push_device_dispatches")
+    .select("status,attempts,updated_at")
+    .eq("message_id", messageId)
+    .eq("recipient_id", recipientId)
+    .eq("token_hash", tokenHash)
+    .maybeSingle();
+
+  if (readError) return { proceed: false, attempts: 0, reason: "device_ledger_unavailable", retryable: true };
+  if (existing?.status === "sent" || existing?.status === "invalid") {
+    return { proceed: false, attempts: Number(existing.attempts ?? 1), reason: existing.status };
+  }
+
+  const ageMs = existing ? Date.now() - Date.parse(String(existing.updated_at ?? "")) : Number.POSITIVE_INFINITY;
+  if (existing?.status === "sending" && Number.isFinite(ageMs) && ageMs < 120_000) {
+    return { proceed: false, attempts: Number(existing.attempts ?? 1), reason: "already_sending" };
+  }
+
+  const attempts = Number(existing?.attempts ?? 0) + 1;
+  if (attempts > 8) {
+    return { proceed: false, attempts: attempts - 1, reason: "device_attempt_limit" };
+  }
+
+  const next = {
+    status: "sending",
+    attempts,
+    last_error: null,
+    updated_at: new Date().toISOString(),
+  };
+  if (existing) {
+    const { data: claimed, error } = await admin
+      .from("message_push_device_dispatches")
+      .update(next)
+      .eq("message_id", messageId)
+      .eq("recipient_id", recipientId)
+      .eq("token_hash", tokenHash)
+      .eq("status", existing.status)
+      .eq("updated_at", existing.updated_at)
+      .select("message_id")
+      .maybeSingle();
+    if (error) return { proceed: false, attempts, reason: "device_ledger_unavailable", retryable: true };
+    return claimed
+      ? { proceed: true, attempts }
+      : { proceed: false, attempts, reason: "concurrent_device_dispatch" };
+  }
+
+  const { error } = await admin.from("message_push_device_dispatches").insert({
+    message_id: messageId,
+    recipient_id: recipientId,
+    token_hash: tokenHash,
+    ...next,
+  });
+  if (error?.code === "23505") {
+    return { proceed: false, attempts, reason: "concurrent_device_dispatch" };
+  }
+  return error
+    ? { proceed: false, attempts, reason: "device_ledger_unavailable", retryable: true }
+    : { proceed: true, attempts };
+}
+
+async function finishDeviceDispatch(
+  admin: ReturnType<typeof createClient>,
+  messageId: string,
+  recipientId: string,
+  tokenHash: string,
+  status: "sent" | "failed" | "invalid",
+  detail = "",
+): Promise<boolean> {
+  const { error } = await admin
+    .from("message_push_device_dispatches")
+    .update({
+      status,
+      last_error: detail ? detail.slice(0, 600) : null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("message_id", messageId)
+    .eq("recipient_id", recipientId)
+    .eq("token_hash", tokenHash);
+  return !error;
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST required" }, 405);
 
@@ -194,88 +295,38 @@ Deno.serve(async (req) => {
   if (!message) return json({ error: "Message not found" }, 404);
   if (message.sender_id !== senderId) return json({ error: "Forbidden" }, 403);
 
-  const { data: recipientParticipant, error: participantError } = await admin
-    .from("conversation_participants")
-    .select("user_id")
-    .eq("conversation_id", message.conversation_id)
-    .neq("user_id", senderId)
-    .limit(1)
+  const [{ data: conversation, error: conversationError }, { data: participantRows, error: participantError }] =
+    await Promise.all([
+      admin.from("conversations")
+        .select("id,is_group,title")
+        .eq("id", message.conversation_id)
+        .maybeSingle(),
+      admin.from("conversation_participants")
+        .select("user_id")
+        .eq("conversation_id", message.conversation_id)
+        .neq("user_id", senderId)
+        .is("left_at", null)
+        .order("user_id", { ascending: true }),
+    ]);
+  if (conversationError || !conversation) {
+    return json({ error: "Unable to resolve conversation" }, 503);
+  }
+  if (participantError) return json({ error: "Unable to resolve active recipients" }, 503);
+
+  const recipientIds = [...new Set((participantRows ?? [])
+    .map(row => String(row.user_id ?? "").trim())
+    .filter(id => id && id !== senderId))];
+  if (recipientIds.length === 0) return json({ ok: true, skipped: "no_active_recipients" });
+
+  const { data: sender, error: senderError } = await admin
+    .from("profiles")
+    .select("username,full_name,avatar_url")
+    .eq("id", senderId)
     .maybeSingle();
-  if (participantError) return json({ error: "Unable to resolve recipient" }, 500);
-  const recipientId = String(recipientParticipant?.user_id ?? "").trim();
-  if (!recipientId) return json({ ok: true, skipped: "no_recipient" });
-
-  const { data: recipientState, error: recipientStateError } = await admin
-    .from("conversation_user_state")
-    .select("is_muted,muted_until")
-    .eq("conversation_id", message.conversation_id)
-    .eq("user_id", recipientId)
-    .maybeSingle();
-
-  // Privacy metadata unavailable is not equivalent to "unmuted".
-  if (recipientStateError) return json({ error: "conversation_preferences_unavailable", retryable: true }, 503);
-  if (recipientState?.is_muted === true) {
-    const mutedUntil = String(recipientState.muted_until ?? "").trim();
-    const timedMuteActive = !mutedUntil || Date.parse(mutedUntil) > Date.now();
-    if (timedMuteActive) {
-      return json({ ok: true, skipped: "conversation_muted" });
-    }
-  }
-
-  const { data: allowed, error: allowedError } = await admin.rpc("notification_push_allowed", {
-    p_user_id: recipientId,
-    p_type: "message",
-  });
-  const preference = pushPreferenceDecision(allowed, allowedError);
-  if (preference === "retry") return json({ error: "notification_preferences_unavailable", retryable: true }, 503);
-  if (preference === "skip") return json({ ok: true, skipped: "recipient_preferences" });
-
-  // Device settings can be stale after a change on another device. The server
-  // decides what private text is allowed in each push BEFORE constructing FCM
-  // data. A privacy lookup outage must not fall back to a full message preview.
-  const { data: chatPrivacy, error: chatPrivacyError } = await admin
-    .from("user_chat_privacy")
-    .select("notification_preview")
-    .eq("user_id", recipientId)
-    .maybeSingle();
-  if (chatPrivacyError) {
-    return json({ error: "chat_preview_preferences_unavailable", retryable: true }, 503);
-  }
-  const previewMode = String(chatPrivacy?.notification_preview ?? "hidden");
-
-  const [{ data: sender }, { data: tokenRows }, { data: legacyRecipient }] = await Promise.all([
-    admin.from("profiles")
-      .select("username,full_name,avatar_url")
-      .eq("id", senderId)
-      .maybeSingle(),
-    admin.from("fcm_tokens")
-      .select("token")
-      .eq("user_id", recipientId)
-      .eq("is_active", true)
-      .order("updated_at", { ascending: false })
-      .limit(20),
-    admin.from("profiles")
-      .select("fcm_token")
-      .eq("id", recipientId)
-      .maybeSingle(),
-  ]);
-
-  const tokens = new Set<string>();
-  for (const row of tokenRows ?? []) {
-    const token = String(row?.token ?? "").trim();
-    if (token) tokens.add(token);
-  }
-  const legacyToken = String(legacyRecipient?.fcm_token ?? "").trim();
-  if (legacyToken) tokens.add(legacyToken);
-
-  if (tokens.size === 0) {
-    return json({ ok: true, skipped: "recipient_has_no_push_token" });
-  }
+  if (senderError) return json({ error: "Unable to resolve message sender" }, 503);
 
   const firebaseJson = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON");
-  if (!firebaseJson) {
-    return json({ error: "Firebase server credential is not configured" }, 503);
-  }
+  if (!firebaseJson) return json({ error: "Firebase server credential is not configured" }, 503);
 
   const claim = await claimDispatch(admin, messageId);
   if (!claim.proceed) {
@@ -286,31 +337,126 @@ Deno.serve(async (req) => {
   const firebase = await firebaseAccessToken(firebaseJson);
   if (!firebase.token || !firebase.projectId) {
     await finishDispatch(admin, messageId, claim.tracked, false, firebase.error ?? "Firebase authentication failed");
-    return json({ error: firebase.error ?? "Firebase authentication failed" }, 502);
+    return json({ error: firebase.error ?? "Firebase authentication failed", retryable: true }, 502);
   }
 
   const senderUsername = String(sender?.username ?? "");
   const senderName = String(sender?.full_name ?? (senderUsername || "Blink user"));
   const senderAvatar = String(sender?.avatar_url ?? "");
-  const preview = chatPushPreview(
-    previewMode, senderName, message.content, senderAvatar, senderUsername, senderId
-  );
+  let deliveredDevices = 0;
+  let failedDevices = 0;
+  let skippedRecipients = 0;
+  let attemptedDevices = 0;
+  const failureDetails: string[] = [];
 
-  const data = {
-    type: "message",
-    title: preview.title,
-    body: preview.body,
-    recipient_id: recipientId,
-    sender_id: preview.senderId,
-    sender_username: preview.senderUsername,
-    sender_name: preview.senderName,
-    sender_avatar: preview.senderAvatar,
-    conversation_id: String(message.conversation_id),
-    message_id: String(message.id),
-  };
+  // Process every current, active participant independently. A muted member or
+  // a broken device token must never stop delivery to the remaining group.
+  for (const recipientId of recipientIds) {
+    const { data: recipientState, error: recipientStateError } = await admin
+      .from("conversation_user_state")
+      .select("is_muted,muted_until")
+      .eq("conversation_id", message.conversation_id)
+      .eq("user_id", recipientId)
+      .maybeSingle();
+    if (recipientStateError) {
+      failedDevices++;
+      failureDetails.push("conversation_preferences_unavailable");
+      continue;
+    }
+    if (recipientState?.is_muted === true) {
+      const mutedUntil = String(recipientState.muted_until ?? "").trim();
+      const timedMuteActive = !mutedUntil || Date.parse(mutedUntil) > Date.now();
+      if (timedMuteActive) {
+        skippedRecipients++;
+        continue;
+      }
+    }
 
-  const sendResults = await Promise.all(
-    [...tokens].map(async (token) => {
+    const { data: allowed, error: allowedError } = await admin.rpc("notification_push_allowed", {
+      p_user_id: recipientId,
+      p_type: "message",
+    });
+    const preference = pushPreferenceDecision(allowed, allowedError);
+    if (preference === "retry") {
+      failedDevices++;
+      failureDetails.push("notification_preferences_unavailable");
+      continue;
+    }
+    if (preference === "skip") {
+      skippedRecipients++;
+      continue;
+    }
+
+    const [{ data: chatPrivacy, error: chatPrivacyError }, { data: tokenRows, error: tokenRowsError },
+      { data: legacyRecipient, error: legacyRecipientError }] = await Promise.all([
+      admin.from("user_chat_privacy")
+        .select("notification_preview")
+        .eq("user_id", recipientId)
+        .maybeSingle(),
+      admin.from("fcm_tokens")
+        .select("token")
+        .eq("user_id", recipientId)
+        .eq("is_active", true)
+        .order("updated_at", { ascending: false })
+        .limit(20),
+      admin.from("profiles")
+        .select("fcm_token")
+        .eq("id", recipientId)
+        .maybeSingle(),
+    ]);
+    if (chatPrivacyError || tokenRowsError || legacyRecipientError) {
+      failedDevices++;
+      failureDetails.push("recipient_push_preferences_or_tokens_unavailable");
+      continue;
+    }
+
+    const tokens = new Set<string>();
+    for (const row of tokenRows ?? []) {
+      const token = String(row?.token ?? "").trim();
+      if (token) tokens.add(token);
+    }
+    const legacyToken = String(legacyRecipient?.fcm_token ?? "").trim();
+    if (legacyToken) tokens.add(legacyToken);
+    if (tokens.size === 0) {
+      skippedRecipients++;
+      continue;
+    }
+
+    const preview = chatPushPreview(
+      String(chatPrivacy?.notification_preview ?? "hidden"),
+      senderName,
+      message.content,
+      senderAvatar,
+      senderUsername,
+      senderId,
+    );
+    const data = {
+      type: "message",
+      title: preview.title,
+      body: preview.body,
+      recipient_id: recipientId,
+      sender_id: preview.senderId,
+      sender_username: preview.senderUsername,
+      sender_name: preview.senderName,
+      sender_avatar: preview.senderAvatar,
+      conversation_id: String(message.conversation_id),
+      conversation_title: String(conversation.title ?? ""),
+      is_group: String(conversation.is_group === true),
+      message_id: String(message.id),
+    };
+
+    for (const token of tokens) {
+      attemptedDevices++;
+      const tokenHash = await hashFcmToken(token);
+      const deviceClaim = await claimDeviceDispatch(admin, messageId, recipientId, tokenHash);
+      if (!deviceClaim.proceed) {
+        if (deviceClaim.retryable) {
+          failedDevices++;
+          failureDetails.push(deviceClaim.reason ?? "device_ledger_unavailable");
+        }
+        continue;
+      }
+
       try {
         const response = await fetch(
           `https://fcm.googleapis.com/v1/projects/${firebase.projectId}/messages:send`,
@@ -326,17 +472,15 @@ Deno.serve(async (req) => {
                 data,
                 android: {
                   priority: "HIGH",
-                  // Keep live pushes fresh. Long-offline gaps are reconstructed from authoritative
-                  // unread message state by NotificationSyncWorker instead of replaying old FCM packets.
                   ttl: "86400s",
                 },
               },
             }),
           },
         );
-
-        const text = await response.text();
-        if (!response.ok && isUnregisteredFcmToken(response.status, text)) {
+        const responseText = await response.text();
+        const invalidToken = !response.ok && isUnregisteredFcmToken(response.status, responseText);
+        if (invalidToken) {
           await admin.from("fcm_tokens")
             .update({ is_active: false, updated_at: new Date().toISOString() })
             .eq("token", token);
@@ -346,38 +490,45 @@ Deno.serve(async (req) => {
             .eq("fcm_token", token);
         }
 
-        return {
-          tokenSuffix: token.slice(-8),
-          ok: response.ok,
-          status: response.status,
-          detail: response.ok ? "" : text.slice(0, 300),
-        };
+        const deviceStatus = response.ok ? "sent" : (invalidToken ? "invalid" : "failed");
+        const ledgerSaved = await finishDeviceDispatch(
+          admin, messageId, recipientId, tokenHash, deviceStatus,
+          response.ok ? "" : responseText.slice(0, 600),
+        );
+        if (!ledgerSaved) {
+          failedDevices++;
+          failureDetails.push("device_ledger_update_failed");
+        }
+        if (response.ok) {
+          deliveredDevices++;
+        } else if (!invalidToken) {
+          failedDevices++;
+          failureDetails.push(`fcm_${response.status}:${responseText.slice(0, 200)}`);
+        }
       } catch (error) {
-        return {
-          tokenSuffix: token.slice(-8),
-          ok: false,
-          status: 0,
-          detail: error instanceof Error ? error.message : "FCM request failed",
-        };
+        const detail = error instanceof Error ? error.message : "FCM request failed";
+        const ledgerSaved = await finishDeviceDispatch(
+          admin, messageId, recipientId, tokenHash, "failed", detail,
+        );
+        failedDevices++;
+        failureDetails.push(ledgerSaved ? detail.slice(0, 200) : "device_ledger_update_failed");
       }
-    }),
-  );
+    }
+  }
 
-  const delivered = sendResults.filter((result) => result.ok).length;
-  const failed = sendResults.length - delivered;
-  const failureText = sendResults
-    .filter((result) => !result.ok)
-    .map((result) => `${result.status}:${result.detail}`)
-    .join(" | ");
-
-  await finishDispatch(admin, messageId, claim.tracked, delivered > 0, failureText);
+  const dispatchComplete = failedDevices === 0;
+  const failureText = [...new Set(failureDetails)].slice(0, 12).join(" | ");
+  await finishDispatch(admin, messageId, claim.tracked, dispatchComplete, failureText);
 
   return json({
-    ok: delivered > 0,
-    delivered,
-    failed,
-    devices: sendResults.length,
+    ok: dispatchComplete,
+    recipients: recipientIds.length,
+    delivered: deliveredDevices,
+    failed: failedDevices,
+    skipped: skippedRecipients,
+    devices: attemptedDevices,
     attempts: claim.attempts,
-    failures: sendResults.filter((result) => !result.ok).slice(0, 5),
-  });
+    retryable: !dispatchComplete,
+    failures: failureDetails.slice(0, 8),
+  }, dispatchComplete ? 200 : 503);
 });
