@@ -404,9 +404,14 @@ Deno.serve(async (req) => {
         .eq("id", recipientId)
         .maybeSingle(),
     ]);
-    if (chatPrivacyError || tokenRowsError || legacyRecipientError) {
+    if (chatPrivacyError) {
       failedDevices++;
-      failureDetails.push("recipient_push_preferences_or_tokens_unavailable");
+      failureDetails.push("chat_preview_preferences_unavailable");
+      continue;
+    }
+    if (tokenRowsError || legacyRecipientError) {
+      failedDevices++;
+      failureDetails.push("recipient_tokens_unavailable");
       continue;
     }
 
