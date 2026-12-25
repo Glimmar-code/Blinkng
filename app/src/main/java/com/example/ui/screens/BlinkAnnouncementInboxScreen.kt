@@ -120,7 +120,15 @@ private fun BroadcastInboxRow(
             verticalAlignment = Alignment.CenterVertically) {
             if (!item.read) Badge(Modifier.padding(end = 10.dp))
             Column(Modifier.weight(1f).padding(vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                BlinkBroadcastTypeBadge(item.broadcast.type)
+                BlinkBroadcastTypeBadge(item.broadcast.type, official = item.broadcast.type == BroadcastType.ANNOUNCEMENT)
+                if (item.broadcast.isBlocking) {
+                    Text(
+                        "PINNED • IMPORTANT",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 Text(item.broadcast.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 var expanded by remember(item.broadcast.id) { mutableStateOf(false) }
                 Text(
