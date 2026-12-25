@@ -31,6 +31,27 @@ import com.blinkng.shared.broadcast.BroadcastType
 import com.example.viewmodel.BlinkBroadcastUiState
 import com.example.viewmodel.BlinkBroadcastViewModel
 
+/**
+ * The home feed should reserve space only for content that is actually rendered
+ * there. Inbox history, promos shown in other tabs, drafts and expired broadcasts
+ * are not feed content.
+ */
+internal fun shouldShowBroadcastFeedSection(
+    broadcasts: List<Broadcast>,
+    now: Instant
+): Boolean = broadcasts.any { broadcast ->
+    val isLive = broadcast.status == BroadcastStatus.LIVE &&
+        !broadcast.startsAt.isAfter(now) &&
+        broadcast.endsAt.isAfter(now)
+    if (!isLive) return@any false
+
+    when (broadcast.type) {
+        BroadcastType.ANNOUNCEMENT -> !broadcast.isDismissed
+        BroadcastType.CAMPAIGN -> !broadcast.completed
+        BroadcastType.PROMO -> false
+    }
+}
+
 @Composable
 fun BlinkFeedBanner(
     broadcasts: List<Broadcast>,
@@ -125,38 +146,40 @@ fun BlinkBroadcastFeedHeader(
         !it.startsAt.isAfter(now) && it.endsAt.isAfter(now) }
     val blocking = liveItems.firstOrNull { it.isBlocking }
     val unread = (state as? BlinkBroadcastUiState.Success)?.inbox?.count { !it.read } ?: 0
+    val visibleBanners = liveItems.filter {
+        it.type == BroadcastType.ANNOUNCEMENT && !it.isDismissed
+    }
+    val featuredCampaign = liveItems.firstOrNull {
+        it.type == BroadcastType.CAMPAIGN && !it.completed
+    }
+    val showFeedSection = shouldShowBroadcastFeedSection(items, now)
     val context = LocalContext.current
-    Column(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.broadcast_inbox), Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            TextButton(onClick = onInbox, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (unread > 0) "$unread" else stringResource(R.string.broadcast_all))
-            }
-            if (isAdmin) TextButton(onClick = onAdmin, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.broadcast_admin))
-            }
-        }
-        when (state) {
-            BlinkBroadcastUiState.Loading -> BlinkBroadcastSkeleton()
-            is BlinkBroadcastUiState.Error -> BlinkBroadcastEmptyOrError(
-                stringResource(R.string.broadcast_error),
-                if (state.offline) stringResource(R.string.broadcast_offline) else state.message.ifBlank { stringResource(R.string.broadcast_error) },
-                stringResource(R.string.broadcast_retry), viewModel::refresh,
-            )
-            BlinkBroadcastUiState.Empty -> BlinkBroadcastEmptyOrError(
-                stringResource(R.string.broadcast_empty_title), stringResource(R.string.broadcast_empty_body))
-            is BlinkBroadcastUiState.Success -> {
-                val banners = liveItems.filter { it.type == BroadcastType.ANNOUNCEMENT }
-                if (banners.isNotEmpty()) BlinkFeedBanner(banners, viewModel, onDeepLink)
-                liveItems.firstOrNull { it.type == BroadcastType.CAMPAIGN && !it.completed }?.let { campaign ->
-                    BlinkCampaignHeroCard(campaign, onJoin = { viewModel.joinCampaign(campaign.id) },
-                        onOpen = { onDeepLink("blink://campaign/${campaign.id}") })
+
+    // Loading, failed and empty states belong to the inbox, not the public feed.
+    // Do not leave a header, skeleton or empty card above the user's posts.
+    if (showFeedSection) {
+        Column(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.broadcast_inbox), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                TextButton(onClick = onInbox, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (unread > 0) "$unread" else stringResource(R.string.broadcast_all))
                 }
+                if (isAdmin) TextButton(onClick = onAdmin, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.broadcast_admin))
+                }
+            }
+            if (visibleBanners.isNotEmpty()) {
+                BlinkFeedBanner(visibleBanners, viewModel, onDeepLink)
+            }
+            featuredCampaign?.let { campaign ->
+                BlinkCampaignHeroCard(campaign, onJoin = { viewModel.joinCampaign(campaign.id) },
+                    onOpen = { onDeepLink("blink://campaign/${campaign.id}") })
             }
         }
     }
+    // Keep required blocking notices independent of the optional feed section.
     blocking?.let { required ->
         BlinkBlockingDialog(
             broadcast = required,
