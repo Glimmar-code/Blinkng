@@ -282,7 +282,7 @@ fun ProfileScreen(
     val borderColor = Color.White.copy(alpha = .13f)
 
     if (showReferGrow && isMe) {
-        BlinkReferGrowDialog(username = profile.username, onDismiss = { showReferGrow = false })
+        BlinkReferralCentreScreen(username = profile.username, onDismiss = { showReferGrow = false })
     }
 
     if (showProgressHub && isMe) {
