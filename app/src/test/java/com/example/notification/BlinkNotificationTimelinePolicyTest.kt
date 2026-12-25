@@ -71,6 +71,30 @@ class BlinkNotificationTimelinePolicyTest {
     }
 
     @Test
+    fun cachedRowsAreRetainedOnlyForTheirUnavailableSource() {
+        assertTrue(BlinkNotificationTimelinePolicy.shouldRetainCachedItem(
+            isCanonicalNotification = true,
+            activitySourceUnavailable = false,
+            notificationSourceUnavailable = true
+        ))
+        assertTrue(BlinkNotificationTimelinePolicy.shouldRetainCachedItem(
+            isCanonicalNotification = false,
+            activitySourceUnavailable = true,
+            notificationSourceUnavailable = false
+        ))
+        assertFalse(BlinkNotificationTimelinePolicy.shouldRetainCachedItem(
+            isCanonicalNotification = true,
+            activitySourceUnavailable = true,
+            notificationSourceUnavailable = false
+        ))
+        assertFalse(BlinkNotificationTimelinePolicy.shouldRetainCachedItem(
+            isCanonicalNotification = false,
+            activitySourceUnavailable = false,
+            notificationSourceUnavailable = true
+        ))
+    }
+
+    @Test
     fun timelineOrderingComparesOffsetsAsInstants() {
         val earlier = "2026-12-25T10:30:00+01:00" // 09:30 UTC
         val later = "2026-12-25T10:00:00Z" // 10:00 UTC
