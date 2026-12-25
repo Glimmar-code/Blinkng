@@ -2,11 +2,23 @@
 (() => {
  'use strict';
  const mobile=()=>matchMedia('(max-width:760px)').matches;
+ const observedNavigationBars=new WeakSet();
  function update(){
    if(!mobile())return;
    const shell=document.querySelector('.app-shell');
    if(!shell)return;
    const nav=shell.querySelector('.mobile-nav');
+   if(nav){
+     const updateCreateClearance=()=>{
+       const height=Math.max(0,Math.ceil(nav.getBoundingClientRect().height));
+       shell.style.setProperty('--blink-mobile-nav-clearance',height+'px');
+     };
+     updateCreateClearance();
+     if(!observedNavigationBars.has(nav)){
+       observedNavigationBars.add(nav);
+       if('ResizeObserver' in window)new ResizeObserver(updateCreateClearance).observe(nav);
+     }
+   }
    if(nav && nav.dataset.blinkFiveTabs!=='1'){
      nav.dataset.blinkFiveTabs='1';
      const items=[['/feed','⌂','Home'],['/reels','▶','Reels'],['/market','▣','Market'],['/connect','◎','Connect'],['/messages','✉','Message']];
