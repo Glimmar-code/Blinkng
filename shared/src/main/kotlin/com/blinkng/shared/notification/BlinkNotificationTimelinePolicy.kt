@@ -63,6 +63,17 @@ object BlinkNotificationTimelinePolicy {
             canonicalTargetType.equals("profile", ignoreCase = true)
     }
 
+    /** Compare timestamps as instants when both are valid; retain a deterministic fallback for legacy values. */
+    fun compareTimestamps(left: String, right: String): Int {
+        val leftInstant = parseTimestamp(left)
+        val rightInstant = parseTimestamp(right)
+        return if (leftInstant != null && rightInstant != null) {
+            leftInstant.compareTo(rightInstant)
+        } else {
+            left.trim().compareTo(right.trim())
+        }
+    }
+
     /** Stable event timestamp identity: equal instants normalize, distinct milliseconds stay distinct. */
     fun normalizedTimestampIdentity(rawTimestamp: String): String =
         parseTimestamp(rawTimestamp)?.toString() ?: rawTimestamp.trim()
