@@ -63,6 +63,17 @@ object BlinkNotificationTimelinePolicy {
             canonicalTargetType.equals("profile", ignoreCase = true)
     }
 
+    /** True only when a cached row belongs to a history source that failed this fetch. */
+    fun shouldRetainCachedItem(
+        isCanonicalNotification: Boolean,
+        activitySourceUnavailable: Boolean,
+        notificationSourceUnavailable: Boolean
+    ): Boolean = if (isCanonicalNotification) {
+        notificationSourceUnavailable
+    } else {
+        activitySourceUnavailable
+    }
+
     /** Compare timestamps as instants when both are valid; retain a deterministic fallback for legacy values. */
     fun compareTimestamps(left: String, right: String): Int {
         val leftInstant = parseTimestamp(left)
