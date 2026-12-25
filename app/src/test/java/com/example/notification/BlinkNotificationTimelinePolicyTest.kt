@@ -70,6 +70,20 @@ class BlinkNotificationTimelinePolicyTest {
         assertFalse(matches("author", "post-2"))
     }
 
+    @Test fun realtimeTimestampIdentityPreservesSubsecondDifferences() {
+        val firstComment = BlinkNotificationTimelinePolicy.normalizedTimestampIdentity(
+            "2026-12-25T10:00:00.111Z"
+        )
+        val secondComment = BlinkNotificationTimelinePolicy.normalizedTimestampIdentity(
+            "2026-12-25T10:00:00.222Z"
+        )
+        val sameInstantDifferentOffset = BlinkNotificationTimelinePolicy.normalizedTimestampIdentity(
+            "2026-12-25T11:00:00.111+01:00"
+        )
+        assertFalse(firstComment == secondComment)
+        assertTrue(firstComment == sameInstantDifferentOffset)
+    }
+
     @Test fun mirroredEventsWithEquivalentTimezoneTimestampsDeduplicate() {
         assertTrue(
             BlinkNotificationTimelinePolicy.isSameSocialEvent(
