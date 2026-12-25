@@ -55,6 +55,16 @@ class ChatMessageRetryPolicyTest {
     }
 
     @Test
+    fun rejectsMalformedSyntheticGroupRoutes() {
+        assertFalse(
+            ChatMessageRetryPolicy.isSafeTextRetry(
+                "group_not-a-uuid",
+                "temp_$clientId"
+            )
+        )
+    }
+
+    @Test
     fun rejectsBlankRecipientRoute() {
         assertFalse(ChatMessageRetryPolicy.isSafeTextRetry(" ", "temp_$clientId"))
     }
