@@ -41,3 +41,24 @@ test('analytics response is bounded and does not invent legacy read/push data', 
   assert.match(migration, /notification_tracking_available/);
   assert.match(migration, /greatest\(a\.delivered_count::bigint, count\(n\.id\)\)/);
 });
+
+const service = fs.readFileSync(
+  new URL('../../app/src/main/java/com/example/data/supabase/AdminSupabaseService.kt', import.meta.url),
+  'utf8'
+);
+const screen = fs.readFileSync(
+  new URL('../../app/src/main/java/com/example/ui/screens/BlinkAdminAnnouncementManagerScreen.kt', import.meta.url),
+  'utf8'
+);
+
+test('admin announcement manager loads and displays server-backed aggregate analytics', () => {
+  assert.match(service, /admin_announcement_delivery_analytics/);
+  assert.match(service, /notificationTrackingAvailable = row\.optBoolean/);
+  assert.match(screen, /fetchAnnouncementDeliveryAnalytics/);
+  assert.match(screen, /Recent delivery analytics/);
+  assert.match(screen, /Recipients recorded:/);
+  assert.match(screen, /Read:/);
+  assert.match(screen, /Push processing/);
+  assert.match(screen, /Legacy record:/);
+  assert.match(screen, /not a confirmed handset receipt/i);
+});
