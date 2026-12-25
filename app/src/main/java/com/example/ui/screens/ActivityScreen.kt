@@ -530,7 +530,10 @@ fun ActivityScreen(
                                             scope.launch {
                                                 adminMessageLoading = true
                                                 adminMessageError = null
-                                                (if (tapped.targetType.equals("system", true)) {
+                                                (if (tapped.targetType.equals("system", true) ||
+                                                    tapped.eventType.equals("system", true)) {
+                                                    // Legacy official broadcasts have no campaign-detail row.
+                                                    // Their notification text is the authoritative message.
                                                     Result.success<AdminAnnouncementDetail?>(null)
                                                 } else {
                                                     announcementService.fetchForActivity(tapped.id)
@@ -546,7 +549,9 @@ fun ActivityScreen(
                                                                 campaignId = "",
                                                                 topic = tapped.action,
                                                                 subtopic = "",
-                                                                message = tapped.previewText.orEmpty().ifBlank { tapped.action },
+                                                                message = tapped.previewText
+                                                                    .takeUnless { it.isNullOrBlank() || it.equals("Blink", ignoreCase = true) }
+                                                                    ?: tapped.action,
                                                                 senderName = "BLINK",
                                                                 createdAt = tapped.rawTimestamp
                                                             )
