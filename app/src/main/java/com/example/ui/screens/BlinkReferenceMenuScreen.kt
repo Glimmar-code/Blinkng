@@ -121,11 +121,12 @@ fun BlinkReferenceMenuScreen(
     val updateScope = rememberCoroutineScope()
 
     if (showReferGrow) {
-        BlinkReferGrowDialog(username = profile.username, onDismiss = { showReferGrow = false })
+        BlinkReferralCentreScreen(username = profile.username, onDismiss = { showReferGrow = false })
     }
 
     BackHandler {
-        if (showLogoutConfirm) showLogoutConfirm = false
+        if (showReferGrow) showReferGrow = false
+        else if (showLogoutConfirm) showLogoutConfirm = false
         else if (page != "menu") page = "menu"
         else onDismiss()
     }

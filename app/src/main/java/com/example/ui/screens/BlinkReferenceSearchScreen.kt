@@ -228,7 +228,7 @@ internal fun BlinkReferenceSearchScreen(
     val limit = if (category == ReferenceCategory.ALL) 2 else visibleResultLimit
 
     if (showReferralDashboard) {
-        BlinkReferGrowDialog(username = currentUsername, onDismiss = { showReferralDashboard = false })
+        BlinkReferralCentreScreen(username = currentUsername, onDismiss = { showReferralDashboard = false })
     }
 
     Column(
