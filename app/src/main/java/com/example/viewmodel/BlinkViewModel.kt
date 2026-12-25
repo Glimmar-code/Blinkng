@@ -3604,8 +3604,11 @@ private suspend fun restoreSupabaseSession() {
     ): List<ActivityItem> {
         val retainedFromUnavailableSources = existing.filter { item ->
             val isCanonical = item.id.startsWith("notification:")
-            (page.notificationSourceUnavailable && isCanonical) ||
-                (page.activitySourceUnavailable && !isCanonical)
+            com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.shouldRetainCachedItem(
+                isCanonicalNotification = isCanonical,
+                activitySourceUnavailable = page.activitySourceUnavailable,
+                notificationSourceUnavailable = page.notificationSourceUnavailable
+            )
         }
         return reconcileNotificationTimeline(page.items + retainedFromUnavailableSources)
     }
