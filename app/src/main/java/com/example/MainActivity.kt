@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: BlinkViewModel by viewModels()
     private val broadcastViewModel: com.example.viewmodel.BlinkBroadcastViewModel by viewModels()
     private var pendingBroadcastRoute by mutableStateOf<String?>(null)
+    private var pendingActivityNotificationId by mutableStateOf<String?>(null)
     private lateinit var rewardedAdManager: BlinkRewardedAdManager
     private lateinit var adConsentManager: BlinkAdConsentManager
     private var presenceHeartbeatJob: Job? = null
@@ -405,6 +406,14 @@ class MainActivity : ComponentActivity() {
             BlinkNotificationHelper.ACTION_OPEN_BROADCAST -> {
                 pendingBroadcastRoute = BlinkBroadcastRoutes.INBOX
             }
+            BlinkNotificationHelper.ACTION_OPEN_ANNOUNCEMENT -> {
+                val notificationId = intent.getStringExtra(BlinkNotificationHelper.EXTRA_NOTIFICATION_ID)
+                    .orEmpty().trim()
+                if (runCatching { java.util.UUID.fromString(notificationId) }.isSuccess) {
+                    pendingActivityNotificationId = notificationId
+                    viewModel.openActivity(true)
+                }
+            }
             BlinkNotificationHelper.ACTION_OPEN_CHANNEL -> {
                 val id = intent.getStringExtra(BlinkNotificationHelper.EXTRA_CHANNEL_ID).orEmpty()
                 if (runCatching { java.util.UUID.fromString(id) }.isSuccess) {
@@ -484,9 +493,16 @@ class MainActivity : ComponentActivity() {
 
         intent.removeExtra(BlinkNotificationHelper.EXTRA_ACTION)
         intent.removeExtra(BlinkNotificationHelper.EXTRA_BROADCAST_DEEP_LINK)
+        intent.removeExtra(BlinkNotificationHelper.EXTRA_NOTIFICATION_ID)
     }
 
     private fun handleInAppNotification(event: BlinkInAppNotification) {
+        if (event.destination == BlinkInAppNotificationDestination.NOTIFICATIONS) {
+            val notificationId = event.notificationId.trim()
+            if (runCatching { java.util.UUID.fromString(notificationId) }.isSuccess) {
+                pendingActivityNotificationId = notificationId
+            }
+        }
         event.activity?.let { activity ->
             viewModel.handleNotificationClick(activity)
             return
@@ -1127,6 +1143,12 @@ class MainActivity : ComponentActivity() {
                                         broadcastViewModel = broadcastViewModel,
                                         initialBroadcastRoute = pendingBroadcastRoute,
                                         onConsumeBroadcastRoute = { pendingBroadcastRoute = null },
+                                        initialActivityNotificationId = pendingActivityNotificationId,
+                                        onConsumeActivityNotification = { id ->
+                                            if (pendingActivityNotificationId == id) {
+                                                pendingActivityNotificationId = null
+                                            }
+                                        },
                                         contestTarget = pendingContestTarget,
                                         onContestTargetOpened = {
                                             ContestVoteRoute.clear(this@MainActivity)
@@ -1318,6 +1340,8 @@ fun MainAppContent(
     broadcastViewModel: com.example.viewmodel.BlinkBroadcastViewModel,
     initialBroadcastRoute: String? = null,
     onConsumeBroadcastRoute: () -> Unit = {},
+    initialActivityNotificationId: String? = null,
+    onConsumeActivityNotification: (String) -> Unit = {},
     contestTarget: ContestVoteTarget? = null,
     onContestTargetOpened: () -> Unit = {},
     onWatchAdForCoins: () -> Unit,
@@ -3242,7 +3266,9 @@ fun MainAppContent(
                 hasMore = uiState.activitiesHasMore,
                 isLoadingMore = uiState.activitiesLoadingMore,
                 onMarkAllRead = { viewModel.markAllActivitiesRead() },
-                onToggleRead = { activity -> viewModel.toggleActivityReadState(activity) }
+                onToggleRead = { activity -> viewModel.toggleActivityReadState(activity) },
+                openNotificationId = initialActivityNotificationId,
+                onOpenNotificationConsumed = onConsumeActivityNotification
             )
         }
 
