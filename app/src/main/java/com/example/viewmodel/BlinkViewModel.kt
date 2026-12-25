@@ -2380,17 +2380,14 @@ private suspend fun restoreSupabaseSession() {
                                     if (_uiState.value.myProfile.id == before.myProfile.id &&
                                         notificationRefreshJob?.isActive != true &&
                                         olderNotificationJob?.isActive != true) {
-                                        activityHistoryCursor = page.activityCursor
+                                        if (!page.activitySourceUnavailable) {
+                                            activityHistoryCursor = page.activityCursor
+                                        }
                                         if (!page.notificationSourceUnavailable) {
                                             canonicalHistoryCursor = page.notificationCursor
                                         }
-                                        val retainedCanonical = if (page.notificationSourceUnavailable) {
-                                            before.activities.filter { it.id.startsWith("notification:") }
-                                        } else {
-                                            emptyList()
-                                        }
                                         _uiState.value = _uiState.value.copy(
-                                            activities = reconcileNotificationTimeline(page.items + retainedCanonical),
+                                            activities = mergeAvailableNotificationSources(page, before.activities),
                                             activitiesLoading = false,
                                             activitiesHasMore = activityHistoryCursor != null || canonicalHistoryCursor != null,
                                             activitiesLoadingMore = false,
@@ -3601,6 +3598,18 @@ private suspend fun restoreSupabaseSession() {
         }
     }
 
+    private fun mergeAvailableNotificationSources(
+        page: SupabaseService.NotificationHistoryPage,
+        existing: List<ActivityItem>
+    ): List<ActivityItem> {
+        val retainedFromUnavailableSources = existing.filter { item ->
+            val isCanonical = item.id.startsWith("notification:")
+            (page.notificationSourceUnavailable && isCanonical) ||
+                (page.activitySourceUnavailable && !isCanonical)
+        }
+        return reconcileNotificationTimeline(page.items + retainedFromUnavailableSources)
+    }
+
     private var notificationRefreshJob: kotlinx.coroutines.Job? = null
     private var olderNotificationJob: kotlinx.coroutines.Job? = null
     private var activityHistoryCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor? = null
@@ -3630,19 +3639,15 @@ private suspend fun restoreSupabaseSession() {
                     val latest = _uiState.value
                     if (latest.myProfile.id != accountId) return@fold
 
-                    activityHistoryCursor = page.activityCursor
+                    if (!page.activitySourceUnavailable) {
+                        activityHistoryCursor = page.activityCursor
+                    }
                     if (!page.notificationSourceUnavailable) {
                         canonicalHistoryCursor = page.notificationCursor
                     }
-                    // A temporary notifications-endpoint outage must not erase the
-                    // last successfully loaded canonical notifications from the inbox.
-                    val retainedCanonical = if (page.notificationSourceUnavailable) {
-                        latest.activities.filter { it.id.startsWith("notification:") }
-                    } else {
-                        emptyList()
-                    }
+                    // Preserve the cached rows belonging to either source while it is unavailable.
                     _uiState.value = latest.copy(
-                        activities = reconcileNotificationTimeline(page.items + retainedCanonical),
+                        activities = mergeAvailableNotificationSources(page, latest.activities),
                         activitiesLoading = false,
                         activitiesHasMore = activityHistoryCursor != null || canonicalHistoryCursor != null,
                         activitiesLoadingMore = false,
@@ -3685,12 +3690,14 @@ private suspend fun restoreSupabaseSession() {
                 onSuccess = { page ->
                     val latest = _uiState.value
                     if (latest.myProfile.id != accountId) return@fold
-                    activityHistoryCursor = page.activityCursor
+                    if (!page.activitySourceUnavailable) {
+                        activityHistoryCursor = page.activityCursor
+                    }
                     if (!page.notificationSourceUnavailable) {
                         canonicalHistoryCursor = page.notificationCursor
                     }
                     _uiState.value = latest.copy(
-                        activities = reconcileNotificationTimeline(latest.activities + page.items),
+                        activities = mergeAvailableNotificationSources(page, latest.activities),
                         activitiesHasMore = activityHistoryCursor != null || canonicalHistoryCursor != null,
                         activitiesLoadingMore = false,
                         activitiesError = page.warning
