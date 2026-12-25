@@ -16,4 +16,13 @@ class ChatMessageOrderingTest {
         val a = ChatMessage(id = "a", rawTimestamp = "2026-12-08T10:00:00Z")
         assertEquals(listOf("a", "b"), listOf(b, a).sortedWith(chatMessageComparator).map { it.id })
     }
+    @Test fun invalidOrMissingServerTimeUsesStableMessageIdFallback() {
+        val laterId = ChatMessage(id = "z", timestamp = "00:02", rawTimestamp = "not-a-timestamp")
+        val earlierId = ChatMessage(id = "a", timestamp = "00:01", rawTimestamp = "")
+        assertEquals(
+            listOf("a", "z"),
+            listOf(laterId, earlierId).sortedWith(chatMessageComparator).map { it.id }
+        )
+    }
+
 }
