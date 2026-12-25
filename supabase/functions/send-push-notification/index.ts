@@ -111,7 +111,11 @@ async function claimDispatch(
       return { proceed: false, tracked: true, attempts: Number(existing.attempts ?? 1), reason: "already_sending" };
     }
 
-    const attempts = Number(existing.attempts ?? 0) + 1;
+    const previousAttempts = Number(existing.attempts ?? 0);
+    if (previousAttempts >= 8) {
+      return { proceed: false, tracked: true, attempts: previousAttempts, reason: "attempt_limit" };
+    }
+    const attempts = previousAttempts + 1;
     // Compare-and-swap the previous claim version. Another caller may have
     // claimed this exact failed/expired message after our first read.
     const { data: claimed, error } = await admin
@@ -268,6 +272,20 @@ Deno.serve(async (req) => {
   if (!supabaseUrl || !serviceRole) {
     return json({ error: "Supabase server configuration missing" }, 503);
   }
+  // Only the server-side minute worker can use the service-role JWT. It never
+  // accepts a sender ID from the payload; the message's persisted sender is
+  // resolved below. Ordinary app callers must still pass verified Auth JWTs.
+  const isInternalRetry = auth === `Bearer ${serviceRole}`;
+  const authenticatedSenderId = isInternalRetry
+    ? null
+    : await verifiedNotificationActor(auth, token => createClient(
+      supabaseUrl,
+      serviceRole,
+      { auth: { persistSession: false, autoRefreshToken: false } },
+    ).auth.getUser(token));
+  if (!isInternalRetry && !authenticatedSenderId) {
+    return json({ error: "Unauthorized" }, 401);
+  }
 
   let messageId = "";
   try {
@@ -281,10 +299,6 @@ Deno.serve(async (req) => {
   const admin = createClient(supabaseUrl, serviceRole, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  // The claimed sub in a JWT is attacker-controlled until Supabase Auth
-  // validates its signature, issuer and expiry. Never trust decode-only IDs.
-  const senderId = await verifiedNotificationActor(auth, token => admin.auth.getUser(token));
-  if (!senderId) return json({ error: "Unauthorized" }, 401);
 
   const { data: message, error: messageError } = await admin
     .from("messages")
@@ -293,7 +307,11 @@ Deno.serve(async (req) => {
     .maybeSingle();
   if (messageError) return json({ error: "Unable to load message" }, 500);
   if (!message) return json({ error: "Message not found" }, 404);
-  if (message.sender_id !== senderId) return json({ error: "Forbidden" }, 403);
+  const senderId = String(message.sender_id ?? "");
+  if (!senderId) return json({ error: "Message sender is unavailable" }, 503);
+  if (!isInternalRetry && message.sender_id !== authenticatedSenderId) {
+    return json({ error: "Forbidden" }, 403);
+  }
 
   const [{ data: conversation, error: conversationError }, { data: participantRows, error: participantError }] =
     await Promise.all([
