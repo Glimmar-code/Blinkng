@@ -302,7 +302,7 @@ Deno.serve(async (req) => {
 
   const { data: message, error: messageError } = await admin
     .from("messages")
-    .select("id,conversation_id,sender_id,content")
+    .select("id,conversation_id,sender_id,content,deleted_for_everyone")
     .eq("id", messageId)
     .maybeSingle();
   if (messageError) return json({ error: "Unable to load message" }, 500);
@@ -311,6 +311,15 @@ Deno.serve(async (req) => {
   if (!senderId) return json({ error: "Message sender is unavailable" }, 503);
   if (!isInternalRetry && message.sender_id !== authenticatedSenderId) {
     return json({ error: "Forbidden" }, 403);
+  }
+  // A delayed retry must never revive content that was deleted for everyone
+  // after its original push failed.
+  if (message.deleted_for_everyone === true) {
+    const deletedClaim = await claimDispatch(admin, messageId);
+    if (deletedClaim.proceed) {
+      await finishDispatch(admin, messageId, deletedClaim.tracked, true, "message_deleted");
+    }
+    return json({ ok: true, skipped: "message_deleted" });
   }
 
   const [{ data: conversation, error: conversationError }, { data: participantRows, error: participantError }] =
