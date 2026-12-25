@@ -293,7 +293,7 @@ fun ActivityScreen(
         if (newestFirst) filtered.sortedWith(chronological.reversed())
         else filtered.sortedWith(chronological)
     }
-    val sections = remember(sortedNotifications, viewMode, newestFirst) {
+    val sections = remember(sortedNotifications, viewMode, newestFirst, notificationClock) {
         buildNotificationSections(sortedNotifications, viewMode, newestFirst)
     }
     val listState = rememberLazyListState()
