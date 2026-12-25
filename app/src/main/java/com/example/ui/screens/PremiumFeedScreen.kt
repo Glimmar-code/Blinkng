@@ -808,10 +808,11 @@ private fun PremiumHomeFeed(
         animationSpec = tween(if (reduceMotion) 0 else 180),
         label = "feedBottomRailClearance"
     )
-    // Keep the create action above visible navigation; when navigation
-    // scrolls away it can move down without leaving a dead strip.
+    // Keep Create 16dp above the actual navigation rail. The rail height
+    // already follows accessibility font scaling, so the action cannot drift
+    // into the navigation controls or float unnecessarily high above them.
     val createFabClearance by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (isBottomNavigationVisible) 144.dp + bottomNavigationInset else 24.dp + bottomNavigationInset,
+        targetValue = if (isBottomNavigationVisible) bottomRailHeight + 16.dp + bottomNavigationInset else 24.dp + bottomNavigationInset,
         animationSpec = tween(if (reduceMotion) 0 else 180),
         label = "feedCreateFabClearance"
     )

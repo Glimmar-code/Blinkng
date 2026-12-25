@@ -16,6 +16,8 @@ NAV = (ROOT / "app/src/main/java/com/example/ui/components/FloatingBottomBar.kt"
 ITEMS = (ROOT / "app/src/main/java/com/example/ui/screens/BlinkItemsScreen.kt").read_text()
 MAIN = (ROOT / "app/src/main/java/com/example/MainActivity.kt").read_text()
 DESKTOP = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt").read_text()
+MOBILE_JS = (ROOT / "web/mobile-redesign.js").read_text()
+MOBILE_CSS = (ROOT / "web/mobile-redesign.css").read_text()
 
 
 def method_body(code: str, start: str, end: str) -> str:
@@ -232,6 +234,15 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn('Dialog(onDismissRequest = {})', popup)
         self.assertIn('BlinkUpdateMiniProgress(', MAIN)
 
+
+    def test_create_button_clearance_tracks_navigation_height(self):
+        self.assertIn("bottomRailHeight + 16.dp + bottomNavigationInset", HOME)
+        self.assertIn("nav.getBoundingClientRect().height", MOBILE_JS)
+        self.assertIn("new ResizeObserver(updateCreateClearance)", MOBILE_JS)
+        self.assertIn("--blink-mobile-nav-clearance", MOBILE_JS)
+        self.assertIn("bottom:calc(var(--blink-mobile-nav-clearance,76px) + 12px)", MOBILE_CSS)
+        self.assertIn("z-index:29", MOBILE_CSS)
+        self.assertIn("padding-bottom:env(safe-area-inset-bottom,0px)", MOBILE_CSS)
 
 if __name__ == "__main__":
     unittest.main()
