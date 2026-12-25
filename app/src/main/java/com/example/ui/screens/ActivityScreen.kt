@@ -614,7 +614,9 @@ private fun NotificationControls(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(NotificationCategory.values()) { item ->
+            // "All" already lives in the All/Unread control above.
+            // Showing it again here duplicated the filter in the activity header.
+            items(NotificationCategory.values().filterNot { it == NotificationCategory.ALL }) { item ->
                 FilterChip(
                     selected = filter == item,
                     onClick = { onFilterChange(item) },
