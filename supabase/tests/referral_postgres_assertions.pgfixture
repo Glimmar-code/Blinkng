@@ -465,7 +465,7 @@ begin
   exception when others then
     if SQLERRM<>'GROUP_INVITEE_NOT_ELIGIBLE' then raise; end if;
   end;
-end $;
+end $$;
 reset role;
 -- Recipients may independently accept or decline; other students cannot mutate them.
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000007',false);
