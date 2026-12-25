@@ -30,7 +30,7 @@ test('PostgreSQL regression fixture closes its invitation block correctly', () =
   const end = assertions.indexOf('-- Recipients may independently accept or decline;', start);
   assert.ok(start >= 0 && end > start, 'group-invitation regression section must exist');
   const section = assertions.slice(start, end);
-  assert.match(section, /set role authenticated;\\s*do \\$\\$\\s*declare group_id uuid;/);
+  assert.match(section, /set role authenticated;\s*do \$\$\s*declare group_id uuid;/);
   assert.match(section, /end \$\$;\s*reset role;/);
   assert.match(section, /Private account received a direct group invitation/);
   assert.match(section, /Unonboarded account received a direct group invitation/);
