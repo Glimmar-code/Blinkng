@@ -69,4 +69,21 @@ class BlinkNotificationTimelinePolicyTest {
         assertFalse(matches("other", "post-1"))
         assertFalse(matches("author", "post-2"))
     }
+
+    @Test fun mirroredEventsWithEquivalentTimezoneTimestampsDeduplicate() {
+        assertTrue(
+            BlinkNotificationTimelinePolicy.isSameSocialEvent(
+                "author", "author", "LIKE", "LIKE",
+                "2026-12-25T10:00:00.100Z", "2026-12-25T11:00:00.900+01:00",
+                "post-1", "post-1", "post"
+            )
+        )
+        assertTrue(
+            BlinkNotificationTimelinePolicy.isSameSocialEvent(
+                "author", "author", "COMMENT", "COMMENT",
+                "2026-12-25T10:00:00.100Z", "2026-12-25T11:00:00.100+01:00",
+                "post-1", "post-1", "post"
+            )
+        )
+    }
 }
