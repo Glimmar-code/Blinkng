@@ -5397,9 +5397,11 @@ suspend fun uploadPostMedia(
                 officialMirror || socialMirror
             }
             val merged = (notificationItems + legacyFallback)
-                .sortedWith(
-                    compareByDescending<ActivityItem> { it.rawTimestamp }.thenByDescending { it.id }
-                )
+                .sortedWith { left, right ->
+                    val byTime = com.blinkng.shared.notification.BlinkNotificationTimelinePolicy
+                        .compareTimestamps(right.rawTimestamp, left.rawTimestamp)
+                    if (byTime != 0) byTime else right.id.compareTo(left.id)
+                }
                 .distinctBy { it.id }
                 // Each source fetches 100 rows. Retaining fewer than 200 would
                 // discard fetched rows that pagination can never recover.
