@@ -436,7 +436,7 @@ update public.profiles set onboarding_completed=false
 where id='00000000-0000-0000-0000-000000000008';
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
 set role authenticated;
-do $$;
+do $$
 declare group_id uuid;
 begin
   group_id:=public.blink_create_invite_only_group('Physics classmates',
