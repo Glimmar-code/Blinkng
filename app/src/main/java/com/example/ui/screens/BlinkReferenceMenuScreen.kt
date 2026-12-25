@@ -125,7 +125,8 @@ fun BlinkReferenceMenuScreen(
     }
 
     BackHandler {
-        if (showLogoutConfirm) showLogoutConfirm = false
+        if (showReferGrow) showReferGrow = false
+        else if (showLogoutConfirm) showLogoutConfirm = false
         else if (page != "menu") page = "menu"
         else onDismiss()
     }
