@@ -59,6 +59,8 @@ assert.match(edge, /user_chat_privacy/);
 assert.match(edge, /message_push_device_dispatches/);
 assert.match(edge, /claimDeviceDispatch/);
 assert.match(edge, /finishDeviceDispatch/);
+assert.match(edge, /deviceClaim\.reason !== "sent" && deviceClaim\.reason !== "invalid"/);
+assert.match(edge, /failedDevices\+\+/);
 assert.match(edge, /conversation_title:\s*String\(conversation\.title/);
 assert.match(edge, /is_group:\s*String\(conversation\.is_group === true\)/);
 assert.match(edge, /recipient_id:\s*recipientId/);
