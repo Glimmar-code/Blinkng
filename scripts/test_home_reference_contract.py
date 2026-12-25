@@ -248,6 +248,31 @@ class HomeReferenceContractTests(unittest.TestCase):
             counter,
         )
 
+    def test_for_you_first_paint_does_not_wait_for_secondary_lanes(self):
+        self.assertIn("val isLoadingReels: Boolean = false", VIEWMODEL)
+        self.assertIn("val isLoadingFollowing: Boolean = false", VIEWMODEL)
+        sync = method_body(
+            VIEWMODEL,
+            "fun fetchSupabaseData(",
+            "fun refreshFeedLane(",
+        )
+        posts_ready = sync.index("val postsResult = postsRequest.await()")
+        first_paint = sync.index("isFeedLoading = false", posts_ready)
+        reels_ready = sync.index("val reelsResult = reelsRequest.await()")
+        following_ready = sync.index("val followingResult = followingRequest.await()")
+        self.assertLess(posts_ready, first_paint)
+        self.assertLess(first_paint, reels_ready)
+        self.assertLess(first_paint, following_ready)
+        self.assertIn("isLoadingReels = false", sync)
+        self.assertIn("isLoadingFollowing = false", sync)
+        self.assertIn(
+            "isLoading = if (feedLane == 1) (isLoadingFollowing || isRefreshingFollowing)",
+            (ROOT / "app/src/main/java/com/example/ui/screens/PremiumFeedScreen.kt").read_text(),
+        )
+        self.assertIn("isLoading = isLoadingReels", HOME)
+        self.assertIn("isLoadingReels = uiState.isLoadingReels", MAIN)
+        self.assertIn("isLoadingFollowing = uiState.isLoadingFollowing", MAIN)
+
     def test_feed_page_hydration_is_page_scoped_and_parallel(self):
         page = method_body(
             SERVICE,
