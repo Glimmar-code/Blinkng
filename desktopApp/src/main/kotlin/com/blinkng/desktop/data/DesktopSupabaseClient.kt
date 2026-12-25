@@ -1354,8 +1354,8 @@ class DesktopSupabaseClient(
             if (pageIds.isEmpty()) return emptySet()
             val relationRows = try {
                 getArray(
-                    "/rest/v1/$table?user_id=eq.\${encode(activeUserId)}" +
-                        "&post_id=in.(\${pageIdFilter})&select=post_id&limit=\${pageIds.size}"
+                    "/rest/v1/$table?user_id=eq.${encode(activeUserId)}" +
+                        "&post_id=in.(${pageIdFilter})&select=post_id&limit=${pageIds.size}"
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1403,7 +1403,7 @@ class DesktopSupabaseClient(
                 if (pageIds.isEmpty()) return@async emptySet<String>() to true
                 try {
                     val pollRows = getArray(
-                        "/rest/v1/polls?select=post_id&post_id=in.(\${pageIdFilter})&limit=\${pageIds.size}"
+                        "/rest/v1/polls?select=post_id&post_id=in.(${pageIdFilter})&limit=${pageIds.size}"
                     )
                     buildSet {
                         for (index in 0 until pollRows.length()) {
