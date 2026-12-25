@@ -199,7 +199,7 @@ fun DesktopAdminAnnouncementManager(
                         error = null
                         scope.launch {
                             runCatching {
-                                actions.adminSendInAppAnnouncement(
+                                actions.adminSendAnnouncement(
                                     message = draft.formattedMessage(),
                                     userId = if (audience == BlinkAnnouncementAudience.USER) selectedUser?.optString("id") else null,
                                     university = if (audience == BlinkAnnouncementAudience.UNIVERSITY) university.trim() else null,
