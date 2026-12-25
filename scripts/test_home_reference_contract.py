@@ -90,6 +90,15 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn('authorUniversity.trim().ifBlank', POST)
         self.assertIn('onOpenPost?.invoke()', POST)
 
+    def test_feed_post_cards_keep_clear_spacing_and_tappable_actions(self):
+        self.assertIn("horizontal = if (xFeedStyle) 8.dp else 12.dp", POST)
+        self.assertIn("vertical = if (xFeedStyle) 8.dp else 7.dp", POST)
+        self.assertIn("bottom = if (xFeedStyle) 12.dp else 0.dp", POST)
+        self.assertIn("padding(horizontal = 8.dp, vertical = 6.dp)", POST)
+        self.assertIn("min-height:44px", MOBILE_CSS)
+        self.assertIn("border-radius:14px", MOBILE_CSS)
+        self.assertIn("gap:12px;padding:8px 0 18px", MOBILE_CSS)
+
     def test_feed_uses_one_post_view_pipeline_and_recovers_paging(self):
         home = method_body(HOME, 'private fun PremiumHomeFeed(', 'private fun PremiumNewPostsPill(')
         self.assertIn('trackExposure = isScreenActive', home)
