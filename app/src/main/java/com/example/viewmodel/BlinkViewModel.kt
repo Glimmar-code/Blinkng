@@ -7131,7 +7131,8 @@ private suspend fun restoreSupabaseSession() {
             targetMarketId = marketId,
             targetType = entityType.takeIf { it.isNotBlank() },
             targetEntityId = event.entityId.takeIf { it.isNotBlank() },
-            targetResourceId = event.entityId.takeIf { it.isNotBlank() }
+            targetResourceId = event.entityId.takeIf { it.isNotBlank() },
+            eventType = normalizedType
         )
 
         val semanticKey = notificationSemanticKey(activity)
@@ -7194,7 +7195,8 @@ private suspend fun restoreSupabaseSession() {
         item.targetPostId.orEmpty(),
         item.targetMarketId.orEmpty(),
         item.targetType.orEmpty().uppercase(),
-        item.rawTimestamp.trim().take(19)
+        item.eventType.orEmpty().uppercase(),
+        com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.normalizedTimestampIdentity(item.rawTimestamp)
     ).joinToString("|")
 
     private fun handleIncomingRealtimeNotification(event: RealtimeEvent.NotificationEvent) {
@@ -7242,7 +7244,8 @@ private suspend fun restoreSupabaseSession() {
             targetType = targetType,
             targetEntityId = event.id,
             targetResourceId = event.targetId.takeIf { it.isNotBlank() },
-            previewText = event.subText.takeIf { it.isNotBlank() }
+            previewText = event.subText.takeIf { it.isNotBlank() },
+            eventType = normalizedType
         )
 
         val semanticKey = notificationSemanticKey(activity)
