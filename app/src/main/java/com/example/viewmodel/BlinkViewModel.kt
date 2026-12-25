@@ -6385,11 +6385,12 @@ private suspend fun restoreSupabaseSession() {
             return
         }
         if (failedMessage.text.isBlank()) return
-        if (!ChatMessageRetryPolicy.isSafeTextRetry(partnerUsername, failedMessage.id)) {
+        val retryPartner = partnerUsername.trim().removePrefix("@")
+        if (!ChatMessageRetryPolicy.isSafeTextRetry(retryPartner, failedMessage.id)) {
             showToast("Refresh this conversation before retrying this message.")
             return
         }
-        updateMessageStatusInState(partnerUsername, failedMessage.id, MessageStatus.SENDING)
+        updateMessageStatusInState(retryPartner, failedMessage.id, MessageStatus.SENDING)
         persistConversations()
         viewModelScope.launch(Dispatchers.IO) {
             val pending = offlineContentStore.pendingOutbox(100).firstOrNull { it.localId == failedMessage.id }
@@ -6397,7 +6398,7 @@ private suspend fun restoreSupabaseSession() {
             if (pending == null) {
                 offlineContentStore.enqueueMessage(
                     failedMessage.id,
-                    partnerUsername.trim(),
+                    retryPartner,
                     failedMessage.text.trim(),
                     failedMessage.replyToMessageId
                 )
