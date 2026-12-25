@@ -99,7 +99,11 @@ assert.equal(chatPushPreview("full", "Alice", "x".repeat(1500)).body.length, 120
 console.log("Recipient-side chat preview privacy: hidden, sender-only, full, unknown and truncation passed.");
 
 assert.ok(directMessage.includes('.from("user_chat_privacy")'),"Push must load authoritative recipient preview setting");
-assert.ok(directMessage.includes('error: "chat_preview_preferences_unavailable"'),"Unknown server preview preferences must not disclose content");
+assert.ok(
+  directMessage.includes('error: "chat_preview_preferences_unavailable"') ||
+    directMessage.includes('failureDetails.push("chat_preview_preferences_unavailable")'),
+  "Unknown server preview preferences must fail closed and remain retryable"
+);
 assert.ok(/message\.content,\s*senderAvatar,\s*senderUsername,\s*senderId/.test(directMessage),
   "Firebase push must sanitize sender identifiers along with message content");
 assert.ok(directMessage.includes("sender_id: preview.senderId,"),
