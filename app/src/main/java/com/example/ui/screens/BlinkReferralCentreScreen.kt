@@ -150,7 +150,7 @@ internal fun BlinkReferralCentreScreen(username: String, onDismiss: () -> Unit) 
             putExtra(Intent.EXTRA_SUBJECT, "Join me on BLINK")
             putExtra(Intent.EXTRA_TEXT, body)
         }
-        val launched = runCatching {
+        var launched = runCatching {
             when {
                 sms -> context.startActivity(
                     Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body", body)
@@ -160,9 +160,11 @@ internal fun BlinkReferralCentreScreen(username: String, onDismiss: () -> Unit) 
             }
         }.isSuccess
         if (!launched && packageName != null) {
-            runCatching { context.startActivity(Intent.createChooser(intent, "Share your BLINK invitation")) }
+            launched = runCatching {
+                context.startActivity(Intent.createChooser(intent, "Share your BLINK invitation"))
+            }.isSuccess
         }
-        if (launched || packageName == null) recordShare()
+        if (launched) recordShare()
     }
 
     fun sharePoster() {
