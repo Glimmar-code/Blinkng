@@ -111,3 +111,6 @@ assert.ok(directMessage.includes("sender_id: preview.senderId,"),
 assert.ok(directMessage.includes("sender_username: preview.senderUsername,"),
   "Hidden-preview FCM data must not expose the raw username");
 assert.ok(!directMessage.includes('body: notificationBody'),'Firebase must not send an unchecked raw message body');
+
+// Run the group-specific push/routing contract in the migration-safety workflow too.
+await import("./group-message-push-fanout-contract.test.mjs");
