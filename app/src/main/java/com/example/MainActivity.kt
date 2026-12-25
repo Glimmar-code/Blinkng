@@ -2007,6 +2007,8 @@ fun MainAppContent(
                             )
                         },
                         isLoading = uiState.isFeedLoading,
+                        isLoadingFollowing = uiState.isLoadingFollowing,
+                        isLoadingReels = uiState.isLoadingReels,
                         isRefreshing = uiState.isRefreshingHome || uiState.isRefreshingContent,
                         isRefreshingFollowing = uiState.isRefreshingFollowing || uiState.isRefreshingContent,
                         postsRefreshRevision = uiState.postsRefreshRevision,
