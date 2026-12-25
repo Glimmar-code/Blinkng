@@ -15,6 +15,11 @@ POST = (ROOT / "app/src/main/java/com/example/ui/components/PostCard.kt").read_t
 NAV = (ROOT / "app/src/main/java/com/example/ui/components/FloatingBottomBar.kt").read_text()
 ITEMS = (ROOT / "app/src/main/java/com/example/ui/screens/BlinkItemsScreen.kt").read_text()
 MAIN = (ROOT / "app/src/main/java/com/example/MainActivity.kt").read_text()
+SERVICE = (ROOT / "app/src/main/java/com/example/data/supabase/SupabaseService.kt").read_text()
+VIEWMODEL = (ROOT / "app/src/main/java/com/example/viewmodel/BlinkViewModel.kt").read_text()
+FEED_INTERACTION_INDEXES = (
+    ROOT / "supabase/migrations/20261225200000_feed_page_interaction_lookup_indexes.sql"
+).read_text()
 DESKTOP = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt").read_text()
 
 
@@ -231,6 +236,73 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn("fun BlinkUpdateMiniProgress(", popup)
         self.assertIn('Dialog(onDismissRequest = {})', popup)
         self.assertIn('BlinkUpdateMiniProgress(', MAIN)
+
+    def test_feed_page_hydration_is_page_scoped_and_parallel(self):
+        page = method_body(
+            SERVICE,
+            "suspend fun fetchFeedPage(",
+            "suspend fun createFeedPost(",
+        )
+        # Like/bookmark state must be restricted to this page, not the user's lifetime history.
+        self.assertIn("post_id=in.(${pageIdFilter})", page)
+        self.assertIn("limit=${pageIds.size}", page)
+        self.assertNotIn(
+            "/rest/v1/post_likes?select=post_id&user_id=eq.${encodeValue(uid)}\"",
+            page,
+        )
+        self.assertNotIn(
+            "/rest/v1/post_bookmarks?select=post_id&user_id=eq.${encodeValue(uid)}\"",
+            page,
+        )
+        # Author, likes, bookmarks, save counts and poll data hydrate concurrently.
+        self.assertIn("val pageHydration = coroutineScope", page)
+        for task in (
+            "profilesRequest", "likedRequest", "bookmarkRequest",
+            "saveCountsRequest", "pollDataRequest",
+        ):
+            self.assertIn(task, page)
+        self.assertIn("async(Dispatchers.IO)", page)
+
+    def test_feed_impression_telemetry_does_not_block_page_load(self):
+        tracker = method_body(
+            SERVICE,
+            "private fun recordFeedImpressions(",
+            "private suspend fun recordHashtagSearch(",
+        )
+        self.assertIn("client.newCall(request).enqueue", tracker)
+        self.assertNotIn("executeRequest(", tracker)
+
+    def test_feed_realtime_events_are_coalesced_and_account_scoped(self):
+        handler = method_body(
+            VIEWMODEL,
+            "private fun handleRealtimeEvent(",
+            "private suspend fun refreshFeedsFromRealtime(",
+        )
+        self.assertIn("realtimeFeedRefreshRequests.trySend(Unit)", handler)
+        self.assertNotIn("postRepository.fetchFeed()", handler)
+        self.assertNotIn("postRepository.fetchFollowingFeed(", handler)
+        self.assertIn("Channel<Unit>(Channel.CONFLATED)", VIEWMODEL)
+        self.assertIn("remainingCooldown", VIEWMODEL)
+        refresh = method_body(
+            VIEWMODEL,
+            "private suspend fun refreshFeedsFromRealtime(",
+            "private fun handleIncomingRealtimeActivity(",
+        )
+        self.assertIn("async", refresh)
+        self.assertIn("latest.myProfile.id != accountId", refresh)
+        self.assertIn("latest.selectedTab != MainTab.HOME", refresh)
+        # Delete events remain a cheap immediate local removal.
+        self.assertIn('event.eventType.equals("DELETE", ignoreCase = true)', handler)
+
+    def test_feed_interaction_page_indexes_match_the_lookup_predicate(self):
+        self.assertIn(
+            "on public.post_likes (user_id, post_id)",
+            FEED_INTERACTION_INDEXES,
+        )
+        self.assertIn(
+            "on public.post_bookmarks (user_id, post_id)",
+            FEED_INTERACTION_INDEXES,
+        )
 
 
 if __name__ == "__main__":
