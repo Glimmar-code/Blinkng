@@ -61,7 +61,7 @@ fun BlinkFeedBanner(
 ) {
     val items = remember(broadcasts) {
         broadcasts.filter { it.type == BroadcastType.ANNOUNCEMENT && !it.isDismissed }
-            .sortedByDescending { it.priority }
+            .sortedWith(compareByDescending<com.blinkng.shared.broadcast.Broadcast> { it.isBlocking }.thenByDescending { it.priority }.thenByDescending { it.startsAt })
     }
     if (items.isEmpty()) return
     val pager = rememberPagerState(pageCount = { items.size })
@@ -94,8 +94,24 @@ fun BlinkFeedBanner(
                             }
                         }
                     }
-                    Text(item.body, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    var expanded by remember(item.id) { mutableStateOf(false) }
+                    Text(
+                        item.body,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "Published " + java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")
+                            .withZone(java.time.ZoneId.systemDefault()).format(item.startsAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier.heightIn(min = 44.dp),
+                    ) { Text(if (expanded) "Show less" else "Read full announcement") }
                     BlinkBroadcastImage(item.imageUrl)
                     if (item.isPreview) BlinkBroadcastPreviewStamp()
                     if (item.ctaLabel.isNotBlank()) {
