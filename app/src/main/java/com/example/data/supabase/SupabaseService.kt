@@ -5228,7 +5228,8 @@ suspend fun uploadPostMedia(
         val activityCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor?,
         val notificationCursor: com.blinkng.shared.notification.BlinkNotificationTimelinePolicy.Cursor?,
         val warning: String? = null,
-        val notificationSourceUnavailable: Boolean = false
+        val notificationSourceUnavailable: Boolean = false,
+        val activitySourceUnavailable: Boolean = false
     ) {
         val hasMore: Boolean get() = activityCursor != null || notificationCursor != null
     }
@@ -5247,8 +5248,13 @@ suspend fun uploadPostMedia(
                 NotificationHistoryPage(emptyList(), null, null)
             )
 
+            var activitySourceUnavailable = false
             var notificationSourceUnavailable = false
-            suspend fun fetchArray(path: String, label: String, required: Boolean): JSONArray {
+            suspend fun fetchArray(
+                path: String,
+                label: String,
+                onUnavailable: () -> Unit
+            ): JSONArray {
                 return try {
                     val request = newRequestBuilder(path, authenticated = true).get().build()
                     executeRequest(request).use { response ->
@@ -5261,8 +5267,7 @@ suspend fun uploadPostMedia(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    if (required) throw error
-                    notificationSourceUnavailable = true
+                    onUnavailable()
                     Log.w(TAG, "$label fetch unavailable; continuing with remaining notification sources.", error)
                     JSONArray()
                 }
@@ -5278,14 +5283,12 @@ suspend fun uploadPostMedia(
             }.orEmpty()
             val activityArray = if (includeActivities) fetchArray(
                 "/rest/v1/activities?recipient_id=eq.${encodeValue(uid)}${activityFilter}&order=created_at.desc,id.desc&limit=100",
-                "Activity",
-                required = true
-            ) else JSONArray()
+                "Activity"
+            ) { activitySourceUnavailable = true } else JSONArray()
             val notificationArray = if (includeNotifications) fetchArray(
                 "/rest/v1/notifications?user_id=eq.${encodeValue(uid)}&archived_at=is.null${notificationFilter}&order=created_at.desc,id.desc&limit=100",
-                "Notification",
-                required = false
-            ) else JSONArray()
+                "Notification"
+            ) { notificationSourceUnavailable = true } else JSONArray()
 
             val activityItems = buildList {
                 for (i in 0 until activityArray.length()) {
@@ -5413,12 +5416,19 @@ suspend fun uploadPostMedia(
             Result.success(
                 NotificationHistoryPage(
                     items = merged,
-                    activityCursor = nextCursor(activityArray),
-                    notificationCursor = nextCursor(notificationArray),
-                    warning = if (notificationSourceUnavailable) {
-                        "Some notifications couldn't be loaded. Tap Refresh to retry."
-                    } else null,
-                    notificationSourceUnavailable = notificationSourceUnavailable
+                    activityCursor = if (activitySourceUnavailable) null else nextCursor(activityArray),
+                    notificationCursor = if (notificationSourceUnavailable) null else nextCursor(notificationArray),
+                    warning = when {
+                        activitySourceUnavailable && notificationSourceUnavailable ->
+                            "Some activity and notification history couldn't be loaded. Showing saved items. Tap Refresh to retry."
+                        activitySourceUnavailable ->
+                            "Some activity history couldn't be loaded. Tap Refresh to retry."
+                        notificationSourceUnavailable ->
+                            "Some notifications couldn't be loaded. Tap Refresh to retry."
+                        else -> null
+                    },
+                    notificationSourceUnavailable = notificationSourceUnavailable,
+                    activitySourceUnavailable = activitySourceUnavailable
                 )
             )
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
