@@ -44,3 +44,31 @@ assert.match(backfill, /entity_type = 'notification'/);
 assert.match(backfill, /entity_id = s\.notification_id/);
 assert.match(backfill, /metadata = coalesce\(n\.metadata, '\{\}'::jsonb\)/);
 console.log('PASS unambiguous historical announcement backfill and duplicate-mirror repair');
+
+const fcmService = fs.readFileSync(
+  new URL('../../app/src/main/java/com/example/notification/BlinkFirebaseMessagingService.kt', import.meta.url),
+  'utf8',
+);
+assert.match(fcmService, /BlinkNotificationType\.ADMIN,[\s\S]*?BlinkNotificationType\.SYSTEM/);
+assert.match(fcmService, /showAnnouncementNotification\([\s\S]*?notificationId = notificationId/);
+const helper = fs.readFileSync(
+  new URL('../../app/src/main/java/com/example/notification/BlinkNotificationHelper.kt', import.meta.url),
+  'utf8',
+);
+assert.match(helper, /ACTION_OPEN_ANNOUNCEMENT/);
+assert.match(helper, /EXTRA_NOTIFICATION_ID/);
+assert.match(helper, /buildAnnouncementPendingIntent\(context, safeId\)/);
+const mainActivity = fs.readFileSync(
+  new URL('../../app/src/main/java/com/example/MainActivity.kt', import.meta.url),
+  'utf8',
+);
+assert.match(mainActivity, /ACTION_OPEN_ANNOUNCEMENT[\s\S]*?pendingActivityNotificationId = notificationId/);
+assert.match(mainActivity, /openNotificationId = initialActivityNotificationId/);
+const activityScreen = fs.readFileSync(
+  new URL('../../app/src/main/java/com/example/ui/screens/ActivityScreen.kt', import.meta.url),
+  'utf8',
+);
+assert.match(activityScreen, /LaunchedEffect\(openNotificationId, timelineActivities\)/);
+assert.match(activityScreen, /item\.id\.removePrefix\("notification:"\) == requestedId/);
+assert.match(edge, /\["mention", "comment", "reply", "admin", "security"\]\.includes\(type\)/);
+console.log('PASS announcement push tap-through, recipient inbox selection and Android priority contracts');
