@@ -9,6 +9,14 @@ const migration = fs.readFileSync(
   new URL("../migrations/20261225192000_group_message_push_recipient_fanout.sql", import.meta.url),
   "utf8",
 );
+const retryMigration = fs.readFileSync(
+  new URL("../migrations/20261225200000_message_push_retry_worker.sql", import.meta.url),
+  "utf8",
+);
+const retryWorker = fs.readFileSync(
+  new URL("../functions/blink-channel-push-worker/index.ts", import.meta.url),
+  "utf8",
+);
 const fcm = fs.readFileSync(
   new URL("../../app/src/main/java/com/example/notification/BlinkFirebaseMessagingService.kt", import.meta.url),
   "utf8",
@@ -108,4 +116,23 @@ assert.match(worker, /repository\.sendGroupMessage/);
 assert.match(worker, /clientMessageId = clientMessageId/);
 assert.match(worker, /KEY_IS_GROUP_CONVERSATION/);
 
-console.log("PASS group message fan-out, per-device idempotency, group notification routing and notification quick replies");
+// Failed and stale message push dispatches are retried by the private minute worker.
+assert.ok(retryMigration.includes("blink_list_due_message_push_retries"));
+assert.ok(retryMigration.includes("d.attempts < 8"));
+assert.ok(retryMigration.includes("d.status = 'failed'"));
+assert.ok(retryMigration.includes("d.status = 'sending'"));
+assert.ok(retryMigration.includes("interval '3 minutes'"));
+assert.ok(retryMigration.includes("grant execute on function public.blink_list_due_message_push_retries(integer)"));
+assert.ok(retryMigration.includes("not exists(select 1 from public.blink_list_due_message_push_retries(1))"));
+assert.ok(retryWorker.includes('admin.rpc("blink_list_due_message_push_retries"'));
+assert.ok(retryWorker.includes("x-blink-channel-worker"));
+assert.ok(retryWorker.includes("Authorization: `Bearer ${serviceRole}`"));
+assert.ok(retryWorker.includes("/functions/v1/send-push-notification"));
+assert.ok(retryWorker.includes("message_id: messageId"));
+assert.ok(edge.includes("const isInternalRetry = auth === `Bearer ${serviceRole}`"));
+assert.ok(edge.includes("verifiedNotificationActor(auth"));
+assert.ok(edge.includes("if (!isInternalRetry && message.sender_id !== authenticatedSenderId)"));
+assert.ok(edge.includes("previousAttempts >= 8"));
+assert.ok(edge.includes('reason: "attempt_limit"'));
+
+console.log("PASS group fan-out, group routing, quick replies and scheduled message-push recovery contracts");
