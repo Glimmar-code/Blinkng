@@ -362,8 +362,11 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn("ap.verification_tier as author_verification_tier", migration)
         # The deployed ranking function's organic and verification formulas are
         # expanded from the candidate projection, rather than invoked per row.
-        self.assertNotIn("creator_organic_distribution_factor(c.id", migration)
-        self.assertNotIn("creator_badge_distribution_factor(c.id", migration)
+        self.assertEqual(migration.count("public.creator_organic_distribution_factor(c.id,c.rank_as_of)"), 1)
+        self.assertEqual(migration.count("public.creator_badge_distribution_factor(c.id)"), 1)
+        replacement = migration.split("E'      + exploration_component - exposure_penalty)", 1)[-1]
+        self.assertNotIn("public.creator_organic_distribution_factor(", replacement)
+        self.assertNotIn("public.creator_badge_distribution_factor(", replacement)
         for scoring_constant in ("0.05::numeric", "0.35::numeric", "0.08::numeric", "then 5::numeric", "then 3::numeric"):
             self.assertIn(scoring_constant, migration)
 
