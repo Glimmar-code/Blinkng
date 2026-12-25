@@ -16,6 +16,7 @@ NAV = (ROOT / "app/src/main/java/com/example/ui/components/FloatingBottomBar.kt"
 ITEMS = (ROOT / "app/src/main/java/com/example/ui/screens/BlinkItemsScreen.kt").read_text()
 MAIN = (ROOT / "app/src/main/java/com/example/MainActivity.kt").read_text()
 DESKTOP = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt").read_text()
+MOBILE_CSS = (ROOT / "web/mobile-redesign.css").read_text()
 
 
 def method_body(code: str, start: str, end: str) -> str:
@@ -89,6 +90,15 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn('maxLines = if (expandedText) Int.MAX_VALUE else 4', POST)
         self.assertIn('authorUniversity.trim().ifBlank', POST)
         self.assertIn('onOpenPost?.invoke()', POST)
+
+    def test_feed_post_cards_keep_clear_spacing_and_tappable_actions(self):
+        self.assertIn("horizontal = if (xFeedStyle) 8.dp else 12.dp", POST)
+        self.assertIn("vertical = if (xFeedStyle) 8.dp else 7.dp", POST)
+        self.assertIn("bottom = if (xFeedStyle) 12.dp else 0.dp", POST)
+        self.assertIn("padding(horizontal = 8.dp, vertical = 6.dp)", POST)
+        self.assertIn("min-height:44px", MOBILE_CSS)
+        self.assertIn("border-radius:14px", MOBILE_CSS)
+        self.assertIn("gap:12px;padding:8px 0 18px", MOBILE_CSS)
 
     def test_feed_uses_one_post_view_pipeline_and_recovers_paging(self):
         home = method_body(HOME, 'private fun PremiumHomeFeed(', 'private fun PremiumNewPostsPill(')
