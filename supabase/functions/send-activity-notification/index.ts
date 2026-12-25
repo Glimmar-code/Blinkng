@@ -183,7 +183,7 @@ function wireType(notification: Record<string, unknown>): string {
   const type = String(notification.type ?? "social").toLowerCase();
   const targetType = String(notification.target_type ?? "").toLowerCase();
   const metadata = (notification.metadata ?? {}) as Record<string, unknown>;
-  if (metadata.kind === "blink_contest_launch") return "admin";
+  if (metadata.kind === "blink_contest_launch" || metadata.kind === "blink_admin_announcement") return "admin";
   if (targetType === "story" && type === "like") return "story_like";
   if (type === "comment" && metadata.is_reply === true) return "reply";
   return type;
@@ -404,18 +404,26 @@ Deno.serve(async (req) => {
   const action = String(notification.text ?? "New activity").trim();
   const body = String(notification.sub_text ?? "").trim() || action;
   const isContestLaunch = notification.metadata?.kind === "blink_contest_launch";
+  const isAdminAnnouncement = notification.metadata?.kind === "blink_admin_announcement";
   const contestTitle = String(notification.metadata?.contest_title ?? body).trim();
-  const title = isContestLaunch
-    ? "🏆 A New BLINK Contest Is LIVE!"
-    : notification.metadata?.kind === "blink_contact_joined"
-      ? `${senderName} from your contacts is now on BLINK!`
-      : action.startsWith("@") || action.toLowerCase().startsWith(senderName.toLowerCase())
-        ? action : `${senderName} ${action}`.trim();
+  const title = isAdminAnnouncement
+    ? "BLINK Official Announcement"
+    : isContestLaunch
+      ? "🏆 A New BLINK Contest Is LIVE!"
+      : notification.metadata?.kind === "blink_contact_joined"
+        ? `${senderName} from your contacts is now on BLINK!`
+        : action.startsWith("@") || action.toLowerCase().startsWith(senderName.toLowerCase())
+          ? action : `${senderName} ${action}`.trim();
+  const pushBody = isAdminAnnouncement
+    ? action
+    : isContestLaunch
+      ? `${contestTitle} has officially started. Join, showcase your talent and compete for prizes!`
+      : body;
 
   const data: Record<string, string> = {
     type,
     title: title.slice(0, 180),
-    body: (isContestLaunch ? `${contestTitle} has officially started. Join, showcase your talent and compete for prizes!` : body).slice(0, 1200),
+    body: pushBody.slice(0, 1200),
     notification_id: notificationId,
     recipient_id: recipientId,
     sender_id: String(notification.actor_id ?? ""),
@@ -447,7 +455,7 @@ Deno.serve(async (req) => {
         body: JSON.stringify({ message: {
           token, data,
           android: {
-            priority: type === "mention" || type === "comment" || type === "reply" ? "HIGH" : "NORMAL",
+            priority: type === "admin" || type === "mention" || type === "comment" || type === "reply" ? "HIGH" : "NORMAL",
             ttl: "86400s",
             collapse_key: `blink_${type}_${collapseTarget}`.slice(0, 64),
           },
