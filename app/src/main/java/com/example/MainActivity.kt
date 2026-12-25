@@ -431,9 +431,25 @@ class MainActivity : ComponentActivity() {
                 val username = intent.getStringExtra(BlinkNotificationHelper.EXTRA_PARTNER_USERNAME).orEmpty()
                 val name = intent.getStringExtra(BlinkNotificationHelper.EXTRA_PARTNER_NAME)
                 val avatar = intent.getStringExtra(BlinkNotificationHelper.EXTRA_PARTNER_AVATAR)
-                if (username.isNotBlank()) {
-                    viewModel.setTab(MainTab.MESSAGES)
-                    viewModel.openChatWithUser(username, name, avatar)
+                val conversationId = intent.getStringExtra(BlinkNotificationHelper.EXTRA_CHAT_CONVERSATION_ID).orEmpty()
+                val isGroup = intent.getBooleanExtra(BlinkNotificationHelper.EXTRA_CHAT_IS_GROUP, false)
+                when (val route = com.example.notification.ChatNotificationRoutePolicy.resolve(
+                    conversationId = conversationId,
+                    isGroupConversation = isGroup,
+                    senderUsername = username
+                )) {
+                    is com.example.notification.ChatNotificationRoute.Group -> {
+                        viewModel.setTab(MainTab.MESSAGES)
+                        viewModel.openGroupConversation(route.conversationId)
+                    }
+                    is com.example.notification.ChatNotificationRoute.Direct -> {
+                        viewModel.setTab(MainTab.MESSAGES)
+                        viewModel.openChatWithUser(route.partnerUsername, name, avatar)
+                    }
+                    null -> {
+                        viewModel.setTab(MainTab.MESSAGES)
+                        viewModel.openActivity(true)
+                    }
                 }
             }
 
@@ -518,15 +534,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
             BlinkInAppNotificationDestination.CHAT -> {
-                if (event.senderUsername.isNotBlank()) {
-                    viewModel.setTab(MainTab.MESSAGES)
-                    viewModel.openChatWithUser(
-                        event.senderUsername,
-                        event.senderName.takeIf { it.isNotBlank() },
-                        event.senderAvatar.takeIf { it.isNotBlank() }
-                    )
-                } else {
-                    viewModel.openActivity(true)
+                when (val route = com.example.notification.ChatNotificationRoutePolicy.resolve(
+                    conversationId = event.conversationId,
+                    isGroupConversation = event.isGroupConversation,
+                    senderUsername = event.senderUsername
+                )) {
+                    is com.example.notification.ChatNotificationRoute.Group -> {
+                        viewModel.setTab(MainTab.MESSAGES)
+                        viewModel.openGroupConversation(route.conversationId)
+                    }
+                    is com.example.notification.ChatNotificationRoute.Direct -> {
+                        viewModel.setTab(MainTab.MESSAGES)
+                        viewModel.openChatWithUser(
+                            route.partnerUsername,
+                            event.senderName.takeIf { it.isNotBlank() },
+                            event.senderAvatar.takeIf { it.isNotBlank() }
+                        )
+                    }
+                    null -> viewModel.openActivity(true)
                 }
             }
 
