@@ -18,8 +18,8 @@ MAIN = (ROOT / "app/src/main/java/com/example/MainActivity.kt").read_text()
 SERVICE = (ROOT / "app/src/main/java/com/example/data/supabase/SupabaseService.kt").read_text()
 VIEWMODEL = (ROOT / "app/src/main/java/com/example/viewmodel/BlinkViewModel.kt").read_text()
 EXPOSURE = (ROOT / "app/src/main/java/com/example/ui/components/ContentExposureTracker.kt").read_text()
-FEED_INTERACTION_INDEXES = (
-    ROOT / "supabase/migrations/20261225200000_feed_page_interaction_lookup_indexes.sql"
+RANKED_FEED_SCORING_MIGRATION = (
+    ROOT / "supabase/migrations/20261225213000_optimize_cursor_feed_distribution_scoring.sql"
 ).read_text()
 DESKTOP = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt").read_text()
 
@@ -345,15 +345,19 @@ class HomeReferenceContractTests(unittest.TestCase):
         # Delete events remain a cheap immediate local removal.
         self.assertIn('event.eventType.equals("DELETE", ignoreCase = true)', handler)
 
-    def test_feed_interaction_page_indexes_match_the_lookup_predicate(self):
-        self.assertIn(
-            "on public.post_likes (user_id, post_id)",
-            FEED_INTERACTION_INDEXES,
-        )
-        self.assertIn(
-            "on public.post_bookmarks (user_id, post_id)",
-            FEED_INTERACTION_INDEXES,
-        )
+    def test_cursor_ranker_preaggregates_per_candidate_distribution_factors(self):
+        migration = RANKED_FEED_SCORING_MIGRATION
+        self.assertIn("early_views as materialized", migration)
+        self.assertIn("join candidates c on c.id=pv.post_id", migration)
+        self.assertIn("left join early_views ev on ev.post_id=c.id", migration)
+        self.assertIn("ap.verification_badge as author_verification_badge", migration)
+        self.assertIn("ap.verification_tier as author_verification_tier", migration)
+        # The deployed ranking function's organic and verification formulas are
+        # expanded from the candidate projection, rather than invoked per row.
+        self.assertNotIn("creator_organic_distribution_factor(c.id", migration)
+        self.assertNotIn("creator_badge_distribution_factor(c.id", migration)
+        for scoring_constant in ("0.05::numeric", "0.35::numeric", "0.08::numeric", "then 5::numeric", "then 3::numeric"):
+            self.assertIn(scoring_constant, migration)
 
 
 if __name__ == "__main__":
