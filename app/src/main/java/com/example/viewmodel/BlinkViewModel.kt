@@ -7167,7 +7167,7 @@ private suspend fun restoreSupabaseSession() {
         }
     }
 
-
+    private fun handleIncomingRealtimeActivity(event: RealtimeEvent.ActivityEvent) {
         if (!event.eventType.equals("INSERT", ignoreCase = true) || event.isRead || event.id.isBlank()) return
 
         val state = _uiState.value
