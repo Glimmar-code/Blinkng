@@ -1,5 +1,8 @@
 package com.blinkng.shared.notification
 
+import java.time.Instant
+import java.time.OffsetDateTime
+
 /** Stable cross-platform policy for mirrored activity and canonical notifications. */
 object BlinkNotificationTimelinePolicy {
     /** Each source needs its own stable (created_at, id) cursor. */
@@ -51,12 +54,36 @@ object BlinkNotificationTimelinePolicy {
         // tables with slightly different insert timestamps. Comment-like events
         // are repeatable, so a same-second match is not enough to deduplicate them.
         val sameEventTime = when (type) {
-            "LIKE", "FOLLOW", "SAVE" -> legacyCreatedAt.take(19) == canonicalCreatedAt.take(19)
-            else -> legacyCreatedAt.trim() == canonicalCreatedAt.trim()
+            "LIKE", "FOLLOW", "SAVE" -> sameTimestamp(legacyCreatedAt, canonicalCreatedAt, compareWholeSecond = true)
+            else -> sameTimestamp(legacyCreatedAt, canonicalCreatedAt, compareWholeSecond = false)
         }
         if (!sameEventTime) return false
         if (legacyPostId != null && legacyPostId == canonicalPostId) return true
         return type == "FOLLOW" && legacyPostId == null && canonicalPostId == null &&
             canonicalTargetType.equals("profile", ignoreCase = true)
+    }
+
+    private fun sameTimestamp(left: String, right: String, compareWholeSecond: Boolean): Boolean {
+        fun parse(value: String): Instant? {
+            val clean = value.trim()
+            return runCatching { Instant.parse(clean) }.getOrNull()
+                ?: runCatching { OffsetDateTime.parse(clean).toInstant() }.getOrNull()
+        }
+
+        val leftInstant = parse(left)
+        val rightInstant = parse(right)
+        if (leftInstant != null && rightInstant != null) {
+            return if (compareWholeSecond) {
+                leftInstant.epochSecond == rightInstant.epochSecond
+            } else {
+                leftInstant == rightInstant
+            }
+        }
+
+        return if (compareWholeSecond) {
+            left.trim().take(19) == right.trim().take(19)
+        } else {
+            left.trim() == right.trim()
+        }
     }
 }
