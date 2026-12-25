@@ -49,7 +49,7 @@ fun DesktopAdminAnnouncementManager(
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    var delivery by remember { mutableStateOf(BlinkAnnouncementDelivery.IN_APP) }
+    
     var audience by remember { mutableStateOf(BlinkAnnouncementAudience.EVERYONE) }
     var scheduled by remember { mutableStateOf(false) }
     var university by remember { mutableStateOf("") }
@@ -66,7 +66,7 @@ fun DesktopAdminAnnouncementManager(
     val draft = BlinkAdminAnnouncementDraft(
         title = title,
         body = message,
-        delivery = delivery,
+        delivery = BlinkAnnouncementDelivery.BOTH,
         audience = audience,
         userId = selectedUser?.optString("id"),
         university = university,
@@ -85,9 +85,12 @@ fun DesktopAdminAnnouncementManager(
                 OutlinedTextField(title, { title = it.take(120) }, modifier = Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
                 OutlinedTextField(message, { message = it.take(1_600) }, modifier = Modifier.fillMaxWidth(), label = { Text("Message") }, minLines = 4)
                 Text("Delivery", fontWeight = FontWeight.SemiBold)
-                BlinkAnnouncementDelivery.entries.forEach { mode ->
-                    FilterChip(selected = delivery == mode, onClick = { delivery = mode }, label = { Text(mode.label) })
-                }
+                Text(BlinkAnnouncementDelivery.BOTH.label)
+                Text(
+                    "Phone alerts respect recipient notification settings and quiet hours.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Text("Audience", fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BlinkAnnouncementAudience.entries.forEach { group ->
@@ -126,7 +129,7 @@ fun DesktopAdminAnnouncementManager(
                     OutlinedButton(onClick = onDismiss, enabled = !sending) { Text("Close") }
                 }
                 Text(
-                    "Phone push, combined delivery, and scheduled announcements are not activated yet. Choosing them never silently sends through a different channel.",
+                    "Announcements are delivered in-app and to eligible phone devices. Recipient settings and quiet hours are respected.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -204,7 +207,7 @@ fun DesktopAdminAnnouncementManager(
                             }.onSuccess { delivered ->
                                 sending = false
                                 confirm = false
-                                onSent("Official in-app announcement delivered to $delivered users.")
+                                onSent("Official announcement published for $delivered users. Phone alerts are sent to eligible devices.")
                             }.onFailure {
                                 sending = false
                                 error = it.message ?: "Announcement could not be sent."
