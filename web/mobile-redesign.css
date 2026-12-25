@@ -20,12 +20,12 @@
  body:has(.feed) .app-shell .tab{border-radius:999px;border:1px solid #343434;background:#121212;color:#ddd;font-size:14px}
  body:has(.feed) .app-shell .tab.active{background:#fff;color:#080808;border-color:#fff}
  body:has(.feed) .app-shell .composer{display:block!important}
- body:has(.feed) .app-shell .feed{gap:2px}
- body:has(.feed) .app-shell .post-card{border:0;border-radius:0;border-bottom:1px solid #262626;background:#0d0d0d}
- body:has(.feed) .app-shell .post-head{padding:10px 12px}
- body:has(.feed) .app-shell .post-stats{padding:8px 12px;color:#bcbcbc}
- body:has(.feed) .app-shell .post-actions{border-top:1px solid #252525;padding:3px 7px}
- body:has(.feed) .app-shell .post-actions button{font-size:12px;color:#ededed}
+ body:has(.feed) .app-shell .feed{gap:12px;padding:8px 0 18px}
+ body:has(.feed) .app-shell .post-card{border:1px solid #292929;border-radius:14px;background:#0d0d0d;overflow:hidden;margin:0 10px}
+ body:has(.feed) .app-shell .post-head{padding:14px 14px 12px}
+ body:has(.feed) .app-shell .post-stats{padding:10px 14px;color:#bcbcbc;line-height:1.4}
+ body:has(.feed) .app-shell .post-actions{border-top:1px solid #252525;padding:7px 8px}
+ body:has(.feed) .app-shell .post-actions button{font-size:13px;color:#ededed;min-height:44px;min-width:44px}
  .blink-mobile-create{position:fixed;right:18px;bottom:85px;z-index:31;width:54px;height:54px;border-radius:50%;border:1px solid #333;background:#fff;color:#050505;font-size:30px;box-shadow:0 5px 20px #0009}
  body:has(.reels-feed) .app-shell .topbar{min-height:46px}
  body:has(.reels-feed) .app-shell .content-wrap{padding:0}
