@@ -91,5 +91,5 @@ const desktopComposer = fs.readFileSync(
 );
 assert.match(desktopComposer, /mutableStateOf\(BlinkAnnouncementDelivery\.BOTH\)/);
 assert.match(desktopComposer, /actions\.adminSendAnnouncement\(/);
-assert.match(desktopComposer, /Channel: \\$\{delivery\.label\}/);
+assert.ok(desktopComposer.includes('Text("Channel: ${delivery.label}")'));
 console.log('PASS Android and Windows combined in-app + eligible-phone announcement composer contracts');
