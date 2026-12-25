@@ -63,15 +63,20 @@ object BlinkNotificationTimelinePolicy {
             canonicalTargetType.equals("profile", ignoreCase = true)
     }
 
-    private fun sameTimestamp(left: String, right: String, compareWholeSecond: Boolean): Boolean {
-        fun parse(value: String): Instant? {
-            val clean = value.trim()
-            return runCatching { Instant.parse(clean) }.getOrNull()
-                ?: runCatching { OffsetDateTime.parse(clean).toInstant() }.getOrNull()
-        }
+    /** Stable event timestamp identity: equal instants normalize, distinct milliseconds stay distinct. */
+    fun normalizedTimestampIdentity(rawTimestamp: String): String =
+        parseTimestamp(rawTimestamp)?.toString() ?: rawTimestamp.trim()
 
-        val leftInstant = parse(left)
-        val rightInstant = parse(right)
+    private fun parseTimestamp(value: String): Instant? {
+        val clean = value.trim()
+        if (clean.isBlank()) return null
+        return runCatching { Instant.parse(clean) }.getOrNull()
+            ?: runCatching { OffsetDateTime.parse(clean).toInstant() }.getOrNull()
+    }
+
+    private fun sameTimestamp(left: String, right: String, compareWholeSecond: Boolean): Boolean {
+        val leftInstant = parseTimestamp(left)
+        val rightInstant = parseTimestamp(right)
         if (leftInstant != null && rightInstant != null) {
             return if (compareWholeSecond) {
                 leftInstant.epochSecond == rightInstant.epochSecond
