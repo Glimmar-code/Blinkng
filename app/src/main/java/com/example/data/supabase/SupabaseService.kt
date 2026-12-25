@@ -2320,7 +2320,7 @@ fun getCurrentUserId(): String? {
                         return executeRequest(request).use { response ->
                             val raw = response.body?.string().orEmpty()
                             if (!response.isSuccessful) {
-                                Log.w(TAG, "Author projection $rpc unavailable status=\${response.code}")
+                                Log.w(TAG, "Author projection $rpc unavailable status=${response.code}")
                                 null
                             } else JSONArray(raw.ifBlank { "[]" })
                         }
@@ -2340,7 +2340,7 @@ fun getCurrentUserId(): String? {
                 if (pageIds.isEmpty()) return@async emptySet<String>()
                 executeRequest(
                     newRequestBuilder(
-                        "/rest/v1/post_likes?select=post_id&user_id=eq.\${encodeValue(uid)}&post_id=in.(\${pageIdFilter})&limit=\${pageIds.size}",
+                        "/rest/v1/post_likes?select=post_id&user_id=eq.${encodeValue(uid)}&post_id=in.(${pageIdFilter})&limit=${pageIds.size}",
                         true
                     ).get().build()
                 ).use { response ->
@@ -2362,7 +2362,7 @@ fun getCurrentUserId(): String? {
                 if (pageIds.isEmpty()) return@async emptySet<String>()
                 executeRequest(
                     newRequestBuilder(
-                        "/rest/v1/post_bookmarks?select=post_id&user_id=eq.\${encodeValue(uid)}&post_id=in.(\${pageIdFilter})&limit=\${pageIds.size}",
+                        "/rest/v1/post_bookmarks?select=post_id&user_id=eq.${encodeValue(uid)}&post_id=in.(${pageIdFilter})&limit=${pageIds.size}",
                         true
                     ).get().build()
                 ).use { response ->
@@ -2425,7 +2425,7 @@ fun getCurrentUserId(): String? {
                     val pollRowsRequest = async {
                         executeRequest(
                             newRequestBuilder(
-                                "/rest/v1/polls?id=in.(\${pollFilter})&select=id,question,expires_at,allows_multiple",
+                                "/rest/v1/polls?id=in.(${pollFilter})&select=id,question,expires_at,allows_multiple",
                                 true
                             ).get().build()
                         ).use { response ->
@@ -2436,7 +2436,7 @@ fun getCurrentUserId(): String? {
                     val optionRowsRequest = async {
                         executeRequest(
                             newRequestBuilder(
-                                "/rest/v1/poll_options?poll_id=in.(\${pollFilter})&select=id,poll_id,option_text,position,vote_count&order=position.asc",
+                                "/rest/v1/poll_options?poll_id=in.(${pollFilter})&select=id,poll_id,option_text,position,vote_count&order=position.asc",
                                 true
                             ).get().build()
                         ).use { response ->
@@ -2447,7 +2447,7 @@ fun getCurrentUserId(): String? {
                     val myVotesRequest = async {
                         executeRequest(
                             newRequestBuilder(
-                                "/rest/v1/poll_votes?poll_id=in.(\${pollFilter})&user_id=eq.\${encodeValue(uid)}&select=poll_id,option_id",
+                                "/rest/v1/poll_votes?poll_id=in.(${pollFilter})&user_id=eq.${encodeValue(uid)}&select=poll_id,option_id",
                                 true
                             ).get().build()
                         ).use { response ->
