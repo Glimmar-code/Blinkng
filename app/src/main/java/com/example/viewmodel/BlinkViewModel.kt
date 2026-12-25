@@ -6367,10 +6367,6 @@ private suspend fun restoreSupabaseSession() {
     }
 
     fun retrySendMessage(partnerUsername: String, failedMessage: ChatMessage) {
-        if (com.blinkng.shared.BlinkGroupRoute.conversationId(partnerUsername.trim()) != null) {
-            showToast("Refresh this group before retrying; delivery may already be complete.")
-            return
-        }
         if (failedMessage.id.startsWith("temp_attachment_")) {
             if (!pendingAttachments.containsKey(failedMessage.id)) {
                 restoreDurablePictureDrafts()
@@ -6389,16 +6385,30 @@ private suspend fun restoreSupabaseSession() {
             return
         }
         if (failedMessage.text.isBlank()) return
+        if (!ChatMessageRetryPolicy.isSafeTextRetry(partnerUsername, failedMessage.id)) {
+            showToast("Refresh this conversation before retrying this message.")
+            return
+        }
         updateMessageStatusInState(partnerUsername, failedMessage.id, MessageStatus.SENDING)
         persistConversations()
         viewModelScope.launch(Dispatchers.IO) {
             val pending = offlineContentStore.pendingOutbox(100).firstOrNull { it.localId == failedMessage.id }
             failedMessage.replyToMessageId?.takeIf { it.isNotBlank() }?.let { pendingReplyTargets[failedMessage.id] = it }
             if (pending == null) {
-                offlineContentStore.enqueueMessage(failedMessage.id, partnerUsername.trim(), failedMessage.text.trim())
+                offlineContentStore.enqueueMessage(
+                    failedMessage.id,
+                    partnerUsername.trim(),
+                    failedMessage.text.trim(),
+                    failedMessage.replyToMessageId
+                )
             } else {
                 offlineContentStore.resetOutbox(failedMessage.id)
             }
+            // Re-arm durable delivery even when the previous WorkManager run has finished.
+            scheduleTextOutboxWorker(
+                supabaseService.getCurrentUserId().orEmpty(),
+                offlineContentStore.cachedOwnerUsername()
+            )
             drainMessageOutbox()
         }
     }
