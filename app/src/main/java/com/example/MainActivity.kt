@@ -2936,7 +2936,7 @@ fun MainAppContent(
         ) {
             PostItemScreen(
                 onBack = { viewModel.openPostItem(false) },
-                onSubmit = { title, price, category, condition, description, images, quantity, negotiable, deliveryMethod, pickupLocation, videoSource ->
+                onSubmit = { title, price, category, condition, description, images, quantity, negotiable, deliveryMethod, pickupLocation, videoSource, contactOptions, sellerPhone, sellerWhatsapp ->
                     viewModel.addMarketItem(
                         title = title,
                         price = price,
@@ -2948,7 +2948,10 @@ fun MainAppContent(
                         negotiable = negotiable,
                         deliveryMethod = deliveryMethod,
                         pickupLocation = pickupLocation,
-                        videoSource = videoSource
+                        videoSource = videoSource,
+                        contactOptions = contactOptions,
+                        sellerPhone = sellerPhone,
+                        sellerWhatsapp = sellerWhatsapp
                     )
                 },
                 isPublishing = uiState.isPublishingMarketItem,
