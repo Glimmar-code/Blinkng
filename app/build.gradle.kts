@@ -258,6 +258,10 @@ secrets {
   // Never generate Android BuildConfig fields for backend-only credentials/config.
   // These belong in Supabase/CI secrets, not in the APK.
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  // TURN uses ephemeral server-issued credentials; never generate static credentials in BuildConfig.
+  ignoreList.add("BLINK_TURN_URL")
+  ignoreList.add("BLINK_TURN_USERNAME")
+  ignoreList.add("BLINK_TURN_CREDENTIAL")
   ignoreList.add("SUPABASE_SERVICE_ROLE_KEY")
   ignoreList.add("SUPABASE_DB_PASSWORD")
   ignoreList.add("FIREBASE_SERVICE_ACCOUNT_JSON")
