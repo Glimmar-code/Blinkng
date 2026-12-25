@@ -54,7 +54,7 @@ fun BlinkAdminAnnouncementManagerScreen(
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
-    var delivery by remember { mutableStateOf(BlinkAnnouncementDelivery.IN_APP) }
+    
     var audience by remember { mutableStateOf(BlinkAnnouncementAudience.EVERYONE) }
     var scheduled by remember { mutableStateOf(false) }
     var university by remember { mutableStateOf("") }
@@ -72,7 +72,6 @@ fun BlinkAdminAnnouncementManagerScreen(
         title = title,
         body = body,
         audience = audience,
-        delivery = delivery,
         userId = chosenUser?.id,
         university = university,
         sendLater = scheduled,
@@ -117,13 +116,12 @@ fun BlinkAdminAnnouncementManagerScreen(
                 minLines = 4,
             )
             Text("Delivery", fontWeight = FontWeight.SemiBold)
-            BlinkAnnouncementDelivery.entries.forEach { mode ->
-                FilterChip(
-                    selected = delivery == mode,
-                    onClick = { delivery = mode },
-                    label = { Text(mode.label) },
-                )
-            }
+            Text("In-app + phone notifications")
+            Text(
+                "Phone alerts respect each recipient's notification settings, quiet hours and Android permission.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
             Text("Recipients", fontWeight = FontWeight.SemiBold)
             BlinkAnnouncementAudience.entries.forEach { group ->
                 FilterChip(
@@ -169,11 +167,7 @@ fun BlinkAdminAnnouncementManagerScreen(
             ) {
                 Text("Preview & confirm delivery")
             }
-            Text(
-                "Push-only, push + in-app, and scheduled broadcasts are shown for planning but remain disabled until a verified server dispatcher is available.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall,
-            )
+
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -264,7 +258,7 @@ fun BlinkAdminAnnouncementManagerScreen(
                                 sending = false
                                 title = ""
                                 body = ""
-                                onSent("Official in-app announcement delivered to $count users.")
+                                onSent("Official announcement published for $count users. Phone alerts are sent to eligible devices.")
                             }.onFailure {
                                 sending = false
                                 error = it.message ?: "Announcement couldn't be delivered."
