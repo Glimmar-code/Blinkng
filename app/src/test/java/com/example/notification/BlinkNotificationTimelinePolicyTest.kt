@@ -70,6 +70,20 @@ class BlinkNotificationTimelinePolicyTest {
         assertFalse(matches("author", "post-2"))
     }
 
+    @Test
+    fun timelineOrderingComparesOffsetsAsInstants() {
+        val earlier = "2026-12-25T10:30:00+01:00" // 09:30 UTC
+        val later = "2026-12-25T10:00:00Z" // 10:00 UTC
+        assertTrue(BlinkNotificationTimelinePolicy.compareTimestamps(earlier, later) < 0)
+        assertTrue(BlinkNotificationTimelinePolicy.compareTimestamps(later, earlier) > 0)
+        assertTrue(
+            BlinkNotificationTimelinePolicy.compareTimestamps(
+                "2026-12-25T10:00:00Z",
+                "2026-12-25T11:00:00+01:00"
+            ) == 0
+        )
+    }
+
     @Test fun realtimeTimestampIdentityPreservesSubsecondDifferences() {
         val firstComment = BlinkNotificationTimelinePolicy.normalizedTimestampIdentity(
             "2026-12-25T10:00:00.111Z"
