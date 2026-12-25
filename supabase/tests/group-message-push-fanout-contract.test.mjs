@@ -136,5 +136,7 @@ assert.ok(edge.includes("previousAttempts >= 8"));
 assert.ok(edge.includes('reason: "attempt_limit"'));
 assert.ok(edge.includes("deleted_for_everyone"));
 assert.ok(edge.includes('skipped: "message_deleted"'));
+assert.ok(edge.includes("emptyAudienceClaim = await claimDispatch(admin, messageId)"));
+assert.ok(edge.includes('finishDispatch(admin, messageId, emptyAudienceClaim.tracked, true, "no_active_recipients")'));
 
 console.log("PASS group fan-out, group routing, quick replies and scheduled message-push recovery contracts");
