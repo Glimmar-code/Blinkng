@@ -399,7 +399,8 @@ fun ActivityScreen(
                     filter = filter,
                     onFilterChange = { filter = it },
                     viewMode = viewMode,
-                    onViewModeChange = { viewMode = it }
+                    onViewModeChange = { viewMode = it },
+                    activities = timelineActivities
                 )
             }
 
@@ -594,7 +595,8 @@ private fun NotificationControls(
     filter: NotificationCategory,
     onFilterChange: (NotificationCategory) -> Unit,
     viewMode: NotificationViewMode,
-    onViewModeChange: (NotificationViewMode) -> Unit
+    onViewModeChange: (NotificationViewMode) -> Unit,
+    activities: List<ActivityItem>
 ) {
     Column {
         Row(
@@ -617,10 +619,27 @@ private fun NotificationControls(
             // "All" already lives in the All/Unread control above.
             // Showing it again here duplicated the filter in the activity header.
             items(NotificationCategory.values().filterNot { it == NotificationCategory.ALL }) { item ->
+                val unreadCount = activities.count { activity ->
+                    activity.isUnread && resolvedNotificationCategory(activity) == item
+                }
                 FilterChip(
                     selected = filter == item,
                     onClick = { onFilterChange(item) },
-                    label = { Text(item.label, fontSize = 12.sp) },
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(item.label, fontSize = 12.sp)
+                            if (unreadCount > 0) {
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    unreadCount.coerceAtMost(99).let { if (unreadCount > 99) "99+" else it.toString() },
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (filter == item) MaterialTheme.colorScheme.onSecondaryContainer
+                                        else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    },
                     leadingIcon = {
                         Icon(
                             filterIcon(item),
