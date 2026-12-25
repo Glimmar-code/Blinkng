@@ -263,6 +263,19 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertLess(posts_ready, first_paint)
         self.assertLess(first_paint, reels_ready)
         self.assertLess(first_paint, following_ready)
+        posts_request = sync.index("val postsRequest = async")
+        ack_call = sync.index("chatRepository.ackPendingDeliveries()")
+        ack_launcher = sync.rfind("viewModelScope.launch(Dispatchers.IO)", 0, ack_call)
+        presence_call = sync.index("supabaseService.setMyPresence(true)")
+        presence_launcher = sync.rfind("viewModelScope.launch(Dispatchers.IO)", 0, presence_call)
+        self.assertGreaterEqual(ack_launcher, 0, "Message acknowledgement must run independently.")
+        self.assertGreaterEqual(presence_launcher, 0, "Presence must run independently.")
+        self.assertLess(ack_launcher, posts_request)
+        self.assertLess(presence_launcher, posts_request)
+        self.assertNotIn(
+            "if (_uiState.value.isOnline) runCatching { chatRepository.ackPendingDeliveries() }",
+            sync,
+        )
         self.assertIn("isLoadingReels = false", sync)
         self.assertIn("isLoadingFollowing = false", sync)
         self.assertIn(
