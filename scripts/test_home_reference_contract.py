@@ -360,7 +360,7 @@ class HomeReferenceContractTests(unittest.TestCase):
             "suspend fun fetchFeed(",
             "private fun recordFeedImpressions(",
         )
-        self.assertIn("post_id=in.(\${pageIdFilter})", feed)
+        self.assertIn("post_id=in.(${pageIdFilter})", feed)
         self.assertNotIn("fetchMyLikedPostIds()", feed)
         self.assertNotIn("fetchMyBookmarkedPostIds()", feed)
         self.assertNotIn("fetchMyRepostedPostIds()", feed)
