@@ -42,7 +42,12 @@ class BlinkTextOutboxWorker(
             }
             val groupId = BlinkGroupRoute.conversationId(item.receiverUsername)
             val sent = if (groupId != null)
-                chat.sendGroupMessage(groupId, item.content, clientId)
+                chat.sendGroupMessage(
+                    groupId,
+                    item.content,
+                    clientId,
+                    item.replyToMessageId
+                )
             else
                 chat.sendMessage(item.receiverUsername, item.content,
                     item.replyToMessageId, clientId)
