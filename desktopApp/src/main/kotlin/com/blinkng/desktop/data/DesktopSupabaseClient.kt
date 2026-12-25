@@ -1400,32 +1400,32 @@ class DesktopSupabaseClient(
                 }
             }
             val pollsRequest = async(Dispatchers.IO) {
-                if (pageIds.isEmpty()) return@async emptySet<String>() to true
+                if (pageIds.isEmpty()) return@async Result.success(emptySet<String>())
                 try {
                     val pollRows = getArray(
                         "/rest/v1/polls?select=post_id&post_id=in.(${pageIdFilter})&limit=${pageIds.size}"
                     )
-                    buildSet {
+                    Result.success(buildSet {
                         for (index in 0 until pollRows.length()) {
                             pollRows.optJSONObject(index)?.optString("post_id")
                                 ?.takeIf(String::isNotBlank)?.let(::add)
                         }
-                    } to true
+                    })
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
-                    emptySet<String>() to false
+                } catch (error: Exception) {
+                    Result.failure(error)
                 }
             }
 
-            val pollResult = pollsRequest.await()
+            val pollLookup = pollsRequest.await()
             DesktopFeedPageHydration(
                 authors = authorsRequest.await(),
                 likedIds = likedRequest.await(),
                 bookmarkedIds = bookmarkedRequest.await(),
                 repostedIds = repostedRequest.await(),
-                pollPostIds = pollResult.first,
-                pollMetadataAvailable = pollResult.second,
+                pollPostIds = pollLookup.getOrDefault(emptySet()),
+                pollMetadataAvailable = pollLookup.isSuccess,
             )
         }
 
