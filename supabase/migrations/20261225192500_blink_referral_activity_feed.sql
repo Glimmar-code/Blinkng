@@ -22,7 +22,7 @@ as $$
     select
       e.created_at as event_at,
       'share'::text as event_type,
-      'sent'::text as event_status,
+      'opened'::text as event_status,
       e.channel::text as channel,
       ('share:' || e.id::text) as sort_key
     from public.blink_referral_share_events e
