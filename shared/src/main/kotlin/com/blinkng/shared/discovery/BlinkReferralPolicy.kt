@@ -12,6 +12,14 @@ data class BlinkReferralSuggestion(
     val visibilityPoints: Int = 0,
 )
 
+data class BlinkReferralActivityEvent(
+    val eventId: String,
+    val eventType: String,
+    val status: String,
+    val eventAt: String,
+    val channel: String? = null,
+)
+
 data class BlinkReferralStats(
     val total: Long = 0,
     val activeLast30Days: Long = 0,
