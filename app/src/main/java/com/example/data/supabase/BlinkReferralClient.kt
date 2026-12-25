@@ -1,6 +1,7 @@
 package com.example.data.supabase
 
 import com.blinkng.shared.discovery.BlinkReferralPolicy
+import com.blinkng.shared.discovery.BlinkReferralActivityEvent
 import com.blinkng.shared.discovery.BlinkReferralStats
 import com.blinkng.shared.discovery.BlinkReferralGrowthStats
 import com.blinkng.shared.discovery.BlinkReferralCoinStatus
@@ -237,6 +238,25 @@ object BlinkReferralClient {
             followersGainedThisWeek = row.optLong("followers_gained_this_week"),
             shareActions = row.optLong("share_actions"),
         )
+    }
+
+    /** Read-only, owner-scoped activity. Referred account identities are never returned. */
+    suspend fun referralActivity(): List<BlinkReferralActivityEvent> = withContext(Dispatchers.IO) {
+        val rows = invoke(
+            "blink_referral_activity",
+            JSONObject().put("p_limit", 30),
+            authenticated = true,
+        )
+        (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            BlinkReferralActivityEvent(
+                eventId = row.optString("event_id"),
+                eventType = row.optString("event_type"),
+                status = row.optString("event_status"),
+                eventAt = row.optString("event_at"),
+                channel = row.optString("channel").takeIf(String::isNotBlank),
+            )
+        }
     }
 
     suspend fun leaderboard(): List<BlinkReferralLeaderboardEntry> = withContext(Dispatchers.IO) {
