@@ -450,9 +450,11 @@ Deno.serve(async (req) => {
       const tokenHash = await hashFcmToken(token);
       const deviceClaim = await claimDeviceDispatch(admin, messageId, recipientId, tokenHash);
       if (!deviceClaim.proceed) {
-        if (deviceClaim.retryable) {
+        // Only successful/invalid tokens are terminal. A live claim, contention
+        // or retry ceiling must keep the message-level ledger open for recovery.
+        if (deviceClaim.reason !== "sent" && deviceClaim.reason !== "invalid") {
           failedDevices++;
-          failureDetails.push(deviceClaim.reason ?? "device_ledger_unavailable");
+          failureDetails.push(deviceClaim.reason ?? "device_dispatch_unavailable");
         }
         continue;
       }
