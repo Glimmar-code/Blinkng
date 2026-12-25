@@ -165,7 +165,8 @@
       session.feedCursorPostId=first.next_cursor_post_id??null;
       session.feedAsOf=first.as_of??session.feedAsOf;
       session.feedRequestSeed=first.request_seed??session.feedRequestSeed;
-      await recordImpressions(rpc,rows,session.feedRequestSeed);
+      // Impression events are best-effort analytics; never delay the first feed paint.
+      void recordImpressions(rpc,rows,session.feedRequestSeed).catch(()=>{});
     }
     return rows||[];
   }

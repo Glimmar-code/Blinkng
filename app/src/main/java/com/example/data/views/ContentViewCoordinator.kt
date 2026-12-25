@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -57,6 +59,10 @@ private class DeferredReveal(
 object ContentViewCoordinator {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val windowLock = Any()
+    // Bound per-exposure RPC concurrency so fast scrolling cannot flood Supabase.
+    private val viewWriteSemaphore = Semaphore(3)
+    // Count refetches only update the delayed presentation counter, not feed content.
+    private val countReadSemaphore = Semaphore(2)
     private val displayWindows = mutableMapOf<String, DisplayWindow>()
     private val deferredReveals = mutableMapOf<String, DeferredReveal>()
 
@@ -72,7 +78,9 @@ object ContentViewCoordinator {
 
         scope.launch {
             try {
-                val result = ContentViewService.record(postId, eventId)
+                val result = viewWriteSemaphore.withPermit {
+                    ContentViewService.record(postId, eventId)
+                }
                 if (result != null) {
                     scheduleAuthoritativeReveal(
                         eventId = eventId,
@@ -180,9 +188,18 @@ object ContentViewCoordinator {
             }
         }
 
-        // One lightweight refetch per content window. The RPC writes were already durable;
-        // this request is presentation-only and never controls whether a view is recorded.
-        val fetchedCount = ContentViewService.fetchAuthoritativeCount(postId)
+        // record_content_view already returns the authoritative aggregate count.
+        // Only refetch when every write failed/queued offline and no write supplied a count.
+        val hasAuthoritativeWriteResult = synchronized(windowLock) {
+            displayWindows[postId] === window && window.latestAuthoritativeCount != null
+        }
+        val fetchedCount = if (hasAuthoritativeWriteResult) {
+            null
+        } else {
+            countReadSemaphore.withPermit {
+                ContentViewService.fetchAuthoritativeCount(postId)
+            }
+        }
 
         synchronized(windowLock) {
             if (displayWindows[postId] !== window) return

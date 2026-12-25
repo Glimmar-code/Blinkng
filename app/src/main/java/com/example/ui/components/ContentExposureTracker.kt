@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import com.example.data.views.ContentViewCoordinator
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private const val MIN_VISIBLE_FRACTION = 0.50f
 internal const val POST_QUALIFICATION_MS = 1_500L
@@ -34,8 +36,17 @@ internal class ContentVisibilityGate {
 
 @Composable
 fun rememberDelayedContentViewCount(contentId: String, modelCount: Int): Int {
-    val displayState by ContentViewCoordinator.displayState.collectAsState()
-    return displayState.displayedCount(contentId, modelCount)
+    // A card should only recompose when its own displayed count changes. Collecting
+    // the whole shared map directly invalidates every composed card on each exposure.
+    val displayedCountFlow = remember(contentId, modelCount) {
+        ContentViewCoordinator.displayState
+            .map { state -> state.displayedCount(contentId, modelCount) }
+            .distinctUntilChanged()
+    }
+    val displayedCount by displayedCountFlow.collectAsState(
+        initial = ContentViewCoordinator.displayState.value.displayedCount(contentId, modelCount)
+    )
+    return displayedCount
 }
 
 /**

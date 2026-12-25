@@ -34,6 +34,9 @@ import com.blinkng.shared.discovery.BlinkReferralSourceStats
 import com.blinkng.shared.discovery.BlinkReferralLeaderboardEntry
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -95,6 +98,15 @@ class DesktopSupabaseClient(
         val cursorPostId: String? = null,
     )
     private val discoveryState = mutableMapOf<String, DesktopDiscoveryState>()
+
+    private data class DesktopFeedPageHydration(
+        val authors: Map<String, DesktopProfile>,
+        val likedIds: Set<String>,
+        val bookmarkedIds: Set<String>,
+        val repostedIds: Set<String>,
+        val pollPostIds: Set<String>,
+        val pollMetadataAvailable: Boolean,
+    )
 
     @Volatile
     var session: DesktopSession? = initialSession ?: sessionStore.load()
@@ -1326,35 +1338,110 @@ class DesktopSupabaseClient(
             getArray(filter)
         }
 
-        val likedIds = fetchMyLikedPostIds()
-        val bookmarkedIds = fetchMyBookmarkedPostIds()
-        val repostedIds = fetchMyRepostedPostIds()
+        val activeUserId = requireSession().userId
         val pageIds = (0 until rows.length())
             .mapNotNull { rows.optJSONObject(it)?.optString("id")?.takeIf(String::isNotBlank) }
-        val pollLookup = runCatching {
-            if (pageIds.isEmpty()) emptySet() else {
-                val ids = pageIds.joinToString(",")
-                val pollRows = getArray("/rest/v1/polls?select=post_id&post_id=in.($ids)")
-                (0 until pollRows.length()).mapNotNull {
-                    pollRows.optJSONObject(it)?.optString("post_id")?.takeIf(String::isNotBlank)
-                }.toSet()
+            .filter { runCatching { UUID.fromString(it) }.isSuccess }
+            .distinct()
+            .take(60)
+        val pageIdFilter = pageIds.joinToString(",")
+        val authorIds = (0 until rows.length())
+            .mapNotNull { rows.optJSONObject(it)?.optString("user_id")?.takeIf(String::isNotBlank) }
+            .filter { runCatching { UUID.fromString(it) }.isSuccess }
+            .distinct()
+
+        suspend fun readPageRelations(table: String): Set<String> {
+            if (pageIds.isEmpty()) return emptySet()
+            val relationRows = try {
+                getArray(
+                    "/rest/v1/$table?user_id=eq.${encode(activeUserId)}" +
+                        "&post_id=in.(${pageIdFilter})&select=post_id&limit=${pageIds.size}"
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return emptySet()
+            }
+            return buildSet {
+                for (index in 0 until relationRows.length()) {
+                    relationRows.optJSONObject(index)?.optString("post_id")
+                        ?.takeIf(String::isNotBlank)?.let(::add)
+                }
             }
         }
-        val pollPostIds = pollLookup.getOrDefault(emptySet())
+
+        val pageHydration = coroutineScope {
+            val likedRequest = async(Dispatchers.IO) { readPageRelations("post_likes") }
+            val bookmarkedRequest = async(Dispatchers.IO) { readPageRelations("post_bookmarks") }
+            val repostedRequest = async(Dispatchers.IO) { readPageRelations("post_reposts") }
+            val authorsRequest = async(Dispatchers.IO) {
+                if (authorIds.isEmpty()) return@async emptyMap<String, DesktopProfile>()
+                val payload = JSONObject().put("p_ids", JSONArray(authorIds))
+                val primary = runCatching {
+                    postArray(
+                        "/rest/v1/rpc/get_public_profiles_with_verification_by_ids",
+                        payload,
+                        prefer = "return=representation",
+                    )
+                }.getOrNull()
+                val authorRows = primary?.takeIf { it.length() > 0 } ?: runCatching {
+                    postArray(
+                        "/rest/v1/rpc/get_public_profiles_by_ids",
+                        payload,
+                        prefer = "return=representation",
+                    )
+                }.getOrDefault(JSONArray())
+                buildMap {
+                    for (index in 0 until authorRows.length()) {
+                        val row = authorRows.optJSONObject(index) ?: continue
+                        val id = row.optString("id")
+                        if (id in authorIds) put(id, parseProfile(row))
+                    }
+                }
+            }
+            val pollsRequest = async(Dispatchers.IO) {
+                if (pageIds.isEmpty()) return@async Result.success(emptySet<String>())
+                try {
+                    val pollRows = getArray(
+                        "/rest/v1/polls?select=post_id&post_id=in.(${pageIdFilter})&limit=${pageIds.size}"
+                    )
+                    Result.success(buildSet {
+                        for (index in 0 until pollRows.length()) {
+                            pollRows.optJSONObject(index)?.optString("post_id")
+                                ?.takeIf(String::isNotBlank)?.let(::add)
+                        }
+                    })
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+            }
+
+            val pollLookup = pollsRequest.await()
+            DesktopFeedPageHydration(
+                authors = authorsRequest.await(),
+                likedIds = likedRequest.await(),
+                bookmarkedIds = bookmarkedRequest.await(),
+                repostedIds = repostedRequest.await(),
+                pollPostIds = pollLookup.getOrDefault(emptySet()),
+                pollMetadataAvailable = pollLookup.isSuccess,
+            )
+        }
+
         (0 until rows.length()).mapNotNull { index ->
             val row = rows.optJSONObject(index) ?: return@mapNotNull null
             val postId = row.optString("id")
             val userId = row.optString("user_id")
-            val profile = runCatching { fetchProfile(userId) }.getOrNull()
             parseFeedPost(
                 row = row,
-                profile = profile,
-                liked = postId in likedIds,
-                bookmarked = postId in bookmarkedIds,
-                reposted = postId in repostedIds,
+                profile = pageHydration.authors[userId],
+                liked = postId in pageHydration.likedIds,
+                bookmarked = postId in pageHydration.bookmarkedIds,
+                reposted = postId in pageHydration.repostedIds,
             ).copy(
-                hasPoll = postId in pollPostIds,
-                pollMetadataAvailable = pollLookup.isSuccess
+                hasPoll = postId in pageHydration.pollPostIds,
+                pollMetadataAvailable = pageHydration.pollMetadataAvailable
             )
         }
     }
@@ -1368,19 +1455,25 @@ class DesktopSupabaseClient(
             if (runCatching { UUID.fromString(id) }.isFailure) continue
             if (row.optBoolean("is_reel")) reelIds.put(id) else postIds.put(id)
         }
-        fun send(surface: String, ids: JSONArray) {
-            if (ids.length() == 0) return
-            runCatching {
+        // Best-effort telemetry must never hold up first paint or pagination.
+        CompletableFuture.runAsync {
+            if (postIds.length() > 0) runCatching {
                 postObject(
                     "/rest/v1/rpc/record_feed_impressions",
-                    JSONObject().put("p_surface", surface)
-                        .put("p_post_ids", ids)
+                    JSONObject().put("p_surface", "feed")
+                        .put("p_post_ids", postIds)
+                        .put("p_session_id", sessionId),
+                )
+            }
+            if (reelIds.length() > 0) runCatching {
+                postObject(
+                    "/rest/v1/rpc/record_feed_impressions",
+                    JSONObject().put("p_surface", "reels")
+                        .put("p_post_ids", reelIds)
                         .put("p_session_id", sessionId),
                 )
             }
         }
-        send("feed", postIds)
-        send("reels", reelIds)
     }
 
     suspend fun createPost(
