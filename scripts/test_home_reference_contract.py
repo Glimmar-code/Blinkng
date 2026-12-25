@@ -18,6 +18,7 @@ MAIN = (ROOT / "app/src/main/java/com/example/MainActivity.kt").read_text()
 SERVICE = (ROOT / "app/src/main/java/com/example/data/supabase/SupabaseService.kt").read_text()
 VIEWMODEL = (ROOT / "app/src/main/java/com/example/viewmodel/BlinkViewModel.kt").read_text()
 EXPOSURE = (ROOT / "app/src/main/java/com/example/ui/components/ContentExposureTracker.kt").read_text()
+CONTENT_VIEWS = (ROOT / "app/src/main/java/com/example/data/views/ContentViewCoordinator.kt").read_text()
 RANKED_FEED_SCORING_MIGRATION = (
     ROOT / "supabase/migrations/20261225213000_optimize_cursor_feed_distribution_scoring.sql"
 ).read_text()
@@ -344,6 +345,13 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn("latest.feedSubTab !in 0..1", refresh)
         # Delete events remain a cheap immediate local removal.
         self.assertIn('event.eventType.equals("DELETE", ignoreCase = true)', handler)
+
+    def test_background_view_telemetry_has_bounded_concurrency(self):
+        self.assertIn("Semaphore(3)", CONTENT_VIEWS)
+        self.assertIn("Semaphore(2)", CONTENT_VIEWS)
+        self.assertIn("viewWriteSemaphore.withPermit", CONTENT_VIEWS)
+        self.assertIn("countReadSemaphore.withPermit", CONTENT_VIEWS)
+        self.assertIn("OfflineMutationStore(context.applicationContext)", CONTENT_VIEWS)
 
     def test_cursor_ranker_preaggregates_per_candidate_distribution_factors(self):
         migration = RANKED_FEED_SCORING_MIGRATION
