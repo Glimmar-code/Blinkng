@@ -9,7 +9,7 @@
  .app-shell .top-actions .download-app,.app-shell .top-actions [data-action="create-post"]{display:none}
  .app-shell .content-wrap{padding:0 0 82px;max-width:none}
  .app-shell .android-ui-parity-dock{display:none!important}
- .app-shell .mobile-nav{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));background:#090909;border-top:1px solid #242424;z-index:30}
+ .app-shell .mobile-nav{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));background:#090909;border-top:1px solid #242424;z-index:30;box-sizing:border-box;min-height:64px;padding-bottom:env(safe-area-inset-bottom,0px)}
  .app-shell .mobile-nav button{color:#bdbdbd;font-size:11px;min-width:0}
  .app-shell .mobile-nav button span{font-size:20px}
  .app-shell .mobile-nav button.active{color:#fff;background:#202020}
@@ -26,7 +26,7 @@
  body:has(.feed) .app-shell .post-stats{padding:8px 12px;color:#bcbcbc}
  body:has(.feed) .app-shell .post-actions{border-top:1px solid #252525;padding:3px 7px}
  body:has(.feed) .app-shell .post-actions button{font-size:12px;color:#ededed}
- .blink-mobile-create{position:fixed;right:18px;bottom:85px;z-index:31;width:54px;height:54px;border-radius:50%;border:1px solid #333;background:#fff;color:#050505;font-size:30px;box-shadow:0 5px 20px #0009}
+ .blink-mobile-create{position:fixed;right:18px;bottom:calc(var(--blink-mobile-nav-clearance,76px) + 12px);z-index:29;width:54px;height:54px;border-radius:50%;border:1px solid #333;background:#fff;color:#050505;font-size:30px;box-shadow:0 5px 20px #0009;touch-action:manipulation}.blink-mobile-create:focus-visible{outline:3px solid #d7b66d;outline-offset:3px}
  body:has(.reels-feed) .app-shell .topbar{min-height:46px}
  body:has(.reels-feed) .app-shell .content-wrap{padding:0}
  body:has(.reels-feed) .app-shell .reels-feed{height:calc(100dvh - 153px);overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain}
