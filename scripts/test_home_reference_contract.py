@@ -352,6 +352,8 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn("Semaphore(2)", CONTENT_VIEWS)
         self.assertIn("viewWriteSemaphore.withPermit", CONTENT_VIEWS)
         self.assertIn("countReadSemaphore.withPermit", CONTENT_VIEWS)
+        self.assertIn("window.latestAuthoritativeCount != null", CONTENT_VIEWS)
+        self.assertIn("if (hasAuthoritativeWriteResult)", CONTENT_VIEWS)
         self.assertIn("OfflineMutationStore(context.applicationContext)", CONTENT_VIEWS)
 
     def test_windows_feed_hydration_is_page_scoped_and_parallel(self):
