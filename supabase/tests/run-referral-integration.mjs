@@ -10,6 +10,7 @@ const paths = [
   'supabase/migrations/20261025190000_blink_group_invitation_requests.sql',
   'docs/integration/group-invitation-consent-staging-20261025.sql',
   'supabase/migrations/20261025201000_referral_viewability_impressions.sql',
+  'supabase/migrations/20261225160000_group_invitation_recipient_eligibility.sql',
   'supabase/tests/referral_postgres_assertions.pgfixture',
 ];
 try {
