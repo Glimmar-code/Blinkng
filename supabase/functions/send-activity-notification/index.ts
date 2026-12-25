@@ -183,7 +183,7 @@ function wireType(notification: Record<string, unknown>): string {
   const type = String(notification.type ?? "social").toLowerCase();
   const targetType = String(notification.target_type ?? "").toLowerCase();
   const metadata = (notification.metadata ?? {}) as Record<string, unknown>;
-  if (metadata.kind === "blink_contest_launch") return "admin";
+  if (metadata.kind === "blink_contest_launch" || metadata.kind === "blink_admin_announcement") return "admin";
   if (targetType === "story" && type === "like") return "story_like";
   if (type === "comment" && metadata.is_reply === true) return "reply";
   return type;
@@ -404,13 +404,16 @@ Deno.serve(async (req) => {
   const action = String(notification.text ?? "New activity").trim();
   const body = String(notification.sub_text ?? "").trim() || action;
   const isContestLaunch = notification.metadata?.kind === "blink_contest_launch";
+  const isAdminAnnouncement = notification.metadata?.kind === "blink_admin_announcement";
   const contestTitle = String(notification.metadata?.contest_title ?? body).trim();
   const title = isContestLaunch
     ? "🏆 A New BLINK Contest Is LIVE!"
-    : notification.metadata?.kind === "blink_contact_joined"
-      ? `${senderName} from your contacts is now on BLINK!`
-      : action.startsWith("@") || action.toLowerCase().startsWith(senderName.toLowerCase())
-        ? action : `${senderName} ${action}`.trim();
+    : isAdminAnnouncement
+      ? "BLINK Announcement"
+      : notification.metadata?.kind === "blink_contact_joined"
+        ? `${senderName} from your contacts is now on BLINK!`
+        : action.startsWith("@") || action.toLowerCase().startsWith(senderName.toLowerCase())
+          ? action : `${senderName} ${action}`.trim();
 
   const data: Record<string, string> = {
     type,
