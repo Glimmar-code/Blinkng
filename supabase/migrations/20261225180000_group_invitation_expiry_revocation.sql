@@ -185,7 +185,8 @@ do $post$
 begin
   if has_function_privilege('anon','public.blink_group_revoke_invitation(uuid,uuid)','EXECUTE')
      or not has_function_privilege('authenticated','public.blink_group_revoke_invitation(uuid,uuid)','EXECUTE')
-     or not has_function_privilege('anon','public.blink_group_respond_invitation(uuid,boolean)','EXECUTE')=false
+     or has_function_privilege('anon','public.blink_group_respond_invitation(uuid,boolean)','EXECUTE')
+     or not has_function_privilege('authenticated','public.blink_group_respond_invitation(uuid,boolean)','EXECUTE')
   then raise exception 'BLINK_GROUP_INVITATION_LIFECYCLE_GRANTS_INVALID'; end if;
 end;
 $post$;
