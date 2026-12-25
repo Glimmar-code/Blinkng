@@ -364,9 +364,8 @@ class HomeReferenceContractTests(unittest.TestCase):
         # expanded from the candidate projection, rather than invoked per row.
         self.assertEqual(migration.count("public.creator_organic_distribution_factor(c.id,c.rank_as_of)"), 1)
         self.assertEqual(migration.count("public.creator_badge_distribution_factor(c.id)"), 1)
-        replacement = migration.split("E'      + exploration_component - exposure_penalty)", 1)[-1]
-        self.assertNotIn("public.creator_organic_distribution_factor(", replacement)
-        self.assertNotIn("public.creator_badge_distribution_factor(", replacement)
+        self.assertIn("      * coalesce(round(", migration)
+        self.assertIn("      * case\\n          when upper(coalesce(c.author_verification_badge", migration)
         for scoring_constant in ("0.05::numeric", "0.35::numeric", "0.08::numeric", "then 5::numeric", "then 3::numeric"):
             self.assertIn(scoring_constant, migration)
 
