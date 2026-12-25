@@ -23,6 +23,7 @@ RANKED_FEED_SCORING_MIGRATION = (
     ROOT / "supabase/migrations/20261225213000_optimize_cursor_feed_distribution_scoring.sql"
 ).read_text()
 DESKTOP = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt").read_text()
+DESKTOP_CLIENT = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/data/DesktopSupabaseClient.kt").read_text()
 
 
 def method_body(code: str, start: str, end: str) -> str:
@@ -352,6 +353,36 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn("viewWriteSemaphore.withPermit", CONTENT_VIEWS)
         self.assertIn("countReadSemaphore.withPermit", CONTENT_VIEWS)
         self.assertIn("OfflineMutationStore(context.applicationContext)", CONTENT_VIEWS)
+
+    def test_windows_feed_hydration_is_page_scoped_and_parallel(self):
+        feed = method_body(
+            DESKTOP_CLIENT,
+            "suspend fun fetchFeed(",
+            "private fun recordFeedImpressions(",
+        )
+        self.assertIn("post_id=in.(\${pageIdFilter})", feed)
+        self.assertNotIn("fetchMyLikedPostIds()", feed)
+        self.assertNotIn("fetchMyBookmarkedPostIds()", feed)
+        self.assertNotIn("fetchMyRepostedPostIds()", feed)
+        self.assertIn("coroutineScope", feed)
+        self.assertIn("async(Dispatchers.IO)", feed)
+        self.assertIn("get_public_profiles_with_verification_by_ids", feed)
+        self.assertIn("post_reposts", feed)
+        self.assertIn("pollsRequest", feed)
+        impressions = method_body(
+            DESKTOP_CLIENT,
+            "private fun recordFeedImpressions(",
+            "suspend fun createPost(",
+        )
+        self.assertIn("CompletableFuture.runAsync", impressions)
+
+    def test_windows_home_does_not_wait_for_giveaway_decoration_before_posts(self):
+        reload = method_body(DESKTOP, "suspend fun reload()", "suspend fun loadMorePosts()")
+        post_commit = reload.index("posts = page.distinctBy { it.id }")
+        giveaway_job = reload.index("scope.launch {")
+        giveaway_call = reload.index("giveawayRpc.getGiveawayFeedDiscovery(20)")
+        self.assertLess(post_commit, giveaway_job)
+        self.assertLess(giveaway_job, giveaway_call)
 
     def test_cursor_ranker_preaggregates_per_candidate_distribution_factors(self):
         migration = RANKED_FEED_SCORING_MIGRATION
