@@ -80,7 +80,7 @@ $function$;
 revoke all on function public.admin_announcement_delivery_analytics(integer)
   from public, anon;
 grant execute on function public.admin_announcement_delivery_analytics(integer)
-  to authenticated, service_role;
+  to authenticated;
 
 create index if not exists idx_notifications_admin_announcement_target
   on public.notifications(target_id, created_at desc)

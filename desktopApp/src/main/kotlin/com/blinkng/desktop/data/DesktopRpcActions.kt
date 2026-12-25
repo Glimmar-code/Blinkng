@@ -504,6 +504,14 @@ class DesktopRpcActions(private val client: DesktopSupabaseClient) {
         return AdminDashboardSnapshot(stats, sections)
     }
 
+    suspend fun adminAnnouncementDeliveryAnalytics(limit: Int = 20): JSONArray {
+        requireAdmin()
+        return rpcAny(
+            "admin_announcement_delivery_analytics",
+            JSONObject().put("p_limit", limit.coerceIn(1, 50)),
+        ) as? JSONArray ?: JSONArray()
+    }
+
     suspend fun adminSearchAnnouncementUsers(query: String): JSONArray {
         requireAdmin()
         return rpcAny(
