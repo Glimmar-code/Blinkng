@@ -332,9 +332,9 @@ class CallRepository {
     }
 
     private suspend fun executeAuthorized(
-        builder: () -> Request.Builder,
         httpClient: OkHttpClient = client,
-        refreshOnUnauthorized: Boolean = true
+        refreshOnUnauthorized: Boolean = true,
+        builder: () -> Request.Builder
     ): okhttp3.Response {
         val firstToken = SupabaseService.accessToken()?.takeIf { it.isNotBlank() }
             ?: throw CallApiException("Your session has expired. Sign in again before calling.", 401)
