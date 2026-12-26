@@ -129,19 +129,6 @@ val resolvedSharePathPrefix = resolvedShareUri.path.orEmpty().trimEnd('/')
 fun buildConfigString(value: String): String =
   "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-val resolvedTurnUrl = (
-  providers.gradleProperty("BLINK_TURN_URL").orNull
-    ?: providers.environmentVariable("BLINK_TURN_URL").orNull
-).orEmpty().trim()
-val resolvedTurnUsername = (
-  providers.gradleProperty("BLINK_TURN_USERNAME").orNull
-    ?: providers.environmentVariable("BLINK_TURN_USERNAME").orNull
-).orEmpty().trim()
-val resolvedTurnCredential = (
-  providers.gradleProperty("BLINK_TURN_CREDENTIAL").orNull
-    ?: providers.environmentVariable("BLINK_TURN_CREDENTIAL").orNull
-).orEmpty().trim()
-
 val releaseKeystorePath = System.getenv("KEYSTORE_PATH")
 val releaseStorePassword = System.getenv("STORE_PASSWORD")
 val releaseKeyAlias = System.getenv("KEY_ALIAS")
@@ -177,11 +164,9 @@ android {
     manifestPlaceholders["shareHost"] = resolvedShareHost
     manifestPlaceholders["sharePathPrefix"] = resolvedSharePathPrefix
     buildConfigField("String", "SHARE_BASE_URL", "\"$resolvedShareBaseUrl\"")
-    buildConfigField("String", "BLINK_TURN_URL", buildConfigString(resolvedTurnUrl))
-    buildConfigField("String", "BLINK_TURN_USERNAME", buildConfigString(resolvedTurnUsername))
-    buildConfigField("String", "BLINK_TURN_CREDENTIAL", buildConfigString(resolvedTurnCredential))
-    // Keep disabled until call-turn-credentials is validated/deployed from a Supabase dev branch.
-    buildConfigField("boolean", "BLINK_DYNAMIC_TURN_ENABLED", "false")
+    // Request short-lived TURN credentials from the authenticated Supabase function.
+    // No TURN shared secret or static TURN username/password is bundled in the APK.
+    buildConfigField("boolean", "BLINK_DYNAMIC_TURN_ENABLED", "true")
     // Enable only after call_quality_reporting.sql is validated/deployed through a real migration.
     buildConfigField("boolean", "BLINK_CALL_QUALITY_REPORTING_ENABLED", "false")
     buildConfigField("String", "BUILD_COMMIT_SHA", buildConfigString(gitCommitSha))
@@ -273,6 +258,10 @@ secrets {
   // Never generate Android BuildConfig fields for backend-only credentials/config.
   // These belong in Supabase/CI secrets, not in the APK.
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  // TURN uses ephemeral server-issued credentials; never generate static credentials in BuildConfig.
+  ignoreList.add("BLINK_TURN_URL")
+  ignoreList.add("BLINK_TURN_USERNAME")
+  ignoreList.add("BLINK_TURN_CREDENTIAL")
   ignoreList.add("SUPABASE_SERVICE_ROLE_KEY")
   ignoreList.add("SUPABASE_DB_PASSWORD")
   ignoreList.add("FIREBASE_SERVICE_ACCOUNT_JSON")

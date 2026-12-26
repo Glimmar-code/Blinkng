@@ -134,7 +134,10 @@ data class TurnCredentials(
     }
 
     val isUsable: Boolean
-        get() = urls.isNotEmpty() && username.isNotBlank() && credential.isNotBlank()
+        get() = urls.isNotEmpty() &&
+            username.isNotBlank() &&
+            credential.isNotBlank() &&
+            expiresAtEpochSeconds > (System.currentTimeMillis() / 1000L) + 30L
 }
 
 private fun JSONObject.optNullableString(key: String): String? {

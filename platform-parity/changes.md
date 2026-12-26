@@ -1,3 +1,10 @@
+## 2026-12-25 — Android native call relay and notification hardening (PR #754)
+
+- **PARITY-EXCEPTION: android-native-call-relay-and-fcm-hardening-20261225** — This PR hardens Android's native call transport: short-lived TURN ICE credential retrieval, Android-side ICE server configuration, bounded OkHttp request handling, and actionable caller-side FCM delivery feedback. These changes use Android-native WebRTC and Android app lifecycle/network adapters. They do not add or change the shared call RPC, call-state, signalling, or notification payload contracts.
+- **Windows equivalent:** Windows retains its existing desktop call surface and platform-native media/network lifecycle. This PR does not add Android Telecom, Android foreground services, or Android WebRTC adapters to Windows, and it does not claim new Windows calling behavior. The existing desktop call surface is unchanged.
+- **Scope:** The exception is limited to Android-native transport and client error handling. Supabase call authorization, database state transitions, signalling schema, and FCM server contract remain unchanged; no Windows capability is removed.
+- **Verification:** Android call unit/build checks, Android runtime/JNI checks, Supabase safety, and Windows build/parity gates remain required. Physical two-device testing across Wi-Fi and mobile networks remains a release requirement.
+
 ## 2026-12-25 — Android media, notification and seller error UX (PR #742)
 
 - **PARITY-EXCEPTION: android-media-notification-seller-ux-20261225** — This change is limited to Android-native Compose presentation and platform feedback: keeping the media-review action tray clear of Android system navigation insets, displaying thumbnail loading/error placeholders and selection-limit feedback, removing a duplicate Android notification filter chip, mapping seller RPC failures to actionable mobile messages, and opening legacy official-system notifications from their actual message text when no campaign-detail row exists. It does not add or remove a shared product capability, change notification filtering semantics, alter seller approval rules, or change the Supabase RPC/data contract.
