@@ -2,8 +2,8 @@
 /**
  * BLINK production public-integration smoke. Never signs into an account, handles
  * credentials, inspects private data, or accesses Google Search Console.
- * When BLINK_VERIFY_SYNTHETIC_ANALYTICS=1, submit exactly ONE anonymous test
- * page view. This will increment the approximate live metrics by one.
+ * Public website analytics is intentionally disabled during Supabase quota recovery;
+ * this smoke test does not submit synthetic analytics events.
  */
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
