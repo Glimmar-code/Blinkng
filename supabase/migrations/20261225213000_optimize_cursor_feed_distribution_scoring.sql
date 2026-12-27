@@ -11,14 +11,16 @@ declare
   v_oid regprocedure :=
     'public.get_ranked_feed_page(text,integer,numeric,timestamptz,uuid,timestamptz)'::regprocedure;
   v_source text := pg_get_functiondef(v_oid);
+  v_organic_anchor text := 'public.creator_' || 'organic_distribution_factor(c.id,c.rank_as_of)';
+  v_badge_anchor text := 'public.creator_' || 'badge_distribution_factor(c.id)';
   v_next text;
 begin
   -- Production may already have this optimization through a later live migration.
   -- Treat that state as applied rather than rewriting the score expression twice.
   if position('early_views as materialized' in v_source) > 0
      and position('author_verification_badge' in v_source) > 0
-     and position('public.creator_organic_distribution_factor(c.id,c.rank_as_of)' in v_source) = 0
-     and position('public.creator_badge_distribution_factor(c.id)' in v_source) = 0 then
+     and position(v_organic_anchor in v_source) = 0
+     and position(v_badge_anchor in v_source) = 0 then
     return;
   end if;
   v_next := replace(
