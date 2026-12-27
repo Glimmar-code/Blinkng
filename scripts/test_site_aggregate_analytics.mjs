@@ -31,12 +31,12 @@ assert.ok(edge.includes('Deno.env.get("BLINK_SITE_ANALYTICS_ENABLED")!=="true"')
 assert.ok(config.includes('[functions.blink-site-analytics]')&&config.includes('verify_jwt = true'),'Analytics endpoint must require JWT');
 assert.ok(privacy.includes('Public page-view and APK-download analytics are currently paused.'),'Privacy policy must disclose paused analytics');
 assert.ok(!/(?:localStorage|sessionStorage|document\\.cookie|navigator\\.userAgent)/.test(web),'Do not persist identifiers');
-assert.ok(!/\\bconsole\\.log\\(|\\bconsole\\.error\\(/.test(edge),'Edge handler must not log requests');
+assert.ok(!edge.includes("console.log(")&&!edge.includes("console.error("),"Edge handler must not log requests");
 assert.ok(edge.includes('request.headers.get("origin")!==OFFICIAL_ORIGIN'),'Canonical origin restriction must remain');
 assert.ok(edge.includes('raw.length>160'),'Bound request size');
 assert.ok(edge.includes('Object.keys(parsed).some(k=>k!=="page"&&k!=="kind")'),'Do not allow identifying payload fields');
 assert.ok(migration.includes('create table if not exists public.blink_site_metric_daily'),'Aggregate schema remains available for future authorized reactivation');
-assert.ok(!/(?:ip_address|user_id|device_id|session_id|fingerprint|email|user_agent)\\s+(?:text|uuid|varchar|inet|jsonb)/i.test(migration),'No visitor ID columns');
+assert.ok(!/(?:ip_address|user_id|device_id|session_id|fingerprint|email|user_agent)\s+(?:text|uuid|varchar|inet|jsonb)/i.test(migration),"No visitor ID columns");
 assert.ok(migration.includes('limiter.total < 120'),'Keep database rate cap');
 assert.ok(migration.includes('revoke all on function public.record_blink_site_metric(text,text)'),'Writer must not be public');
 assert.ok(migration.includes('to service_role;'),'Writer must remain service-role-only');
