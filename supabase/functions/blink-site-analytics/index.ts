@@ -30,10 +30,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
   if(request.headers.get("origin")!==OFFICIAL_ORIGIN)return reply(403);
   if(request.method==="OPTIONS")return reply(204);
   if(request.method!=="POST")return reply(405);
-  // Owner-authorized production activation: collection is ON unless explicitly
-  // disabled using BLINK_SITE_ANALYTICS_ENABLED=false. Legacy (unset) config
-  // requires no new environment secrets; reverting this code also stops it.
-  if(Deno.env.get("BLINK_SITE_ANALYTICS_ENABLED")==="false")return reply(204);
+  // Fail closed: analytics collection requires an explicit server-side opt-in.
+  // Unset or any value other than the literal string "true" keeps it disabled.
+  if(Deno.env.get("BLINK_SITE_ANALYTICS_ENABLED")!=="true")return reply(204);
   if(!(request.headers.get("content-type")||"").toLowerCase().startsWith("application/json"))return reply(415);
   const declared=Number(request.headers.get("content-length")||"0");
   if(declared>160)return reply(413);
