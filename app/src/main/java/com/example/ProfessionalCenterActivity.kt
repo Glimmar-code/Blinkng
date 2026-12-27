@@ -100,7 +100,6 @@ import com.example.data.supabase.SupabaseService
 import com.example.notification.BlinkFirebaseMessagingService
 import com.example.ui.components.BlinkMark
 import com.example.ui.components.BlinkUserPickerSheet
-import com.example.ui.components.BlinkCommunitiesPanel
 import com.example.ui.components.BlinkGroupManagementPanel
 import com.example.ui.theme.BlinkPink
 import com.example.ui.theme.BlinkPurple
@@ -116,14 +115,9 @@ class ProfessionalCenterActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         SupabaseService.initialize(applicationContext)
         val section = intent.getStringExtra("section") ?: "privacy"
-        val initialChannelId = intent.getStringExtra("channel_id").orEmpty()
-            .takeIf { runCatching { java.util.UUID.fromString(it) }.isSuccess }
-        val initialUpdateId = intent.getStringExtra("update_id").orEmpty()
-            .takeIf { runCatching { java.util.UUID.fromString(it) }.isSuccess }
         setContent {
             BlinkTheme(darkTheme = true) {
-                ProfessionalCenterScreen(initialSection = section, initialChannelId = initialChannelId,
-                    initialUpdateId = initialUpdateId, onBack = ::finish)
+                ProfessionalCenterScreen(initialSection = section, onBack = ::finish)
             }
         }
     }
@@ -135,14 +129,12 @@ private enum class ProfessionalSection(val key: String, val label: String) {
     SAFETY("safety", "Safety"),
     MARKET("market", "Orders"),
     GROUPS("groups", "Groups"),
-    COMMUNITIES("communities", "Channels"),
     ACCOUNT("account", "Account")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProfessionalCenterScreen(initialSection: String, initialChannelId: String?,
-    initialUpdateId: String?, onBack: () -> Unit) {
+private fun ProfessionalCenterScreen(initialSection: String, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val repository = remember { ProfessionalRepository() }
@@ -383,15 +375,6 @@ private fun ProfessionalCenterScreen(initialSection: String, initialChannelId: S
                             busy = false
                         }
                     }
-
-                    ProfessionalSection.COMMUNITIES -> BlinkCommunitiesPanel(
-                        searchProfiles = { query, limit, afterUsername, afterId ->
-                            service.searchProfilesPage(query, limit, afterUsername, afterId)
-                        },
-                        onChannelOpenChange = { channelOpen = it },
-                        initialChannelId = initialChannelId,
-                        initialUpdateId = initialUpdateId
-                    )
 
                     ProfessionalSection.ACCOUNT -> AccountSection(
                         username = accountUsername,
