@@ -139,7 +139,7 @@ internal fun ConnectReferenceHeader(
 @Composable
 internal fun ConnectReferenceTabs(selected: Int, onSelect: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().height(44.dp)) {
-        listOf("Connect", "Campus", "Trending").forEachIndexed { index, label ->
+        listOf("Connect", "Trending").forEachIndexed { index, label ->
             Column(
                 modifier = Modifier.weight(1f).fillMaxSize().clickable { onSelect(index) },
                 horizontalAlignment = Alignment.CenterHorizontally,
