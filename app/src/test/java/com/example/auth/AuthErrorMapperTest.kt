@@ -32,6 +32,22 @@ class AuthErrorMapperTest {
     }
 
     @Test
+    fun mapsSupabaseServiceRestrictionWithoutBlamingCredentials() {
+        listOf(
+            "Payment Required",
+            "HTTP 402",
+            "Supabase service restriction (HTTP 402)",
+            "The organization is restricted",
+            "Quota exceeded"
+        ).forEach { raw ->
+            assertEquals(
+                "BLINK is temporarily unavailable because of a backend service restriction. Please try again later.",
+                AuthErrorMapper.friendly(raw, "Unable to sign in.")
+            )
+        }
+    }
+
+    @Test
     fun mapsRateLimit() {
         assertEquals(
             "Too many attempts. Please wait a little and try again.",

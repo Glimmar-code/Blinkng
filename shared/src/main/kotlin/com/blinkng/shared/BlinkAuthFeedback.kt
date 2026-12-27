@@ -11,6 +11,14 @@ object BlinkAuthFeedback {
         val lower = message.orEmpty().trim().lowercase()
         if (lower.isBlank()) return fallback
         return when {
+            "payment required" in lower ||
+                "service restriction" in lower ||
+                "service is restricted" in lower ||
+                "organization is restricted" in lower ||
+                "quota exceeded" in lower ||
+                "exceeded its quota" in lower ||
+                "402" in lower ->
+                "BLINK is temporarily unavailable because of a backend service restriction. Please try again later."
             "invalid login credentials" in lower ||
                 "invalid email or password" in lower ||
                 "invalid email/username or password" in lower ||
