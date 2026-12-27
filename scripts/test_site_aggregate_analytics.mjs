@@ -30,7 +30,7 @@ assert.ok(web.includes('const ENABLED = false;'),'Browser analytics must remain 
 assert.ok(edge.includes('Deno.env.get("BLINK_SITE_ANALYTICS_ENABLED")!=="true"'),'Backend analytics must fail closed unless explicitly enabled');
 assert.ok(config.includes('[functions.blink-site-analytics]')&&config.includes('verify_jwt = true'),'Analytics endpoint must require JWT');
 assert.ok(privacy.includes('Public page-view and APK-download analytics are currently paused.'),'Privacy policy must disclose paused analytics');
-assert.ok(!/(?:localStorage|sessionStorage|document\\.cookie|navigator\\.userAgent)/.test(web),'Do not persist identifiers');
+assert.ok(!web.includes("localStorage")&&!web.includes("sessionStorage")&&!web.includes("document.cookie")&&!web.includes("navigator.userAgent"),"Do not persist visitor identifiers");
 assert.ok(!edge.includes("console.log(")&&!edge.includes("console.error("),"Edge handler must not log requests");
 assert.ok(edge.includes('request.headers.get("origin")!==OFFICIAL_ORIGIN'),'Canonical origin restriction must remain');
 assert.ok(edge.includes('raw.length>160'),'Bound request size');
