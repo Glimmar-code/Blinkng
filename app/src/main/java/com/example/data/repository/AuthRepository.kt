@@ -96,6 +96,7 @@ class AuthRepository(private val context: Context, private val supabaseService: 
                     val serverMessage = runCatching { JSONObject(raw).optString("error") }.getOrNull()?.takeIf { it.isNotBlank() }
                     val safeMessage = when (response.code) {
                         400, 401 -> "Invalid email/username or password."
+                        402 -> "BLINK_SERVICE_RESTRICTED_HTTP_402"
                         429 -> "Too many requests."
                         in 500..599 -> "Authentication service temporarily unavailable."
                         else -> serverMessage ?: "Unable to sign in."
@@ -208,9 +209,12 @@ class AuthRepository(private val context: Context, private val supabaseService: 
                         }
                     }.getOrNull().orEmpty()
                     Log.e("AuthRepository", "Google ID-token exchange failed status=${response.code} body=${raw.take(400)}")
-                    return@withContext AuthResult.failure(
+                    val publicMessage = if (response.code == 402) {
+                        AuthErrorMapper.friendly("HTTP 402", "Google authentication could not be verified by Supabase.")
+                    } else {
                         message.ifBlank { "Google authentication could not be verified by Supabase." }
-                    )
+                    }
+                    return@withContext AuthResult.failure(publicMessage)
                 }
 
                 val auth = JSONObject(raw)

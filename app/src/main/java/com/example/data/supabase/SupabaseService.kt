@@ -408,6 +408,7 @@ class SupabaseService {
                         return@withContext Result.failure(
                             Exception(
                                 when (response.code) {
+                                    402 -> "BLINK_SERVICE_RESTRICTED_HTTP_402"
                                     429 -> "Too many requests."
                                     in 500..599 -> "Authentication service temporarily unavailable."
                                     else -> parseSupabaseError(responseBody, "Invalid email or password.")
