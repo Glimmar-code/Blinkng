@@ -1,4 +1,5 @@
 -- Remove per-candidate post/profile/view lookups from the cursor-based feed ranker.
+-- This idempotent source migration is retained alongside the production reconciliation migration.
 -- Preserve the existing organic-velocity and verification formulas, but aggregate
 -- early post views once across the bounded candidate page and calculate both
 -- multipliers from the candidate projection.
