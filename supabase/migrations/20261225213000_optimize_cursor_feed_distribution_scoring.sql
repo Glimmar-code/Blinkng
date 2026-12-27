@@ -13,6 +13,14 @@ declare
   v_source text := pg_get_functiondef(v_oid);
   v_next text;
 begin
+  -- Production may already have this optimization through a later live migration.
+  -- Treat that state as applied rather than rewriting the score expression twice.
+  if position('early_views as materialized' in v_source) > 0
+     and position('author_verification_badge' in v_source) > 0
+     and position('public.creator_organic_distribution_factor(c.id,c.rank_as_of)' in v_source) = 0
+     and position('public.creator_badge_distribution_factor(c.id)' in v_source) = 0 then
+    return;
+  end if;
   v_next := replace(
     v_source,
     E'    ap.is_verified as author_verified,\n    ap.follower_count as author_followers,',
