@@ -3,7 +3,6 @@ package com.example.ui.screens
 import com.example.ui.components.BlinkElasticSwipeDirection
 import com.example.ui.components.blinkElasticSwipeAction
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -64,7 +63,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,8 +72,6 @@ import com.example.R
 import com.example.data.models.FeedPost
 import com.example.data.models.UserProfile
 import com.example.data.models.VerificationBadge
-import com.example.data.repository.BlinkCommunity
-import com.example.data.repository.BlinkCommunityRepository
 import com.example.data.repository.FollowStateStore
 import com.example.ui.components.BlinkContactDiscoveryCard
 import com.example.ui.components.VerifiedMark
@@ -181,7 +177,6 @@ internal fun ConnectReferenceLanding(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val accountId = current?.id.orEmpty()
     val campus = current?.university?.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
     val following by FollowStateStore.followingIds.collectAsState()
@@ -216,23 +211,6 @@ internal fun ConnectReferenceLanding(
                         .removePrefix("@").lowercase()]?.equals(campus, true) == true ||
                     (post.location?.contains(campus, ignoreCase = true) == true))
         }
-    }
-    var communities by remember(accountId) { mutableStateOf<List<BlinkCommunity>>(emptyList()) }
-    var communitiesLoading by remember(accountId) { mutableStateOf(true) }
-    LaunchedEffect(accountId, campus) {
-        communitiesLoading = true
-        communities = runCatching { BlinkCommunityRepository().discover(60) }
-            .getOrDefault(emptyList())
-            .filter { it.visibility.equals("public", true) &&
-                (campus.isBlank() || it.university.equals(campus, ignoreCase = true)) }
-        communitiesLoading = false
-    }
-    val openCommunities: () -> Unit = {
-        runCatching {
-            context.startActivity(Intent(context, com.example.ProfessionalCenterActivity::class.java)
-                .putExtra("section", "communities"))
-        }
-        Unit
     }
     val toggleFollow: (UserProfile) -> Unit = { person ->
         if (person.id.isNotBlank()) scope.launch {
@@ -296,29 +274,6 @@ internal fun ConnectReferenceLanding(
                             }
                         }
                     }
-                }
-            }
-            item { Spacer(Modifier.height(13.dp)) }
-            item {
-                ConnectReferenceSectionTitle("Campus Communities", "See all", openCommunities)
-            }
-            if (communities.isNotEmpty()) {
-                item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        items(communities.take(12), key = { "community_" + it.id }) { community ->
-                            ConnectReferenceCommunity(community, openCommunities)
-                        }
-                    }
-                }
-            } else {
-                item {
-                    ConnectReferenceEmpty(
-                        if (communitiesLoading) "Loading campus communities…"
-                        else "No public communities yet. Explore or create one.",
-                        onClick = openCommunities,
-                        action = "Explore communities"
-                    )
                 }
             }
             item { Spacer(Modifier.height(13.dp)) }
@@ -409,38 +364,6 @@ private fun ConnectReferencePerson(
     }
 }
 
-@Composable
-private fun ConnectReferenceCommunity(community: BlinkCommunity, onClick: () -> Unit) {
-    val palette = when (community.category.lowercase()) {
-        "music", "arts", "entertainment" -> listOf(Color(0xFF6845B9), Color(0xFF160D37))
-        "sports", "fitness" -> listOf(Color(0xFFCD8746), Color(0xFF362111))
-        "academic", "study", "education" -> listOf(Color(0xFF527E8C), Color(0xFF0F242C))
-        else -> listOf(Color(0xFF496579), Color(0xFF152032))
-    }
-    Box(
-        Modifier.width(112.dp).height(132.dp)
-            .clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
-            .background(Brush.verticalGradient(palette))
-    ) {
-        if (!community.coverUrl.isNullOrBlank()) {
-            AsyncImage(model = community.coverUrl, contentDescription = community.name,
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        } else {
-            Icon(Icons.Default.Groups, contentDescription = null,
-                tint = Color.White.copy(alpha = .35f),
-                modifier = Modifier.size(46.dp).align(Alignment.Center))
-        }
-        Box(Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f)))
-        ))
-        Column(Modifier.align(Alignment.BottomStart).padding(9.dp)) {
-            Text(community.name, color = Color.White, fontWeight = FontWeight.Bold,
-                fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(community.category, color = Color.White.copy(alpha = .83f),
-                fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
 
 @Composable
 private fun ConnectReferencePostCard(
