@@ -61,7 +61,7 @@ class TestInputScope(unittest.TestCase):
         for path in ("docs/notes.md", "web/index.html",
                      "web/landing.css", ".github/workflows/deploy-web-preview.yml",
                      ".github/workflows/web-parity-test.yml", "README.md"):
-            for scope in ("android",)
+            for scope in ("android",):
                 with self.subTest(path=path, scope=scope):
                     self.assertFalse(reuse.relevant(path, scope))
 
