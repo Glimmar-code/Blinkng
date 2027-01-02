@@ -25,6 +25,8 @@ object BlinkItemPreferences {
     private const val LAST_LONGITUDE = "last_longitude"
     private const val LAST_WEATHER_JSON = "last_weather_json"
     private const val LAST_WEATHER_FETCH_MS = "last_weather_fetch_ms"
+    private const val WEATHER_CACHE_LATITUDE = "weather_cache_latitude"
+    private const val WEATHER_CACHE_LONGITUDE = "weather_cache_longitude"
     private const val LAST_STEP_COUNT = "last_step_count"
     private const val LAST_STEP_DATE = "last_step_date"
     private const val LAST_STEP_MILESTONE = "last_step_milestone"
@@ -112,15 +114,24 @@ object BlinkItemPreferences {
             java.lang.Double.longBitsToDouble(p.safeLong(LAST_LONGITUDE, 0L))
     }
 
-    fun saveWeatherCache(context: Context, rawJson: String) {
+    fun saveWeatherCache(context: Context, rawJson: String, latitude: Double, longitude: Double) {
         prefs(context).edit()
             .putString(LAST_WEATHER_JSON, rawJson)
             .putLong(LAST_WEATHER_FETCH_MS, System.currentTimeMillis())
+            .putLong(WEATHER_CACHE_LATITUDE, java.lang.Double.doubleToRawLongBits(latitude))
+            .putLong(WEATHER_CACHE_LONGITUDE, java.lang.Double.doubleToRawLongBits(longitude))
             .apply()
     }
 
     fun cachedWeatherJson(context: Context): String? =
         prefs(context).safeString(LAST_WEATHER_JSON, null)
+
+    fun cachedWeatherLocation(context: Context): Pair<Double, Double>? {
+        val p = prefs(context)
+        if (!p.contains(WEATHER_CACHE_LATITUDE) || !p.contains(WEATHER_CACHE_LONGITUDE)) return null
+        return java.lang.Double.longBitsToDouble(p.safeLong(WEATHER_CACHE_LATITUDE, 0L)) to
+            java.lang.Double.longBitsToDouble(p.safeLong(WEATHER_CACHE_LONGITUDE, 0L))
+    }
 
     fun lastWeatherFetchMillis(context: Context): Long =
         prefs(context).safeLong(LAST_WEATHER_FETCH_MS, 0L)
