@@ -320,28 +320,16 @@ class MainActivity : ComponentActivity() {
             intent?.data = null
             return
         }
-        // Public BLINK channel links are routed to the same native channel page
-        // as the inbox. Only exact first-party hosts and UUIDs are trusted.
+        // BLINK Channels is disabled. Consume old first-party channel links
+        // without invoking channel queries or opening a removed screen.
         val incomingUri = intent?.data
         val segments = incomingUri?.pathSegments.orEmpty()
-        val isTrustedChannelLink = (incomingUri?.scheme == "blink" && incomingUri.host == "channel") ||
+        val isTrustedChannelLink =
+            (incomingUri?.scheme == "blink" && incomingUri.host == "channel") ||
             (incomingUri?.scheme == "https" && incomingUri.host?.lowercase() in
                 setOf("blink.com.ng", "www.blink.com.ng") &&
                 segments.firstOrNull() == "channel")
-        val incomingChannelId = if (isTrustedChannelLink)
-            (if (incomingUri?.scheme == "blink") segments.firstOrNull() else segments.getOrNull(1))
-        else null
-        if (incomingChannelId != null &&
-            runCatching { java.util.UUID.fromString(incomingChannelId) }.isSuccess) {
-            val offset = if (incomingUri?.scheme == "blink") 1 else 2
-            val requestedUpdateId = if (segments.getOrNull(offset) == "update")
-                segments.getOrNull(offset + 1)?.takeIf { runCatching { java.util.UUID.fromString(it) }.isSuccess }
-            else null
-            val openChannel = Intent(this, ProfessionalCenterActivity::class.java)
-                .putExtra("section", "communities")
-                .putExtra("channel_id", incomingChannelId)
-            if (requestedUpdateId != null) openChannel.putExtra("update_id", requestedUpdateId)
-            startActivity(openChannel)
+        if (isTrustedChannelLink) {
             intent?.setData(null)
             return
         }
@@ -415,12 +403,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             BlinkNotificationHelper.ACTION_OPEN_CHANNEL -> {
-                val id = intent.getStringExtra(BlinkNotificationHelper.EXTRA_CHANNEL_ID).orEmpty()
-                if (runCatching { java.util.UUID.fromString(id) }.isSuccess) {
-                    startActivity(Intent(this, ProfessionalCenterActivity::class.java)
-                        .putExtra("section", "communities")
-                        .putExtra("channel_id", id))
-                }
+                // Channels is disabled; keep the tap inside the app's general notifications.
+                viewModel.openActivity(true)
             }
             BlinkNotificationHelper.ACTION_OPEN_MESSAGES -> {
                 viewModel.setTab(MainTab.MESSAGES)
@@ -526,12 +510,8 @@ class MainActivity : ComponentActivity() {
 
         when (event.destination) {
             BlinkInAppNotificationDestination.CHANNEL -> {
-                val id = event.targetId.orEmpty()
-                if (runCatching { java.util.UUID.fromString(id) }.isSuccess) {
-                    startActivity(Intent(this, ProfessionalCenterActivity::class.java)
-                        .putExtra("section", "communities")
-                        .putExtra("channel_id", id))
-                }
+                // Legacy Channel notifications no longer open a removed feature.
+                viewModel.openActivity(true)
             }
             BlinkInAppNotificationDestination.CHAT -> {
                 when (val route = com.example.notification.ChatNotificationRoutePolicy.resolve(
@@ -3258,14 +3238,8 @@ fun MainAppContent(
                             viewModel.setFeedSubTab(2)
                         }
                         "channel" -> {
-                            val id = activity.targetResourceId.orEmpty()
-                            if (runCatching { java.util.UUID.fromString(id) }.isSuccess) {
-                                context.startActivity(
-                                    Intent(context, ProfessionalCenterActivity::class.java)
-                                        .putExtra("section", "communities")
-                                        .putExtra("channel_id", id)
-                                )
-                            } else viewModel.openActivity(true)
+                            // Legacy Channel notifications stay in the notification inbox.
+                            viewModel.openActivity(true)
                         }
                         "giveaway", "drops" -> context.startActivity(
                             Intent(context, BlinkDropsActivity::class.java)
