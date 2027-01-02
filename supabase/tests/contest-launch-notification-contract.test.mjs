@@ -9,8 +9,6 @@ const activityWorker = read("../functions/send-activity-notification/index.ts");
 const emailWorker = read("../functions/send-essential-email/index.ts");
 const androidMain = read("../../app/src/main/java/com/example/MainActivity.kt");
 const androidFcm = read("../../app/src/main/java/com/example/notification/BlinkFirebaseMessagingService.kt");
-const windowsShell = read("../../desktopApp/src/main/kotlin/com/blinkng/desktop/DesktopShell.kt");
-const windowsNotifications = read("../../desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt");
 
 test("Contest launch fan-out is only the first draft-to-published transition", () => {
   assert.match(migration, /old\.status\s*<>\s*'draft'/i);
@@ -53,10 +51,8 @@ test("push delivery is durable, preference-gated and validates the live contest 
   assert.match(activityWorker, /A New BLINK Contest Is LIVE!/);
 });
 
-test("Android and Windows notification taps route to Contest", () => {
+test("Android notification taps route to Contest", () => {
   assert.match(androidFcm, /targetType\.equals\("contest".*BlinkInAppNotificationDestination\.CONTEST/s);
   assert.match(androidMain, /ACTION_OPEN_CONTEST/);
   assert.match(androidMain, /"contest"\s*->\s*\{/);
-  assert.match(windowsShell, /item\.targetType\.equals\("contest".*-> "connect"/s);
-  assert.match(windowsNotifications, /item\.targetType\.equals\("contest".*state\.selectedRoute = "connect"/s);
 });

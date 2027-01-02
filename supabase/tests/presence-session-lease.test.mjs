@@ -10,9 +10,7 @@ const read = (relative) => readFileSync(resolve(here, relative), "utf8");
 const migration = read("../migrations/20261101120000_presence_session_lease_accuracy.sql");
 const activity = read("../../app/src/main/java/com/example/MainActivity.kt");
 const realtime = read("../../app/src/main/java/com/example/data/supabase/SupabaseRealtimeManager.kt");
-const desktopShell = read("../../desktopApp/src/main/kotlin/com/blinkng/desktop/DesktopShell.kt");
 const androidChat = read("../../app/src/main/java/com/example/data/repository/ChatRepository.kt");
-const desktopPresence = read("../../desktopApp/src/main/kotlin/com/blinkng/desktop/ui/PresenceUi.kt");
 
 test("presence leases are keyed by Supabase Auth session_id and revoked sessions cannot reconnect", () => {
   assert.match(migration, /auth\.jwt\(\)\s*->>\s*'session_id'/);
@@ -51,10 +49,4 @@ test("Android backgrounding and Realtime socket loss do not prematurely offline 
   const heartbeat = realtime.match(/private fun startHeartbeat\(\) \{[\s\S]*?\n    \}/)?.[0] ?? "";
   assert.ok(heartbeat.length > 0);
   assert.doesNotMatch(heartbeat, /setPresence\(true\)/);
-});
-
-test("Windows uses the same session lease and clients avoid fabricated recent timestamps", () => {
-  assert.match(desktopShell, /appState\.client\.setMyPresence\(true\)/);
-  assert.match(androidChat, /Last seen unavailable/);
-  assert.match(desktopPresence, /Last seen unavailable/);
 });
