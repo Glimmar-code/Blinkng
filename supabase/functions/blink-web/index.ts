@@ -18,7 +18,6 @@ Deno.serve(async (req: Request) => {
         "Accept": "text/html",
         "User-Agent": "Blink-Web-Preview",
       },
-      cache: "no-store",
     });
     if (!upstream.ok) throw new Error(`GitHub frontend returned ${upstream.status}`);
 
@@ -30,7 +29,7 @@ Deno.serve(async (req: Request) => {
 
     const headers = new Headers({
       "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store, max-age=0",
+      "Cache-Control": "public, max-age=0, s-maxage=600, stale-while-revalidate=3600",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
       "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
