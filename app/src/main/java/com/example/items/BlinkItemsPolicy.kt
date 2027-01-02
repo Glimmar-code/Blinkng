@@ -121,6 +121,15 @@ object BlinkItemsPolicy {
     fun isActiveWeatherAlert(endEpochSeconds: Long, nowEpochSeconds: Long): Boolean =
         endEpochSeconds <= 0L || endEpochSeconds > nowEpochSeconds
 
+    /** Reuse a locally cached forecast only when it is fresh and for the same area. */
+    fun canReuseWeatherCache(
+        lastFetchedAtMillis: Long,
+        nowMillis: Long,
+        maxAgeMillis: Long,
+        sameLocation: Boolean
+    ): Boolean = sameLocation && lastFetchedAtMillis > 0L && maxAgeMillis > 0L &&
+        nowMillis >= lastFetchedAtMillis && nowMillis - lastFetchedAtMillis < maxAgeMillis
+
     fun stepMessage(milestone: Int, goal: Int): Pair<String, String> = when {
         isGoalMilestone(milestone, goal) -> "Goal reached!" to "You reached ${formatSteps(milestone)} steps today. Great work."
         milestone >= 7_500 -> "Almost there" to "${formatSteps(milestone)} steps today. Keep it going."

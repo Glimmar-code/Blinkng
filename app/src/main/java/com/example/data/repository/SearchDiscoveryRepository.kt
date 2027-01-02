@@ -240,6 +240,7 @@ class SearchDiscoveryRepository {
      * Search gives the authenticated clients a safe opportunity to wake the workers.
      */
     suspend fun kickIndexers(): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!BlinkSearchPhase3.tryAcquireIndexerWake()) return@withContext Result.success(Unit)
         runCatching {
             invokeEdgeFunction(BlinkSearchPhase3.MEDIA_INDEXER_FUNCTION, JSONObject().put("limit", 6))
             invokeEdgeFunction(BlinkSearchPhase3.REEL_INDEXER_FUNCTION, JSONObject().put("limit", 1))
