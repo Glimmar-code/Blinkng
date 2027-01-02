@@ -25,8 +25,6 @@ const WORKFLOW = Object.freeze({
   validate: 'android-build-check.yml',
   guard: 'secret-leak-guard.yml',
   'migration-safety': 'supabase-safety-check.yml',
-  parity: 'windows-desktop-check.yml',
-  'windows-build': 'windows-desktop-check.yml',
   integrity: 'apk-delivery-check.yml',
   'runtime-smoke': 'android-runtime-smoke.yml',
   'release-smoke': 'release-smoke-test.yml',

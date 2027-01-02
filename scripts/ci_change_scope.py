@@ -16,7 +16,6 @@ BUILD_INPUTS = {
     "gradlew", "gradlew.bat",
 }
 ANDROID_ROOTS = ("app/", "shared/", "blinkLifeFeature/", "game3d/", "gradle/")
-WINDOWS_ROOTS = ("desktopApp/", "shared/", "game3d/", "gradle/")
 BACKEND_ROOTS = ("supabase/",)
 ANDROID_FILES = BUILD_INPUTS | {
     ".github/workflows/android-build-check.yml",
@@ -38,15 +37,6 @@ ANDROID_FILES = BUILD_INPUTS | {
     "scripts/build_blink_life_web_pack.sh",
     "scripts/setup_godot_43_web.sh",
     "scripts/sync_android_launcher_assets.py",
-}
-WINDOWS_FILES = BUILD_INPUTS | {
-    ".github/workflows/windows-desktop-check.yml",
-    "scripts/ci_verified_reuse.py",
-    "scripts/test_ci_verified_reuse.py",
-    "scripts/check_windows_parity.py",
-    "scripts/check_premium_dark_tokens.py",
-    "scripts/setup_godot_43_windows.ps1",
-    "platform-parity/changes.md",
 }
 BACKEND_FILES = {
     ".github/workflows/supabase-safety-check.yml",
@@ -112,17 +102,10 @@ def matches(path: str, roots: tuple[str, ...], files: set[str]) -> bool:
 def classify(paths: list[str] | None) -> dict[str, bool]:
     # Fail open for unknown/manual events and for changes to the classifier itself.
     if paths is None or "scripts/ci_change_scope.py" in paths:
-        return {"android": True, "windows": True, "backend": True, "parity": True}
+        return {"android": True, "backend": True}
     android = any(matches(p, ANDROID_ROOTS, ANDROID_FILES) for p in paths)
-    windows = any(matches(p, WINDOWS_ROOTS, WINDOWS_FILES) for p in paths)
     backend = any(matches(p, BACKEND_ROOTS, BACKEND_FILES) for p in paths)
-    parity_roots = ("app/", "desktopApp/", "shared/", "game3d/", "gradle/")
-    parity_files = {
-        "scripts/check_windows_parity.py", "scripts/check_premium_dark_tokens.py",
-        "platform-parity/changes.md", ".github/workflows/windows-desktop-check.yml",
-    }
-    parity = any(matches(p, parity_roots, parity_files) for p in paths)
-    return {"android": android, "windows": windows, "backend": backend, "parity": parity}
+    return {"android": android, "backend": backend}
 
 
 def main() -> None:

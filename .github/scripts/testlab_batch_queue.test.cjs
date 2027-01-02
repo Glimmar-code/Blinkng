@@ -41,7 +41,7 @@ test('only internal Testlab-batch numeric heads are final candidates', () => {
 test('dispatch every mandatory applicable combined quality gate', () => {
   const docs = queue.relevantWorkflows(['README.md']);
   for (const expected of [
-    'android-build-check.yml', 'windows-desktop-check.yml',
+    'android-build-check.yml',
     'supabase-safety-check.yml', 'secret-leak-guard.yml',
     'apk-delivery-check.yml'
   ]) assert.ok(docs.includes(expected), expected);
@@ -51,7 +51,7 @@ test('dispatch every mandatory applicable combined quality gate', () => {
   const multi = queue.relevantWorkflows(['shared/src/Thing.kt', 'web/app.js',
     'game3d/project.godot']);
   for (const expected of ['android-runtime-smoke.yml', 'release-smoke-test.yml',
-    'windows-desktop-check.yml', 'web-parity-test.yml',
+    'web-parity-test.yml',
     'domain-integration-check.yml', 'blink-life-3d-check.yml']) {
     assert.ok(multi.includes(expected), expected);
   }

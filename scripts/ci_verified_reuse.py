@@ -39,13 +39,8 @@ REQUIRED_STEPS = {
         "Build debug APK",
         "Build debug App Bundle",
     ),
-    "windows": (
-        "Compile and test desktop app",
-        "Build Windows EXE and MSI",
-        "Verify native Godot assets in Windows installer build",
-    ),
 }
-JOB_NAME = {"android": "validate", "windows": "windows-build"}
+JOB_NAME = {"android": "validate"}
 DIGEST_LABEL = "BLINK verified {scope} input sha256 {digest}"
 
 
@@ -54,7 +49,6 @@ DIGEST_LABEL = "BLINK verified {scope} input sha256 {digest}"
 # conservatively invalidates reuse; only known unrelated categories are safe.
 COMMON_PREFIXES = ("shared/", "game3d/", "gradle/", "supabase/")
 ANDROID_PREFIXES = ("app/", "blinkLifeFeature/", ".github/scripts/")
-WINDOWS_PREFIXES = ("desktopApp/", ".github/scripts/")
 COMMON_ROOTS = {
     "build.gradle.kts", "settings.gradle.kts", "gradle.properties",
     "gradlew", "gradlew.bat", "local.properties", "libs.versions.toml",
@@ -63,10 +57,6 @@ ANDROID_WORKFLOWS = {
     ".github/workflows/android-build-check.yml",
     ".github/workflows/release-smoke-test.yml",
     ".github/workflows/android-runtime-smoke.yml",
-    ".github/workflows/auto-promote-testlab.yml",
-}
-WINDOWS_WORKFLOWS = {
-    ".github/workflows/windows-desktop-check.yml",
     ".github/workflows/auto-promote-testlab.yml",
 }
 COMMON_SCRIPTS = {
@@ -81,9 +71,6 @@ ANDROID_SCRIPTS = {
     "scripts/check_supabase_safety.py",
     "scripts/check_supabase_sql_syntax.py",
     "scripts/check_github_pages_site.py",
-}
-WINDOWS_SCRIPTS = {
-    "scripts/check_windows_parity.py",
     "scripts/build_blink_life_web_pack.sh",
 }
 # Explicitly known *unrelated* CI workflow families. Any new workflow
@@ -108,11 +95,6 @@ def relevant(path: str, scope: str) -> bool:
         if path.startswith(ANDROID_PREFIXES) or path in ANDROID_SCRIPTS:
             return True
         if path in ANDROID_WORKFLOWS:
-            return True
-    elif scope == "windows":
-        if path.startswith(WINDOWS_PREFIXES) or path in WINDOWS_SCRIPTS:
-            return True
-        if path in WINDOWS_WORKFLOWS:
             return True
     else:
         return True

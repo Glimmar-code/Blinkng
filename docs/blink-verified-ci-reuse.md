@@ -6,11 +6,11 @@ GitHub is allowed to show **Update branch** even when all source PR tests were g
 
 ## What the smart reuse system does
 
-- Android and Windows **required jobs still execute at every relevant PR / main commit**; current-SHA policy, change detection, parity, security, backend safety, and release routing checks are not skipped.
-- For expensive Android compilation/UI screenshots/lint/APK builds and Windows EXE/MSI packaging, a lightweight script attempts to find a **successful prior full run** on the exact preceding PR source commit, or on the tested PR parent of a two-parent `main` merge.
+- Android **required jobs still execute at every relevant PR / main commit**; current-SHA policy, change detection, parity, security, backend safety, and release routing checks are not skipped.
+- For expensive Android compilation/UI screenshots/lint/APK builds and desktop installer packaging, a lightweight script attempts to find a **successful prior full run** on the exact preceding PR source commit, or on the tested PR parent of a two-parent `main` merge.
 - It compares the **previous tested source Git tree against the current checked-out integration tree**. If any relevant source, shared code, dependency, migration, UI asset, test, build configuration, trusted workflow or CI policy file changed, it runs the entire affected suite again.
 - Each workflow records a SHA-256 digest of the **actual checked-out integration tree** in a successful GitHub job step. This includes the tracked Git object IDs and paths for all build, test, dependency, workflow and native inputs; therefore, a synthetic GitHub PR merge is not mistaken for the source branch tree.
-- The previous evidence must be a completed successful **GitHub Actions check** associated with the same PR (or tested PR parent on a main merge). Its recorded digest must match the current integration tree. The **individual costly steps** (including unit tests, screenshots, Android lint, debug APK/AAB or Windows installer build) must have actually succeeded. A prior run that reused tests or skipped a required step **cannot create reusable evidence**. A newer failed rerun invalidates an older success.
+- The previous evidence must be a completed successful **GitHub Actions check** associated with the same PR (or tested PR parent on a main merge). Its recorded digest must match the current integration tree. The **individual costly steps** (including unit tests, screenshots, Android lint, debug APK/AAB or desktop installer build) must have actually succeeded. A prior run that reused tests or skipped a required step **cannot create reusable evidence**. A newer failed rerun invalidates an older success.
 - If source evidence is absent, GitHub API unavailable, changed paths uncertain, workflow policy changed, or PR is from a fork, the decision **fails closed to a full test run**. No untrusted cache or user-controlled PR comment is accepted as verification.
 
 ## Example
@@ -30,4 +30,4 @@ GitHub is allowed to show **Update branch** even when all source PR tests were g
 - Workflow/controller changes are treated as protected CI changes and must be merged separately after independent review and passing checks. Do not disable branch protection to activate this optimization.
 - This doesn't alter the PR #517 release hold, update PR text, or make a publication claim.
 
-To inspect a decision, expand the **Check whether full Android/Windows inputs were previously verified** step in GitHub Actions and read the summary labeled **Verified Android/Windows build evidence**.
+To inspect a decision, expand the **Check whether full Android inputs were previously verified** step in GitHub Actions and read the summary labeled **Verified Android build evidence**.

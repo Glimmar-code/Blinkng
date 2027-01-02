@@ -1,16 +1,15 @@
 # BLINK
 
-BLINK is a social and campus platform with Android, Windows, web, and Supabase-backed services.
+BLINK is a social and campus platform with Android, web, and Supabase-backed services.
 
 ## Supported clients
 
 - Android: `app/`
-- Windows desktop: `desktopApp/`
 - Web/PWA: `web/`
 - Shared product rules and models: `shared/`
 - Supabase migrations and Edge Functions: `supabase/`
 
-Android and Windows use the same BLINK account, Supabase backend, ranking rules, coins, verification, messaging, moderation, and permissions.
+Android and web use the same BLINK account, Supabase backend, ranking rules, coins, verification, messaging, moderation, and permissions.
 
 ## Development workflow
 
@@ -55,7 +54,7 @@ Protected CI/backend configuration includes, as applicable:
 - weather/provider server keys
 - Firebase service-account credentials
 
-Client-safe identifiers and server secrets are not interchangeable. Backend-only secrets must never be bundled in Android, Windows, or web clients.
+Client-safe identifiers and server secrets are not interchangeable. Backend-only secrets must never be bundled in Android or web clients.
 
 ## Supabase
 
@@ -70,7 +69,7 @@ A production promotion should keep the relevant gates green:
 - Android quality gate
 - Android runtime smoke
 - Android release smoke
-- Windows desktop build/parity
+- relevant Android and web checks
 - Supabase migration safety
 - web/domain checks when affected
 - secret-leak guard when enabled

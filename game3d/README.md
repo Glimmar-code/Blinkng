@@ -21,15 +21,14 @@ All shapes are generated from original procedural geometry. No licensed photos, 
 
 Open the `game3d/` folder as a project in **Godot 4 (Compatibility renderer)** and run `scenes/main.tscn`.
 
-**Packaging status:** The Play AAB delivers the pinned Godot 4.3 AAR host, engine and scene separately on request, starting a landscape activity in a separate process. The standalone website APK stays smaller and downloads a hash-verified Godot WebGL archive only when the player chooses BLINK LIFE; it runs in an internal WebView, not a separate APK. Windows stages a pinned native Godot runtime. **Do not assume the Android WebGL version supports native multiplayer or that any variant has passed physical-device QA.** See `ON_DEMAND_DELIVERY.md` and `OPTION_B_TESTLAB.md` for the delivery distinctions.
+**Packaging status:** The Play AAB delivers the pinned Godot 4.3 AAR host, engine and scene separately on request, starting a landscape activity in a separate process. The standalone website APK stays smaller and downloads a hash-verified Godot WebGL archive only when the player chooses BLINK LIFE; it runs in an internal WebView, not a separate APK. **Do not assume the Android WebGL version supports native multiplayer or that any variant has passed physical-device QA.** See `ON_DEMAND_DELIVERY.md` and `OPTION_B_TESTLAB.md` for the delivery distinctions.
 
-**Validation:** `.github/workflows/blink-life-3d-check.yml` installs Godot 4.3, imports the scene and runs runtime smoke tests under an OpenGL-compatible virtual display. GitHub CI does not replace installation on Android phones and Windows PCs.
+**Validation:** `.github/workflows/blink-life-3d-check.yml` installs Godot 4.3, imports the scene and runs runtime smoke tests under an OpenGL-compatible virtual display. GitHub CI does not replace installation on Android phones.
 
 ## Required host-app integration
 
 1. Pin a stable Godot version, export the Android library and embed it through the supported Godot Android host/fragment APIs. Protect the current activity lifecycle, back navigation, signing, package size and ABI selection.
 2. Wire the existing Game page to the native Godot scene only when a Godot AAR has been successfully packaged, the Android debug APK installs and works, and release smoke tests pass.
-3. Package the same Godot project for Windows and wire the existing desktop Game page. Both must use consistent gameplay semantics.
 4. Move accounts, inventory, virtual Game Cash, missions, score calculations and any future BLINK Coin rewards to authenticated server-owned Supabase transactions before competitive multiplayer or persistence. **Never** trust arbitrary client-side gameplay reward claims.
 5. Use original optimized meshes, LOD/occlusion and capped physics/lighting for entry-level Android devices. Benchmark on real low-end hardware.
 6. Add Godot-specific headless scene validation, interaction tests and deployment checks in CI.
@@ -57,8 +56,8 @@ The native Godot world now adds `scripts/social_world.gd`. Its LAN preview is st
 ## Launch and performance isolation
 
 - Normal BLINK usage (Feed, Reels, Market, Connect, Messages and other Games) **does not start the native Godot renderer or open its scene**.
-- On Google Play, only a deliberate **Play BLINK LIFE 3D** tap starts the separate Android Godot process `:blink_life`; the UI launcher does not reference Godot classes. The standalone website APK instead launches the verified WebGL archive in a WebView only after Play. Windows starts its native executable on Play.
+- On Google Play, only a deliberate **Play BLINK LIFE 3D** tap starts the separate Android Godot process `:blink_life`; the UI launcher does not reference Godot classes. The standalone website APK instead launches the verified WebGL archive in a WebView only after Play.
 - The secondary process bypasses the BLINK social app's Supabase, Firebase, notification-worker and other startup initialization. Exit is available inside the scene. A launch failure should leave the social app usable.
-- **Download size:** The website APK no longer includes the large Godot engine: the game ZIP downloads separately, with its SHA-256 pinned in the signed app. Play users receive the native engine as an on-demand feature module. Windows native installers still package their selected Godot runtime. Normal BLINK screens do not load the 3D renderer.
-- Godot first start may take longer as the native engine creates its graphics context and imports assets. Validate on Redmi-class physical hardware and verify memory returns to normal after exiting. The native Android/Windows integration is not production-verified.
+- **Download size:** The website APK no longer includes the large Godot engine: the game ZIP downloads separately, with its SHA-256 pinned in the signed app. Play users receive the native engine as an on-demand feature module. Normal BLINK screens do not load the 3D renderer.
+- Godot first start may take longer as the native engine creates its graphics context and imports assets. Validate on Redmi-class physical hardware and verify memory returns to normal after exiting. The native Android integration is not production-verified.
 

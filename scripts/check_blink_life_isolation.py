@@ -125,14 +125,6 @@ assert "GodotActivity()" in native_activity
 assert "SplitCompat.installActivity(this)" in native_activity
 assert "SplitCompat.install(this)" in app
 
-desktop = (
-    root / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt"
-).read_text()
-assert "BlinkLifeNativeLauncher.launch()" in desktop
-assert "ProcessBuilder" in (
-    root / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/BlinkLifeNativeLauncher.kt"
-).read_text()
-
 for file in ("project.godot", "scenes/main.tscn", "scripts/world.gd"):
     assert (root / "game3d" / file).is_file(), f"Missing native game file: {file}"
 

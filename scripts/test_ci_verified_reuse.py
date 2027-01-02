@@ -61,18 +61,9 @@ class TestInputScope(unittest.TestCase):
         for path in ("docs/notes.md", "web/index.html",
                      "web/landing.css", ".github/workflows/deploy-web-preview.yml",
                      ".github/workflows/web-parity-test.yml", "README.md"):
-            for scope in ("windows", "android"):
+            for scope in ("android",)
                 with self.subTest(path=path, scope=scope):
                     self.assertFalse(reuse.relevant(path, scope))
-
-    def test_windows_packaging_invalidation(self):
-        for path in ("desktopApp/src/main/kotlin/Chat.kt",
-                     "shared/src/Common.kt", "game3d/project.godot",
-                     "scripts/check_windows_parity.py",
-                     ".github/workflows/windows-desktop-check.yml"):
-            with self.subTest(path=path):
-                self.assertTrue(reuse.relevant(path, "windows"))
-
 
 class TestActualFingerprint(unittest.TestCase):
     def test_exact_blob_and_path_changes_invalidate_the_digest(self):
@@ -126,14 +117,6 @@ class TestSourceEvidence(unittest.TestCase):
         self.assertFalse(reuse.validate_evidence(
             checks(id=20) + checks(id=21, status="failure"),
             job(id=20), OLD, "android", 517, FP))
-
-    def test_windows_requires_actual_installer_steps(self):
-        self.assertTrue(reuse.validate_evidence(
-            checks("windows"), job("windows"), OLD, "windows", 517, FP))
-        invalid = job("windows")
-        invalid["steps"][-1]["conclusion"] = "skipped"
-        self.assertFalse(reuse.validate_evidence(
-            checks("windows"), invalid, OLD, "windows", 517, FP))
 
 
 class TestEndToEndDecision(unittest.TestCase):
