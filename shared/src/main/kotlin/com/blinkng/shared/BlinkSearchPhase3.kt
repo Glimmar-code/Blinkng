@@ -1,5 +1,7 @@
 package com.blinkng.shared
 
+import java.util.concurrent.atomic.AtomicLong
+
 /**
  * Platform-neutral contract shared by Android and Windows Search.
  * Backend strings are centralized here so both clients call the same Supabase RPCs.
@@ -14,6 +16,28 @@ object BlinkSearchPhase3 {
 
     const val MEDIA_INDEXER_FUNCTION = "search-media-indexer"
     const val REEL_INDEXER_FUNCTION = "search-reel-indexer"
+
+    /**
+     * Indexer queues are durable in Postgres. Waking both Edge workers on every
+     * Search screen creation only duplicates invocations, so allow one wake-up
+     * per process every 30 minutes. The first Search session still wakes them.
+     */
+    const val INDEXER_WAKE_COOLDOWN_MS = 30L * 60L * 1_000L
+    private val lastIndexerWakeAtMs = AtomicLong(0L)
+
+    fun tryAcquireIndexerWake(nowMs: Long = System.currentTimeMillis()): Boolean {
+        while (true) {
+            val previous = lastIndexerWakeAtMs.get()
+            if (previous > 0L && nowMs >= previous &&
+                nowMs - previous < INDEXER_WAKE_COOLDOWN_MS
+            ) return false
+            if (lastIndexerWakeAtMs.compareAndSet(previous, nowMs)) return true
+        }
+    }
+
+    internal fun resetIndexerWakeThrottleForTests() {
+        lastIndexerWakeAtMs.set(0L)
+    }
 
     const val VISUAL_DESCRIPTOR_DIMENSIONS = 512
     const val VISUAL_DESCRIPTOR_MODEL = "blink-perceptual-rgb-luma-v1"
