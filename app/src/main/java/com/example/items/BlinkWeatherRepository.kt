@@ -18,9 +18,36 @@ class BlinkWeatherRepository(context: Context) {
         .readTimeout(18, TimeUnit.SECONDS)
         .build()
 
-    suspend fun fetch(latitude: Double, longitude: Double): Result<BlinkWeatherSnapshot> =
-        withContext(Dispatchers.IO) {
-            runCatching {
+    companion object {
+        // Current conditions do not need a fresh server request every 15-minute worker tick.
+        // A user can still bypass this cache with the explicit Refresh action.
+        const val LOCAL_CACHE_TTL_MS = 30L * 60L * 1_000L
+    }
+
+    suspend fun fetch(
+        latitude: Double,
+        longitude: Double,
+        forceRefresh: Boolean = false
+    ): Result<BlinkWeatherSnapshot> = withContext(Dispatchers.IO) {
+        val cachedJson = BlinkItemPreferences.cachedWeatherJson(appContext)
+        val cachedLocation = BlinkItemPreferences.cachedWeatherLocation(appContext)
+        fun providerCoordinate(value: Double) = kotlin.math.round(value * 50.0) / 50.0
+        val sameLocation = cachedLocation != null &&
+            providerCoordinate(cachedLocation.first) == providerCoordinate(latitude) &&
+            providerCoordinate(cachedLocation.second) == providerCoordinate(longitude)
+        val now = System.currentTimeMillis()
+        val mayReuse = !forceRefresh && BlinkItemsPolicy.canReuseWeatherCache(
+            lastFetchedAtMillis = BlinkItemPreferences.lastWeatherFetchMillis(appContext),
+            nowMillis = now,
+            maxAgeMillis = LOCAL_CACHE_TTL_MS,
+            sameLocation = sameLocation
+        )
+        if (mayReuse && !cachedJson.isNullOrBlank()) {
+            val snapshot = runCatching { parse(cachedJson) }.getOrNull()
+            if (snapshot != null) return@withContext Result.success(snapshot)
+        }
+
+        runCatching {
                 SupabaseService.initialize(appContext)
                 val token = SupabaseService.accessToken().orEmpty().ifBlank { SupabaseConfig.anonKey }
                 val url = buildString {
@@ -42,7 +69,7 @@ class BlinkWeatherRepository(context: Context) {
                     check(response.isSuccessful) {
                         "Weather service unavailable (${response.code})."
                     }
-                    BlinkItemPreferences.saveWeatherCache(appContext, raw)
+                    BlinkItemPreferences.saveWeatherCache(appContext, raw, latitude, longitude)
                     parse(raw)
                 }
             }
