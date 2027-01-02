@@ -44,20 +44,6 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
     var topicQuery by remember { mutableStateOf("") }
     var topicsDialogOpen by remember { mutableStateOf(false) }
     var contestSearchQuery by remember { mutableStateOf("") }
-    var myPrizeClaims by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var payoutMessages by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var claimPrize by remember { mutableStateOf<JSONObject?>(null) }
-    var payoutInboxOpen by remember { mutableStateOf(false) }
-    var payoutBanks by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var claimBankQuery by remember { mutableStateOf("") }
-    var claimBankCode by remember { mutableStateOf("") }
-    var claimBankName by remember { mutableStateOf("") }
-    var claimAccountNumber by remember { mutableStateOf("") }
-    var claimResolvedName by remember { mutableStateOf("") }
-    var claimConfirmedName by remember { mutableStateOf("") }
-    var claimMaskedAccount by remember { mutableStateOf("") }
-    var claimBusy by remember { mutableStateOf(false) }
-    var claimError by remember { mutableStateOf("") }
     var topicFollowed by remember { mutableStateOf(false) }
     var selectedParticipant by remember { mutableStateOf<String?>(null) }
     var participantProfile by remember { mutableStateOf<JSONObject?>(null) }
@@ -136,26 +122,9 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
         runCatching { api.contestTopicDirectory() }.onSuccess { topics = it.rows() }
         runCatching { api.contestList() }.onSuccess { contests = it.rows() }
             .onFailure { message = it.message.orEmpty() }
-        runCatching { api.myContestPrizeClaims() }.onSuccess { myPrizeClaims = it.rows() }
-        runCatching { api.myContestPayoutMessages() }.onSuccess { payoutMessages = it.rows() }
     }
 
-    LaunchedEffect(claimPrize?.optString("prize_id")) {
-        claimBankQuery = ""
-        claimBankCode = ""
-        claimBankName = ""
-        claimAccountNumber = ""
-        claimResolvedName = ""
-        claimConfirmedName = ""
-        claimMaskedAccount = ""
-        claimError = ""
-        payoutBanks = emptyList()
-        if (claimPrize != null) {
-            runCatching { api.contestPayoutBanks() }
-                .onSuccess { payoutBanks = it.rows() }
-                .onFailure { claimError = it.message ?: "Bank list is unavailable." }
-        }
-    }
+
     LaunchedEffect(selectedParticipant) {
         participantProfile = null
         selectedParticipant?.let { id ->
@@ -288,12 +257,7 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
                     modifier = Modifier.weight(1f))
                 TextButton(onClick = { topicsDialogOpen = true }) { Text("Explore topics →") }
             }
-            if (payoutMessages.isNotEmpty()) {
-                val unread = payoutMessages.count { it.isNull("read_at") }
-                OutlinedButton(onClick = { payoutInboxOpen = true }) {
-                    Text("BLINK Payouts · Official inbox" + if (unread > 0) " · $unread new" else "")
-                }
-            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Ongoing", "Upcoming", "Completed").forEach { t ->
                     FilterChip(selected = tab == t, onClick = { tab = t }, label = { Text(t) })
@@ -447,7 +411,7 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
                         Text("Results announced: " + dt(c.optString("results_at")))
                         if (c.optString("rules").isNotBlank()) Text("Rules: " + c.optString("rules"))
                         if (status == "completed") {
-                            Text("Official winners",style=MaterialTheme.typography.titleLarge)
+                            Text("Official winners", style = MaterialTheme.typography.titleLarge)
                             if (winners.isEmpty()) Text("No prize winners were recorded.")
                             winners.forEach { winner ->
                                 Surface(color = Color(0xFF0B1626),
@@ -456,46 +420,25 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
                                         Text(when (winner.optInt("place")) {
-                                            1 -> "🥇"; 2 -> "🥈"; else -> "🥉" }, fontSize = 25.sp)
-                                        DesktopContestAvatar(winner.optString("avatar_url"),
-                                            winner.optString("username"), 42.dp)
+                                            1 -> "🥇"; 2 -> "🥈"; else -> "🥉"
+                                        }, fontSize = 25.sp)
+                                        DesktopContestAvatar(
+                                            winner.optString("avatar_url"),
+                                            winner.optString("username"), 42.dp
+                                        )
                                         Column {
                                             Text("@" + winner.optString("username"),
                                                 color = Color.White, fontWeight = FontWeight.Bold)
                                             Text(prize(winner.optInt("prize_amount")),
                                                 color = Color(0xFF8BCBFF))
-                                            Text("Claim: " + winner.optString("claim_status", "claim_required")
-                                                .replace('_',' ').replaceFirstChar { it.uppercase() },
-                                                color = Color(0xFFB7C7DA), fontSize = 11.sp)
-                                            Text("Transfer: " + winner.optString("payment_status"),
-                                                color = Color(0xFFB7C7DA), fontSize = 11.sp)
-                                        }
-                                    }
-                                }
-                                val ownPrize = myPrizeClaims.firstOrNull {
-                                    it.optString("contest_id") == c.optString("id") &&
-                                        it.optInt("place") == winner.optInt("place")
-                                }
-                                if (ownPrize != null) {
-                                    ElevatedCard(Modifier.fillMaxWidth()) {
-                                        Column(Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text("Your BLINK prize", fontWeight = FontWeight.Bold)
-                                            Text(prize(ownPrize.optInt("amount_ngn")) +
-                                                " · " + ownPrize.optString("claim_status")
-                                                .replace('_',' ').replaceFirstChar { it.uppercase() })
-                                            Text("Submit bank details only through this secure claim form. They are never sent in ordinary chat.",
-                                                style = MaterialTheme.typography.bodySmall)
-                                            if (ownPrize.optString("claim_status") in listOf("claim_required","failed")) {
-                                                Button(onClick = { claimPrize = ownPrize }) { Text("Claim your prize") }
-                                            } else {
-                                                Text("Transfer: " + ownPrize.optString("payment_status"),
-                                                    color = MaterialTheme.colorScheme.primary)
-                                            }
                                         }
                                     }
                                 }
                             }
+                            Text(
+                                "For prize arrangements, contact BLINK Admin directly through the in-app chat. BLINK no longer collects or verifies bank-account details in contest claims. Admin will guide you through any secure next step.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                         Text("Your rank: " + if (d.isNull("my_rank")) "Not ranked yet"
                             else "#" + d.optInt("my_rank") +
@@ -783,179 +726,6 @@ fun BlinkDesktopContestScreen(state: DesktopAppState) {
             }
         }
     }
-    if (payoutInboxOpen) {
-        AlertDialog(
-            onDismissRequest = { payoutInboxOpen = false },
-            title = { Text("BLINK Payouts · Official") },
-            text = {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Private system messages for your contest prizes. BLINK never requests bank details in an ordinary DM.",
-                        style = MaterialTheme.typography.bodySmall)
-                    if (payoutMessages.isEmpty()) Text("No payout messages yet.")
-                    payoutMessages.forEach { note ->
-                        ElevatedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text("BLINK Payouts · OFFICIAL",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.labelSmall)
-                                Text(note.optString("title"), fontWeight = FontWeight.SemiBold)
-                                Text(note.optString("body"))
-                                val prizeId = note.optString("prize_id")
-                                val ownPrize = myPrizeClaims.firstOrNull {
-                                    it.optString("prize_id") == prizeId
-                                }
-                                if (ownPrize != null &&
-                                    ownPrize.optString("claim_status") in listOf("claim_required","failed")) {
-                                    Button(onClick = {
-                                        payoutInboxOpen = false
-                                        claimPrize = ownPrize
-                                    }) { Text("Claim your prize") }
-                                } else if (ownPrize != null) {
-                                    Text("Transfer status: " + ownPrize.optString("payment_status"),
-                                        color = MaterialTheme.colorScheme.primary)
-                                }
-                                if (note.isNull("read_at")) {
-                                    TextButton(onClick = {
-                                        scope.launch {
-                                            runCatching { api.markContestPayoutMessageRead(note.optString("id")) }
-                                            revision++
-                                        }
-                                    }) { Text("Mark as read") }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { payoutInboxOpen = false }) { Text("Close") }
-            }
-        )
-    }
-
-    claimPrize?.let { prizeRow ->
-        AlertDialog(
-            onDismissRequest = { if (!claimBusy) claimPrize = null },
-            title = { Text("Claim your BLINK prize") },
-            text = {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(prizeRow.optString("contest_title") + " · Place #" + prizeRow.optInt("place"),
-                        fontWeight = FontWeight.SemiBold)
-                    Text(prize(prizeRow.optInt("amount_ngn")), fontWeight = FontWeight.Bold)
-                    Text("Choose your bank and enter your own 10-digit account number.")
-                    OutlinedTextField(
-                        value = claimBankQuery,
-                        onValueChange = { claimBankQuery = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Search Nigerian banks") },
-                        singleLine = true,
-                        enabled = !claimBusy
-                    )
-                    if (claimBankCode.isNotBlank()) {
-                        Text("Selected: $claimBankName")
-                    } else {
-                        Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
-                            payoutBanks.filter {
-                                it.optString("name").contains(claimBankQuery, true)
-                            }.take(12).forEach { bank ->
-                                TextButton(onClick = {
-                                    claimBankCode = bank.optString("code")
-                                    claimBankName = bank.optString("name")
-                                    claimBankQuery = claimBankName
-                                }) {
-                                    Text(bank.optString("name"))
-                                }
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        value = claimAccountNumber,
-                        onValueChange = {
-                            claimAccountNumber = it.filter(Char::isDigit).take(10)
-                            claimResolvedName = ""
-                            claimConfirmedName = ""
-                            claimMaskedAccount = ""
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("10-digit account number") },
-                        singleLine = true,
-                        enabled = !claimBusy
-                    )
-                    if (claimResolvedName.isNotBlank()) {
-                        Text("Paystack verified account name", fontWeight = FontWeight.SemiBold)
-                        Text(claimResolvedName)
-                        Text("Receiving account: $claimMaskedAccount · $claimBankName")
-                        OutlinedTextField(
-                            value = claimConfirmedName,
-                            onValueChange = { claimConfirmedName = it.take(120) },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Type the account name to confirm") },
-                            singleLine = true,
-                            enabled = !claimBusy
-                        )
-                    }
-                    if (claimError.isNotBlank()) Text(claimError, color = MaterialTheme.colorScheme.error)
-                    Text("The full account number is sent to Paystack for verification only. BLINK stores only the Paystack recipient code and masked account; the full number is not saved or sent in messages.",
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                if (claimResolvedName.isBlank()) {
-                    Button(
-                        enabled = !claimBusy && claimBankCode.isNotBlank() && claimAccountNumber.length == 10,
-                        onClick = {
-                            claimBusy = true
-                            claimError = ""
-                            scope.launch {
-                                runCatching {
-                                    api.resolveContestPrizeAccount(
-                                        prizeRow.optString("prize_id"), claimBankCode, claimAccountNumber
-                                    )
-                                }.onSuccess {
-                                    claimResolvedName = it.optString("account_name")
-                                    claimMaskedAccount = it.optString("masked_account")
-                                    claimConfirmedName = ""
-                                }.onFailure { claimError = it.message ?: "Paystack could not verify this account." }
-                                claimBusy = false
-                            }
-                        }
-                    ) { Text(if (claimBusy) "Verifying…" else "Verify account") }
-                } else {
-                    Button(
-                        enabled = !claimBusy && claimConfirmedName.isNotBlank(),
-                        onClick = {
-                            claimBusy = true
-                            claimError = ""
-                            scope.launch {
-                                runCatching {
-                                    api.submitContestPrizeClaim(
-                                        prizeRow.optString("prize_id"), claimBankCode,
-                                        claimAccountNumber, claimConfirmedName
-                                    )
-                                }.onSuccess {
-                                    message = "Prize claim verified. Awaiting BLINK Finance approval."
-                                    claimPrize = null
-                                    revision++
-                                }.onFailure { claimError = it.message ?: "Unable to submit prize claim." }
-                                claimBusy = false
-                            }
-                        }
-                    ) { Text(if (claimBusy) "Submitting…" else "Confirm and submit") }
-                }
-            },
-            dismissButton = {
-                TextButton(enabled = !claimBusy, onClick = { claimPrize = null }) { Text("Cancel") }
-            }
-        )
-    }
-
     sharingCandidate?.let { candidate ->
         BlinkDesktopContestShareDialog(
             candidate, onDismiss = { sharingCandidate = null },
@@ -1024,11 +794,6 @@ fun BlinkDesktopContestAdminScreen(state: DesktopAppState) {
     var historyBusy by remember { mutableStateOf(false) }
     var historyError by remember { mutableStateOf("") }
     var previewEntryMedia by remember { mutableStateOf<String?>(null) }
-    var paymentReference by remember { mutableStateOf("") }
-    var paymentNote by remember { mutableStateOf("") }
-    var payoutRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var payoutFinanceAccess by remember { mutableStateOf(false) }
-    var payoutApprovalReason by remember { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -1073,8 +838,6 @@ fun BlinkDesktopContestAdminScreen(state: DesktopAppState) {
         entries = emptyList()
         appeals = emptyList()
         insights = null
-        payoutRows = emptyList()
-        payoutFinanceAccess = false
         inspectId?.let { id ->
             runCatching { api.adminContestAppeals(id) }
                 .onSuccess { appeals = it.rows(); appealReviewError = "" }
@@ -1083,9 +846,6 @@ fun BlinkDesktopContestAdminScreen(state: DesktopAppState) {
                 .onFailure { message = it.message.orEmpty() }
             runCatching { api.adminContestInsights(id) }.onSuccess { insights = it }
                 .onFailure { message = it.message.orEmpty() }
-            runCatching { api.adminContestPayouts() }
-                .onSuccess { payoutRows = it.rows(); payoutFinanceAccess = true }
-                .onFailure { payoutRows = emptyList(); payoutFinanceAccess = false }
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -1287,138 +1047,11 @@ fun BlinkDesktopContestAdminScreen(state: DesktopAppState) {
                     }
                 }
             }
-            Text("BLINK Payouts · Finance queue", style = MaterialTheme.typography.titleLarge)
-            if (!payoutFinanceAccess) {
-                Text("Requires the separate contest_payouts Finance permission. General contest-admin access does not grant payout rights.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                val contestClaims = payoutRows.filter { it.optString("contest_id") == inspectId }
-                val pendingClaims = contestClaims.count { it.optString("claim_status") == "claim_required" }
-                Text(
-                    "Pending claims: $pendingClaims · Verified: ${contestClaims.count { it.optString("claim_status") in listOf("verified", "approved") }} · " +
-                        "Processing: ${contestClaims.count { it.optString("claim_status") in listOf("submitted", "processing") }} · " +
-                        "Failed: ${contestClaims.count { it.optString("claim_status") == "failed" }} · " +
-                        "Paid: ${contestClaims.count { it.optString("claim_status") == "paid" }}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text("Beneficiary details are masked. The full account number is never shown to Finance or stored by BLINK.",
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
-                    payoutApprovalReason,
-                    { payoutApprovalReason = it.take(300) },
-                    label = { Text("Finance approval reason (8–300 characters)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("Automatic transfers are off by default until Paystack test-mode and Finance acceptance checks pass.",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall)
-                payoutRows.filter { it.optString("contest_id") == inspectId }.forEach { row ->
-                    ElevatedCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Place #${row.optInt("place")} · @${row.optString("username")}",
-                                fontWeight = FontWeight.Bold)
-                            Text(prize(row.optInt("amount_ngn")) + " · " +
-                                row.optString("payment_status"))
-                            Text(
-                                row.optString("account_name") + " · " +
-                                    row.optString("bank_name") + " · " +
-                                    row.optString("masked_account"),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text("Claim: " + row.optString("claim_status") +
-                                " · Transfer: " + row.optString("payment_status"),
-                                color = MaterialTheme.colorScheme.primary)
-                            when (row.optString("claim_status")) {
-                                "verified", "failed" -> Button(
-                                    enabled = !busy && payoutApprovalReason.trim().length >= 8,
-                                    onClick = {
-                                        busy = true
-                                        scope.launch {
-                                            runCatching {
-                                                api.adminApproveContestPayout(
-                                                    row.optString("prize_id"), payoutApprovalReason
-                                                )
-                                            }.onSuccess {
-                                                payoutApprovalReason = ""
-                                                message = "Winner payout approved by Finance."
-                                                revision++
-                                            }.onFailure { message = it.message ?: "Finance approval failed." }
-                                            busy = false
-                                        }
-                                    }
-                                ) { Text("Approve payout") }
-                                "approved" -> Button(
-                                    enabled = !busy,
-                                    onClick = {
-                                        busy = true
-                                        scope.launch {
-                                            runCatching { api.adminExecuteContestPayout(row.optString("prize_id")) }
-                                                .onSuccess {
-                                                    message = "Paystack accepted the transfer request for processing."
-                                                    revision++
-                                                }.onFailure { message = it.message ?: "Transfer was not submitted." }
-                                            busy = false
-                                        }
-                                    }
-                                ) { Text("Execute transfer") }
-                                "submitted", "processing" -> OutlinedButton(
-                                    enabled = !busy,
-                                    onClick = {
-                                        busy = true
-                                        scope.launch {
-                                            runCatching { api.adminReconcileContestPayout(row.optString("prize_id")) }
-                                                .onSuccess {
-                                                    message = "Provider transfer status reconciled."
-                                                    revision++
-                                                }.onFailure { message = it.message ?: "Transfer reconciliation failed." }
-                                            busy = false
-                                        }
-                                    }
-                                ) { Text("Reconcile transfer") }
-                                "paid" -> Text("Provider-confirmed payment complete.",
-                                    color = Color(0xFF27AE60), fontWeight = FontWeight.SemiBold)
-                                else -> Text("Awaiting winner claim.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
-            Text("Prize payment ledger",style=MaterialTheme.typography.titleLarge)
-            Text("Manual external payment only. These controls do not call Paystack; record a receipt only after an independently confirmed transfer.",
-                style=MaterialTheme.typography.bodySmall)
-            OutlinedTextField(paymentReference,{paymentReference=it.take(150)},
-                enabled = payoutFinanceAccess,
-                label={Text("External receipt / transfer reference")},modifier=Modifier.fillMaxWidth())
-            OutlinedTextField(paymentNote,{paymentNote=it.take(400)},
-                enabled = payoutFinanceAccess,
-                label={Text("Admin note")},modifier=Modifier.fillMaxWidth())
-            insights?.optJSONArray("prizes")?.rows().orEmpty().forEach { row ->
-                ElevatedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("#" + row.optInt("place") + " @" + row.optString("username") +
-                            " · " + prize(row.optInt("amount_ngn")) +
-                            " · " + row.optString("payment_status"))
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            listOf("processing","failed","paid").forEach { action ->
-                                TextButton(enabled=payoutFinanceAccess && !busy && row.optString("payment_status")!="paid" &&
-                                    (action!="paid" || paymentReference.trim().length>=6),onClick={
-                                    busy=true
-                                    scope.launch {
-                                        runCatching { api.adminContestPrize(row.optString("id"),
-                                            action,paymentReference,paymentNote) }
-                                            .onSuccess { message="Prize record saved, not transferred.";revision++ }
-                                            .onFailure { message=it.message.orEmpty() }
-                                        busy=false
-                                    }
-                                }) { Text(action) }
-                            }
-                        }
-                    }
-                }
-            }
+            Text("Prize management", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Contest winners and prize amounts remain visible. Bank-account collection, Paystack verification and in-app prize transfers have been removed. For prize arrangements, winners should contact BLINK Admin through the in-app chat.",
+                style = MaterialTheme.typography.bodySmall
+            )
             Text("Contestant appeals", style = MaterialTheme.typography.titleLarge)
             Text("One appeal per entry. Accepting reinstates through the audited review process.",
                 style = MaterialTheme.typography.bodySmall)

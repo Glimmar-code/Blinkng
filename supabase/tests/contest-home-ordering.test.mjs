@@ -10,7 +10,7 @@ const [screen, design, admin, desktop] = await Promise.all([
   read("../../desktopApp/src/main/kotlin/com/blinkng/desktop/ui/BlinkDesktopContestScreen.kt"),
 ]);
 
-test("contests are first and topic directory is hosted in a searchable bottom sheet", () => {
+test("contest home still prioritizes contests and searchable topics", () => {
   const home = screen.indexOf("if (selectedId == null && selectedTopicId == null)");
   const discover = screen.indexOf("Discover competitions", home);
   const tabs = screen.indexOf("BlinkContestTabs(", home);
@@ -18,10 +18,9 @@ test("contests are first and topic directory is hosted in a searchable bottom sh
   assert.ok(home >= 0 && discover > home && tabs > discover && topicsSheet > tabs);
   assert.match(screen, /ModalBottomSheet\(onDismissRequest = \{ topicsSheetOpen = false \}\)/);
   assert.match(screen, /Search 100\+ topics/);
-  assert.doesNotMatch(screen.slice(home, topicsSheet), /topicRows\.filter|items\(filteredTopics/);
 });
 
-test("contest cards surface prizes, participants, voting progress and eligibility", () => {
+test("contest cards retain prize, participation, progress and eligibility display", () => {
   assert.match(design, /ContestPrizeChip\("🥇"/);
   assert.match(design, /contest\.optInt\("participants"/);
   assert.match(design, /contest\.optInt\("votes"/);
@@ -31,36 +30,22 @@ test("contest cards surface prizes, participants, voting progress and eligibilit
   assert.match(design, /"View results"/);
 });
 
-test("winner has a claim action and the BLINK Payouts private inbox", () => {
-  assert.match(screen, /Claim your prize/);
-  assert.match(screen, /BLINK Payouts · Official inbox/);
-  assert.match(screen, /markPayoutMessageRead/);
-  assert.match(screen, /BlinkContestPrizeClaimDialog/);
+test("winners remain visible and are directed to BLINK Admin, not a bank claim form", () => {
+  assert.match(screen, /Official winners/);
+  assert.match(screen, /contact BLINK Admin directly through the in-app chat/);
+  assert.doesNotMatch(screen, /Claim your prize|account number|Paystack verified account/i);
+  assert.doesNotMatch(design, /Claim:|Transfer:/);
 });
 
-test("Finance queue is separated from manual external receipt recording", () => {
-  assert.match(admin, /BLINK Payouts · Finance queue/);
-  assert.match(admin, /contest_payouts Finance permission/);
-  assert.match(admin, /Approve payout/);
-  assert.match(admin, /Execute transfer/);
-  assert.match(admin, /Reconcile transfer/);
-  assert.match(admin, /Manual external payment only/);
+test("Android contest manager retains moderation and winner correction without Finance payout queue", () => {
+  assert.match(admin, /Contest applications/);
+  assert.match(admin, /Correct contest winners/);
+  assert.doesNotMatch(admin, /BLINK Payouts · Finance queue|Approve payout|Execute transfer|bank_name|masked_account/);
 });
 
-test("Windows contest home also puts competitions ahead of searchable topics", () => {
-  const home = desktop.indexOf("Discover competitions");
-  const topics = desktop.indexOf("if (topicsDialogOpen)");
-  assert.ok(home >= 0 && topics > home);
-  assert.match(desktop, /Search 100\+ topics/);
-  assert.match(desktop, /BLINK Payouts · Official inbox/);
-  assert.match(desktop, /Claim your prize/);
-});
-
-test("Windows Finance queue preserves role separation and the manual-payment boundary", () => {
-  assert.match(desktop, /BLINK Payouts · Finance queue/);
-  assert.match(desktop, /contest_payouts Finance permission/);
-  assert.match(desktop, /Approve payout/);
-  assert.match(desktop, /Execute transfer/);
-  assert.match(desktop, /Reconcile transfer/);
-  assert.match(desktop, /Manual external payment only/);
+test("Windows contest screen preserves winner announcements without claims or payout inbox", () => {
+  assert.match(desktop, /Official winners/);
+  assert.match(desktop, /contact BLINK Admin directly through the in-app chat/);
+  assert.doesNotMatch(desktop, /Claim your prize|10-digit account number|Paystack verified account/);
+  assert.doesNotMatch(desktop, /BLINK Payouts · Official inbox|BLINK Payouts · Finance queue/);
 });

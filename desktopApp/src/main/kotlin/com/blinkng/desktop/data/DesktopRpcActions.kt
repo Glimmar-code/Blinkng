@@ -191,45 +191,6 @@ class DesktopRpcActions(private val client: DesktopSupabaseClient) {
         rpc("record_blink_contest_share", JSONObject().put("p_contest_id", contestId)
             .put("p_entry_id", entryId).put("p_channel", channel))
 
-    // Contest claims use a private winner-only inbox; no bank data travels through messages.
-    suspend fun myContestPrizeClaims(): JSONArray =
-        rpcAny("get_my_blink_contest_prize_claims", JSONObject().put("p_limit", 100))
-            as? JSONArray ?: JSONArray()
-
-    suspend fun myContestPayoutMessages(): JSONArray =
-        rpcAny("get_my_blink_contest_payout_messages", JSONObject().put("p_limit", 100))
-            as? JSONArray ?: JSONArray()
-
-    suspend fun markContestPayoutMessageRead(messageId: String): Boolean =
-        rpcAny("mark_blink_contest_payout_message_read", JSONObject().put("p_message_id", messageId))
-            .toString().trim('"').equals("true", ignoreCase = true)
-
-    suspend fun contestPayoutBanks(): JSONArray =
-        contestPayoutAction("banks").optJSONArray("banks") ?: JSONArray()
-
-    suspend fun resolveContestPrizeAccount(
-        prizeId: String, bankCode: String, accountNumber: String
-    ): JSONObject = contestPayoutAction("resolve_account", JSONObject()
-        .put("prizeId", prizeId).put("bankCode", bankCode).put("accountNumber", accountNumber))
-
-    suspend fun submitContestPrizeClaim(
-        prizeId: String, bankCode: String, accountNumber: String, confirmedAccountName: String
-    ): JSONObject = contestPayoutAction("submit_claim", JSONObject()
-        .put("prizeId", prizeId).put("bankCode", bankCode)
-        .put("accountNumber", accountNumber).put("confirmedAccountName", confirmedAccountName))
-
-    suspend fun adminContestPayouts(): JSONArray =
-        rpcAny("admin_list_blink_contest_payouts", JSONObject().put("p_limit", 200))
-            as? JSONArray ?: JSONArray()
-
-    suspend fun adminApproveContestPayout(prizeId: String, reason: String): JSONObject =
-        contestPayoutAction("approve", JSONObject().put("prizeId", prizeId).put("reason", reason))
-
-    suspend fun adminExecuteContestPayout(prizeId: String): JSONObject =
-        contestPayoutAction("execute", JSONObject().put("prizeId", prizeId))
-
-    suspend fun adminReconcileContestPayout(prizeId: String): JSONObject =
-        contestPayoutAction("reconcile", JSONObject().put("prizeId", prizeId))
     suspend fun adminContestInsights(id: String): JSONObject {
         requireAdmin()
         return rpc("admin_blink_contest_insights", JSONObject().put("p_contest_id", id))
@@ -242,12 +203,6 @@ class DesktopRpcActions(private val client: DesktopSupabaseClient) {
     suspend fun adminContestFinalize(id: String): JSONObject {
         requireAdmin()
         return rpc("admin_finalize_blink_contest", JSONObject().put("p_contest_id", id))
-    }
-    suspend fun adminContestPrize(id: String, status: String, reference: String, note: String): JSONObject {
-        requireAdmin()
-        return rpc("admin_record_blink_contest_prize", JSONObject().put("p_prize_id", id)
-            .put("p_status", status).put("p_reference", if (reference.isBlank()) JSONObject.NULL else reference.trim())
-            .put("p_note", note))
     }
     suspend fun adminContestEntryHistory(entryId: String): JSONObject {
         requireAdmin()
@@ -729,19 +684,7 @@ class DesktopRpcActions(private val client: DesktopSupabaseClient) {
         return client.session?.userId ?: throw IllegalStateException("Sign in to continue.")
     }
 
-    private suspend fun contestPayoutAction(
-        action: String,
-        payload: JSONObject = JSONObject(),
-    ): JSONObject = withContext(Dispatchers.IO) {
-        requireSessionUserId()
-        val body = JSONObject(payload.toString()).put("action", action)
-        val response = execute(
-            requestBuilder("/functions/v1/blink-contest-payouts")
-                .post(body.toString().toRequestBody(jsonMedia))
-                .build()
-        )
-        JSONObject(response)
-    }
+
 
     private suspend fun rpc(name: String, body: JSONObject): JSONObject {
         val value = rpcAny(name, body)

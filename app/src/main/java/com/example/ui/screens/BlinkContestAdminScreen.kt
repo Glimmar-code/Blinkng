@@ -75,11 +75,6 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
     var appealReviewError by remember { mutableStateOf<String?>(null) }
     var insights by remember { mutableStateOf<JSONObject?>(null) }
     var voteReviewNote by remember { mutableStateOf("") }
-    var paymentReference by remember { mutableStateOf("") }
-    var paymentNote by remember { mutableStateOf("") }
-    var payoutRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var payoutFinanceAccess by remember { mutableStateOf(false) }
-    var payoutReason by remember { mutableStateOf("") }
     var selectedContest by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -178,8 +173,6 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
         appealReviewReason = ""
         appealReviewError = null
         voteReviewNote = ""
-        paymentReference = ""
-        paymentNote = ""
     }
     LaunchedEffect(reviewHistoryEntry, revision) {
         reviewHistoryRows = emptyList()
@@ -205,12 +198,8 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
             insights = null
             entriesError = null
             insightsError = null
-            payoutRows = emptyList()
-            payoutFinanceAccess = false
         } else {
             // Never show another contest's finance queue while the new one loads.
-            payoutRows = emptyList()
-            payoutFinanceAccess = false
             // Keep successful data on refresh, but never display another contest's.
             entriesLoading = true
             entriesError = null
@@ -223,13 +212,7 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
             entriesLoading = false
             api.adminInsights(id).onSuccess { insights = it }
                 .onFailure { insightsError = it.message ?: "Cannot load contest insights." }
-            api.adminPayouts().onSuccess {
-                payoutRows = it.contestObjects()
-                payoutFinanceAccess = true
-            }.onFailure {
-                payoutRows = emptyList()
-                payoutFinanceAccess = false
-            }
+
         }
     }
 
@@ -742,153 +725,32 @@ fun BlinkContestAdminScreen(onBack: () -> Unit) {
             }
         }
         if (selectedContest != null) item {
-            Text("BLINK Payouts · Finance queue", style = MaterialTheme.typography.titleLarge)
-            if (!payoutFinanceAccess) {
-                Text("This queue requires the separate contest_payouts Finance permission.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall)
-            } else {
-                val contestClaims = payoutRows.filter { it.optString("contest_id") == selectedContest }
-                val pendingClaims = contestClaims.count { it.optString("claim_status") == "claim_required" }
-                Text(
-                    "Pending claims: $pendingClaims · Verified: ${contestClaims.count { it.optString("claim_status") in listOf("verified","approved") }} · " +
-                        "Processing: ${contestClaims.count { it.optString("claim_status") in listOf("submitted","processing") }} · " +
-                        "Failed: ${contestClaims.count { it.optString("claim_status") == "failed" }} · " +
-                        "Paid: ${contestClaims.count { it.optString("claim_status") == "paid" }}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text("Verified beneficiary details are masked. Approve only after checking the winner and claim.",
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
-                    value = payoutReason,
-                    onValueChange = { payoutReason = it.take(300) },
-                    label = { Text("Finance approval reason (8–300 characters)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("Automatic transfers are disabled by default until Paystack test-mode and finance acceptance checks pass.",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        itemsIndexed(
-            payoutRows.filter { it.optString("contest_id") == selectedContest },
-            key = { index, row -> contestLazyItemKey("payout", index, row) }
-        ) { index, payout ->
-            ElevatedCard(Modifier.fillMaxWidth().contestEntrance(index), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Place #${payout.optInt("place")} · @${payout.optString("username")}",
-                        fontWeight = FontWeight.Bold)
-                    Text("Prize: ${contestNaira(payout.optLong("amount_ngn"))}")
-                    Text(payout.optString("account_name") + " · " +
-                        payout.optString("bank_name") + " · " + payout.optString("masked_account"))
-                    Text("Claim: " + payout.optString("claim_status") +
-                        " · Transfer: " + payout.optString("payment_status"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = contestStatusColor(payout.optString("claim_status")))
-                    when (payout.optString("claim_status")) {
-                        "verified", "failed" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                enabled = !busy && payoutReason.trim().length >= 8,
-                                onClick = {
-                                    busy = true
-                                    scope.launch {
-                                        api.adminApprovePayout(payout.optString("prize_id"), payoutReason)
-                                            .onSuccess { message = "Winner payout approved by Finance."; payoutReason = ""; revision++ }
-                                            .onFailure { message = it.message ?: "Finance approval failed." }
-                                        busy = false
-                                    }
-                                }
-                            ) { Text("Approve payout") }
-                        }
-                        "approved" -> Button(
-                            enabled = !busy,
-                            onClick = {
-                                busy = true
-                                scope.launch {
-                                    api.adminExecutePayout(payout.optString("prize_id"))
-                                        .onSuccess { message = "Transfer submitted to Paystack for processing."; revision++ }
-                                        .onFailure { message = it.message ?: "Transfer could not be submitted." }
-                                    busy = false
-                                }
-                            }
-                        ) { Text("Execute transfer") }
-                        "submitted", "processing" -> OutlinedButton(
-                            enabled = !busy,
-                            onClick = {
-                                busy = true
-                                scope.launch {
-                                    api.adminReconcilePayout(payout.optString("prize_id"))
-                                        .onSuccess { message = "Paystack transfer status reconciled."; revision++ }
-                                        .onFailure { message = it.message ?: "Transfer reconciliation failed." }
-                                    busy = false
-                                }
-                            }
-                        ) { Text("Reconcile transfer") }
-                        "paid" -> Text("Provider-confirmed transfer completed.",
-                            color = Color(0xFF2ECC71), fontWeight = FontWeight.SemiBold)
-                        else -> Text("This payout requires Finance review.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-        if (selectedContest != null) item {
-            Text("Prize payment ledger",style=MaterialTheme.typography.titleLarge)
+            Text("Winner management", style = MaterialTheme.typography.titleLarge)
             val activeContestStatus = contests.firstOrNull { it.optString("id") == selectedContest }
                 ?.optString("status").orEmpty()
             if (activeContestStatus == "completed") {
                 val prizeRows = insights?.optJSONArray("prizes")?.contestObjects().orEmpty()
-                val payoutLocked = prizeRows.any { it.optString("payment_status") in listOf("processing", "paid") } ||
-                    payoutRows.any { it.optString("contest_id") == selectedContest &&
-                        it.optString("claim_status") != "claim_required" }
+                val payoutLocked = prizeRows.any {
+                    it.optString("payment_status") in listOf("processing", "paid")
+                }
                 Text("Winner corrections are audited and allowed only before any prize payment starts.",
                     style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(enabled = !busy && !payoutLocked && entries.any { it.optString("status") == "approved" },
+                OutlinedButton(
+                    enabled = !busy && !payoutLocked &&
+                        entries.any { it.optString("status") == "approved" },
                     onClick = {
                         winnerOverrideEntries.clear()
                         winnerOverrideReason = ""
                         winnerOverrideError = null
                         winnerOverrideOpen = true
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Correct contest winners") }
-                if (payoutLocked) Text("Winner correction is locked because a prize is processing or paid.",
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            Text("Manual external payment only. This control does not call Paystack; record a receipt only after an independently confirmed transfer.",
-                style=MaterialTheme.typography.bodySmall)
-            OutlinedTextField(value=paymentReference,onValueChange={paymentReference=it.take(150)},
-                enabled=payoutFinanceAccess,
-                label={Text("External payment receipt/reference")},
-                modifier=Modifier.fillMaxWidth())
-            OutlinedTextField(value=paymentNote,onValueChange={paymentNote=it.take(400)},
-                enabled=payoutFinanceAccess,
-                label={Text("Admin payment note (optional)")},
-                modifier=Modifier.fillMaxWidth())
-        }
-        itemsIndexed(insights?.optJSONArray("prizes")?.contestObjects().orEmpty(),
-            key = { index, row -> contestLazyItemKey("prize", index, row) }) { index, prize ->
-            ElevatedCard(Modifier.fillMaxWidth().contestEntrance(index).animateContentSize(),
-                shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("#" + prize.optInt("place") + " @" + prize.optString("username") +
-                        " · " + contestNaira(prize.optLong("amount_ngn")) + " · " +
-                        prize.optString("payment_status"))
-                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                        listOf("processing","failed","paid").forEach { action ->
-                            TextButton(
-                                enabled=payoutFinanceAccess && !busy && prize.optString("payment_status") != "paid" &&
-                                    (action != "paid" || paymentReference.trim().length>=6),
-                                onClick={
-                                    busy=true
-                                    scope.launch {
-                                        api.adminPrize(prize.optString("id"),action,paymentReference,paymentNote)
-                                            .onSuccess { message="Prize status recorded, not transferred.";revision++ }
-                                            .onFailure { message=it.message ?: "Unable to save prize status." }
-                                        busy=false
-                                    }
-                                }) { Text(action.replaceFirstChar { it.uppercase() }) }
-                        }
-                    }
-                }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Correct contest winners") }
+                if (payoutLocked) Text(
+                    "Winner correction is locked because a prize is processing or paid.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
         itemsIndexed(entries.filter {

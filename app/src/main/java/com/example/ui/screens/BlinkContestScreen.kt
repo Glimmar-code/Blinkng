@@ -114,11 +114,7 @@ fun BlinkContestScreen(
     var topicDetail by remember { mutableStateOf<JSONObject?>(null) }
     var topicQuery by remember { mutableStateOf("") }
     var topicsSheetOpen by remember { mutableStateOf(false) }
-    var payoutInboxOpen by remember { mutableStateOf(false) }
     var contestSearchQuery by remember { mutableStateOf("") }
-    var myPrizeClaims by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var payoutMessages by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var claimPrize by remember { mutableStateOf<JSONObject?>(null) }
     var topicFollowed by remember { mutableStateOf(false) }
     var selectedParticipantId by remember { mutableStateOf<String?>(null) }
     var participantProfile by remember { mutableStateOf<JSONObject?>(null) }
@@ -255,8 +251,6 @@ fun BlinkContestScreen(
 
     LaunchedEffect(revision) {
         api.topicDirectory().onSuccess { topicRows = it.contestObjects() }
-        api.myPrizeClaims().onSuccess { myPrizeClaims = it.contestObjects() }
-        api.myPayoutMessages().onSuccess { payoutMessages = it.contestObjects() }
         loadingContests = true
         api.contests().onSuccess {
             contests = it.contestObjects()
@@ -392,16 +386,7 @@ fun BlinkContestScreen(
                     }
                 }
 
-                if (payoutMessages.isNotEmpty()) {
-                    val unreadPayouts = payoutMessages.count { it.isNull("read_at") }
-                    OutlinedButton(
-                        onClick = { payoutInboxOpen = true },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                    ) {
-                        Text("BLINK Payouts · Official inbox" +
-                            if (unreadPayouts > 0) " · $unreadPayouts new" else "")
-                    }
-                }
+
 
                 val tabNames = listOf("Ongoing", "Upcoming", "Completed")
                 BlinkContestTabs(
@@ -674,36 +659,12 @@ fun BlinkContestScreen(
                             if (status == "completed") {
                                 Text("Official winners", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                                 if (winners.isEmpty()) Text("No prize winners recorded.")
-                                winners.forEach { w ->
-                                    BlinkContestWinnerCard(w)
-                                    val myPrize = myPrizeClaims.firstOrNull {
-                                        it.optString("contest_id") == c.optString("id") &&
-                                            it.optInt("place") == w.optInt("place")
-                                    }
-                                    if (myPrize != null) {
-                                        ElevatedCard(Modifier.fillMaxWidth()) {
-                                            Column(Modifier.padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text("Your BLINK prize", fontWeight = FontWeight.Bold)
-                                                Text(cash(myPrize.optLong("amount_ngn")) +
-                                                    " · " + myPrize.optString("claim_status")
-                                                    .replace('_',' ').replaceFirstChar { it.uppercase() })
-                                                Text("Your bank details are submitted only through the secure BLINK Payouts claim form.",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                if (myPrize.optString("claim_status") in listOf("claim_required", "failed")) {
-                                                    Button(onClick = { claimPrize = myPrize }) {
-                                                        Text("Claim your prize")
-                                                    }
-                                                } else {
-                                                    Text("Payment status: " + myPrize.optString("payment_status"),
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        fontWeight = FontWeight.SemiBold)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                winners.forEach { winner -> BlinkContestWinnerCard(winner) }
+                                Text(
+                                    "For prize arrangements, contact BLINK Admin directly through the in-app chat. BLINK no longer collects or verifies bank-account details in contest claims. Admin will guide you through any secure next step.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                             Text("One free vote per account. Self-voting is not allowed.",
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1093,65 +1054,6 @@ fun BlinkContestScreen(
                 }
             }
         }
-    }
-    if (payoutInboxOpen) {
-        ModalBottomSheet(onDismissRequest = { payoutInboxOpen = false }) {
-            Column(Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("BLINK Payouts", fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                Text("Official BLINK system messages · Private to your account",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (payoutMessages.isEmpty()) Text("No payout messages yet.")
-                payoutMessages.forEach { note ->
-                    ElevatedCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("BLINK Payouts", fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f))
-                                Text("OFFICIAL", color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.labelSmall)
-                            }
-                            Text(note.optString("title"), fontWeight = FontWeight.SemiBold)
-                            Text(note.optString("body"))
-                            Text(dateLabel(note.optString("created_at")),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val prizeId = note.optString("prize_id")
-                            val prize = myPrizeClaims.firstOrNull { it.optString("prize_id") == prizeId }
-                            if (prize != null && prize.optString("claim_status") in listOf("claim_required","failed")) {
-                                Button(onClick = {
-                                    payoutInboxOpen = false
-                                    claimPrize = prize
-                                }) { Text("Claim your prize") }
-                            } else if (prize != null) {
-                                Text("Payment status: " + prize.optString("claim_status")
-                                    .replace('_',' ').replaceFirstChar { it.uppercase() },
-                                    color = MaterialTheme.colorScheme.primary)
-                            }
-                            if (note.isNull("read_at")) {
-                                TextButton(onClick = {
-                                    scope.launch {
-                                        api.markPayoutMessageRead(note.optString("id"))
-                                        revision++
-                                    }
-                                }) { Text("Mark as read") }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
-            }
-        }
-    }
-    claimPrize?.let { prize ->
-        BlinkContestPrizeClaimDialog(
-            api = api,
-            prize = prize,
-            onDismiss = { claimPrize = null },
-            onSubmitted = { revision++ }
-        )
     }
     inspectedCandidate?.let { candidate ->
         val votes = candidate.optInt("votes")
