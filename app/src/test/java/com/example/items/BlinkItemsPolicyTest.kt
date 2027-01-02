@@ -85,4 +85,15 @@ class BlinkItemsPolicyTest {
         val minor = BlinkItemsPolicy.weatherPriority("minor", "immediate")
         assertTrue(severe > minor)
     }
+
+    @Test
+    fun weatherCacheRequiresFreshTimestampAndMatchingArea() {
+        val fetchedAt = 1_000_000L
+        val maxAge = 30 * 60 * 1_000L
+        assertTrue(BlinkItemsPolicy.canReuseWeatherCache(fetchedAt, fetchedAt + 1_000L, maxAge, true))
+        assertTrue(!BlinkItemsPolicy.canReuseWeatherCache(fetchedAt, fetchedAt + maxAge, maxAge, true))
+        assertTrue(!BlinkItemsPolicy.canReuseWeatherCache(fetchedAt, fetchedAt + 1_000L, maxAge, false))
+        assertTrue(!BlinkItemsPolicy.canReuseWeatherCache(fetchedAt, fetchedAt - 1L, maxAge, true))
+        assertTrue(!BlinkItemsPolicy.canReuseWeatherCache(0L, fetchedAt, maxAge, true))
+    }
 }
