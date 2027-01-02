@@ -203,6 +203,7 @@ class DesktopSearchPhase3Repository(private val client: DesktopSupabaseClient) {
     }
 
     suspend fun kickIndexers() = withContext(Dispatchers.IO) {
+        if (!BlinkSearchPhase3.tryAcquireIndexerWake()) return@withContext
         runCatching { edge(BlinkSearchPhase3.MEDIA_INDEXER_FUNCTION, JSONObject().put("limit", 6)) }
         runCatching { edge(BlinkSearchPhase3.REEL_INDEXER_FUNCTION, JSONObject().put("limit", 1)) }
     }
