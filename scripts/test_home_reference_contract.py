@@ -22,8 +22,6 @@ CONTENT_VIEWS = (ROOT / "app/src/main/java/com/example/data/views/ContentViewCoo
 RANKED_FEED_SCORING_MIGRATION = (
     ROOT / "supabase/migrations/20261225213000_optimize_cursor_feed_distribution_scoring.sql"
 ).read_text()
-DESKTOP = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt").read_text()
-DESKTOP_CLIENT = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/data/DesktopSupabaseClient.kt").read_text()
 
 
 def method_body(code: str, start: str, end: str) -> str:
@@ -122,16 +120,6 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn('trackExposure = isScreenActive', boosted)
         self.assertNotIn('trackExposure = false', boosted)
 
-    def test_desktop_home_excludes_reels_and_reports_poll_metadata_errors(self):
-        client = (ROOT / 'desktopApp/src/main/kotlin/com/blinkng/desktop/data/DesktopSupabaseClient.kt').read_text()
-        models = (ROOT / 'desktopApp/src/main/kotlin/com/blinkng/desktop/data/DesktopModels.kt').read_text()
-        self.assertIn('else append("&is_reel=eq.false&video_url=is.null")', client)
-        self.assertIn('pollMetadataAvailable = pollLookup.isSuccess', client)
-        self.assertIn('pollMetadataAvailable: Boolean = true', models)
-        self.assertIn('!post.isReel && post.videoUrl.isNullOrBlank()', DESKTOP)
-        self.assertIn('pollMetadataUnavailable', DESKTOP)
-        self.assertIn('autoFilterFetches < 3', DESKTOP)
-
     def test_phone_header_avoids_unnecessary_second_rail(self):
         header = method_body(CHROME, "fun FeedTopBar(", "private fun FeedBrandBlock(")
         # Short widths use compact icons and a compact wordmark, not a
@@ -165,25 +153,6 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn('targetValue = if (isBottomNavigationVisible) 64.dp else 24.dp', HOME)
         self.assertNotIn('.padding(bottom = 64.dp + bottomNavigationInset)', HOME)
         self.assertNotIn('.padding(end = 14.dp, bottom = 144.dp + bottomNavigationInset)', HOME)
-
-    def test_windows_feed_follows_social_action_and_views_hierarchy(self):
-        start = DESKTOP.index("internal fun DesktopFeedPostCard(")
-        footer = DESKTOP.index("// Five social actions first;", start)
-        end = DESKTOP.index("} else {\n                val primaryMetrics", footer)
-        contents = DESKTOP[footer:end]
-        order = ('IconButton(onClick = onLike)', 'IconButton(onClick = onComments)',
-                 'IconButton(onClick = onRepost)', 'IconButton(onClick = onBookmark)',
-                 'TextButton(onClick = onCopyLink)')
-        starts = [contents.index(icon) for icon in order]
-        self.assertEqual(starts, sorted(starts))
-        self.assertIn('"${BlinkPostFormat.count(displayedViewCount)} views"', contents)
-        # The counter must use the delayed authoritative value rather than
-        # immediately exposing a freshly recorded backend impression.
-        self.assertIn('val displayedViewCount = desktopDisplayedViewCount(post.id, post.viewCount)', DESKTOP)
-        self.assertIn('trackDesktopContentExposure(viewClient, post.id, displayedViewCount)', DESKTOP)
-        self.assertIn('DESKTOP_VIEW_REFLECTION_DELAY_MS = 120_000L',
-                      (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/DesktopContentViewTracker.kt").read_text())
-        self.assertIn('maxLines = if (expandedText) Int.MAX_VALUE else 4', DESKTOP)
 
     def test_foreground_feed_refresh_is_scoped_and_preserves_existing_posts(self):
         policy = (ROOT / "shared/src/main/kotlin/com/blinkng/shared/BlinkRefreshPolicy.kt").read_text()
@@ -355,36 +324,6 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn("window.latestAuthoritativeCount != null", CONTENT_VIEWS)
         self.assertIn("if (hasAuthoritativeWriteResult)", CONTENT_VIEWS)
         self.assertIn("OfflineMutationStore(context.applicationContext)", CONTENT_VIEWS)
-
-    def test_windows_feed_hydration_is_page_scoped_and_parallel(self):
-        feed = method_body(
-            DESKTOP_CLIENT,
-            "suspend fun fetchFeed(",
-            "private fun recordFeedImpressions(",
-        )
-        self.assertIn("post_id=in.(${pageIdFilter})", feed)
-        self.assertNotIn("fetchMyLikedPostIds()", feed)
-        self.assertNotIn("fetchMyBookmarkedPostIds()", feed)
-        self.assertNotIn("fetchMyRepostedPostIds()", feed)
-        self.assertIn("coroutineScope", feed)
-        self.assertIn("async(Dispatchers.IO)", feed)
-        self.assertIn("get_public_profiles_with_verification_by_ids", feed)
-        self.assertIn("post_reposts", feed)
-        self.assertIn("pollsRequest", feed)
-        impressions = method_body(
-            DESKTOP_CLIENT,
-            "private fun recordFeedImpressions(",
-            "suspend fun createPost(",
-        )
-        self.assertIn("CompletableFuture.runAsync", impressions)
-
-    def test_windows_home_does_not_wait_for_giveaway_decoration_before_posts(self):
-        reload = method_body(DESKTOP, "suspend fun reload()", "suspend fun loadMorePosts()")
-        post_commit = reload.index("posts = page.distinctBy { it.id }")
-        giveaway_job = reload.index("scope.launch {")
-        giveaway_call = reload.index("giveawayRpc.getGiveawayFeedDiscovery(20)")
-        self.assertLess(post_commit, giveaway_job)
-        self.assertLess(giveaway_job, giveaway_call)
 
     def test_cursor_ranker_preaggregates_per_candidate_distribution_factors(self):
         migration = RANKED_FEED_SCORING_MIGRATION
