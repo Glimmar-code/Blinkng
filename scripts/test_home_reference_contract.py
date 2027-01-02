@@ -15,7 +15,15 @@ POST = (ROOT / "app/src/main/java/com/example/ui/components/PostCard.kt").read_t
 NAV = (ROOT / "app/src/main/java/com/example/ui/components/FloatingBottomBar.kt").read_text()
 ITEMS = (ROOT / "app/src/main/java/com/example/ui/screens/BlinkItemsScreen.kt").read_text()
 MAIN = (ROOT / "app/src/main/java/com/example/MainActivity.kt").read_text()
+SERVICE = (ROOT / "app/src/main/java/com/example/data/supabase/SupabaseService.kt").read_text()
+VIEWMODEL = (ROOT / "app/src/main/java/com/example/viewmodel/BlinkViewModel.kt").read_text()
+EXPOSURE = (ROOT / "app/src/main/java/com/example/ui/components/ContentExposureTracker.kt").read_text()
+CONTENT_VIEWS = (ROOT / "app/src/main/java/com/example/data/views/ContentViewCoordinator.kt").read_text()
+RANKED_FEED_SCORING_MIGRATION = (
+    ROOT / "supabase/migrations/20261225213000_optimize_cursor_feed_distribution_scoring.sql"
+).read_text()
 DESKTOP = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt").read_text()
+DESKTOP_CLIENT = (ROOT / "desktopApp/src/main/kotlin/com/blinkng/desktop/data/DesktopSupabaseClient.kt").read_text()
 
 
 def method_body(code: str, start: str, end: str) -> str:
@@ -231,6 +239,168 @@ class HomeReferenceContractTests(unittest.TestCase):
         self.assertIn("fun BlinkUpdateMiniProgress(", popup)
         self.assertIn('Dialog(onDismissRequest = {})', popup)
         self.assertIn('BlinkUpdateMiniProgress(', MAIN)
+
+    def test_delayed_view_counts_only_recompose_the_changed_post(self):
+        counter = EXPOSURE[EXPOSURE.index("fun rememberDelayedContentViewCount("):]
+        self.assertIn(".map { state -> state.displayedCount(contentId, modelCount) }", counter)
+        self.assertIn(".distinctUntilChanged()", counter)
+        self.assertIn("collectAsState(", counter)
+        self.assertNotIn(
+            "ContentViewCoordinator.displayState.collectAsState()",
+            counter,
+        )
+
+    def test_for_you_first_paint_does_not_wait_for_secondary_lanes(self):
+        self.assertIn("val isLoadingReels: Boolean = false", VIEWMODEL)
+        self.assertIn("val isLoadingFollowing: Boolean = false", VIEWMODEL)
+        sync = method_body(
+            VIEWMODEL,
+            "fun fetchSupabaseData(",
+            "fun refreshFeedLane(",
+        )
+        posts_ready = sync.index("val postsResult = postsRequest.await()")
+        first_paint = sync.index("isFeedLoading = false", posts_ready)
+        reels_ready = sync.index("val reelsResult = reelsRequest.await()")
+        following_ready = sync.index("val followingResult = followingRequest.await()")
+        self.assertLess(posts_ready, first_paint)
+        self.assertLess(first_paint, reels_ready)
+        self.assertLess(first_paint, following_ready)
+        posts_request = sync.index("val postsRequest = async")
+        ack_call = sync.index("chatRepository.ackPendingDeliveries()")
+        ack_launcher = sync.rfind("viewModelScope.launch(Dispatchers.IO)", 0, ack_call)
+        presence_call = sync.index("supabaseService.setMyPresence(true)")
+        presence_launcher = sync.rfind("viewModelScope.launch(Dispatchers.IO)", 0, presence_call)
+        self.assertGreaterEqual(ack_launcher, 0, "Message acknowledgement must run independently.")
+        self.assertGreaterEqual(presence_launcher, 0, "Presence must run independently.")
+        self.assertLess(ack_launcher, posts_request)
+        self.assertLess(presence_launcher, posts_request)
+        self.assertNotIn(
+            "if (_uiState.value.isOnline) runCatching { chatRepository.ackPendingDeliveries() }",
+            sync,
+        )
+        self.assertIn("isLoadingReels = false", sync)
+        self.assertIn("isLoadingFollowing = false", sync)
+        self.assertIn(
+            "isLoading = if (feedLane == 1) (isLoadingFollowing || isRefreshingFollowing)",
+            (ROOT / "app/src/main/java/com/example/ui/screens/PremiumFeedScreen.kt").read_text(),
+        )
+        self.assertIn("isLoading = isLoadingReels", HOME)
+        self.assertIn("isLoadingReels = uiState.isLoadingReels", MAIN)
+        self.assertIn("isLoadingFollowing = uiState.isLoadingFollowing", MAIN)
+
+    def test_feed_page_hydration_is_page_scoped_and_parallel(self):
+        page = method_body(
+            SERVICE,
+            "suspend fun fetchFeedPage(",
+            "suspend fun createFeedPost(",
+        )
+        # Like/bookmark state must be restricted to this page, not the user's lifetime history.
+        self.assertIn("post_id=in.(${pageIdFilter})", page)
+        self.assertIn("limit=${pageIds.size}", page)
+        self.assertNotIn(
+            "/rest/v1/post_likes?select=post_id&user_id=eq.${encodeValue(uid)}\"",
+            page,
+        )
+        self.assertNotIn(
+            "/rest/v1/post_bookmarks?select=post_id&user_id=eq.${encodeValue(uid)}\"",
+            page,
+        )
+        # Author, likes, bookmarks, save counts and poll data hydrate concurrently.
+        self.assertIn("val pageHydration = coroutineScope", page)
+        for task in (
+            "profilesRequest", "likedRequest", "bookmarkRequest",
+            "saveCountsRequest", "pollDataRequest",
+        ):
+            self.assertIn(task, page)
+        self.assertIn("async(Dispatchers.IO)", page)
+
+    def test_feed_impression_telemetry_does_not_block_page_load(self):
+        tracker = method_body(
+            SERVICE,
+            "private fun recordFeedImpressions(",
+            "private suspend fun recordHashtagSearch(",
+        )
+        self.assertIn("client.newCall(request).enqueue", tracker)
+        self.assertNotIn("executeRequest(", tracker)
+
+    def test_feed_realtime_events_are_coalesced_and_account_scoped(self):
+        handler = method_body(
+            VIEWMODEL,
+            "private fun handleRealtimeEvent(",
+            "private suspend fun refreshFeedsFromRealtime(",
+        )
+        self.assertIn("realtimeFeedRefreshRequests.trySend(Unit)", handler)
+        self.assertNotIn("postRepository.fetchFeed()", handler)
+        self.assertNotIn("postRepository.fetchFollowingFeed(", handler)
+        self.assertIn("Channel<Unit>(Channel.CONFLATED)", VIEWMODEL)
+        self.assertIn("remainingCooldown", VIEWMODEL)
+        refresh = method_body(
+            VIEWMODEL,
+            "private suspend fun refreshFeedsFromRealtime(",
+            "private fun handleIncomingRealtimeActivity(",
+        )
+        self.assertIn("async", refresh)
+        self.assertIn("latest.myProfile.id != accountId", refresh)
+        self.assertIn("latest.selectedTab != MainTab.HOME", refresh)
+        self.assertIn("start.feedSubTab !in 0..1", refresh)
+        self.assertIn("latest.feedSubTab !in 0..1", refresh)
+        # Delete events remain a cheap immediate local removal.
+        self.assertIn('event.eventType.equals("DELETE", ignoreCase = true)', handler)
+
+    def test_background_view_telemetry_has_bounded_concurrency(self):
+        self.assertIn("Semaphore(3)", CONTENT_VIEWS)
+        self.assertIn("Semaphore(2)", CONTENT_VIEWS)
+        self.assertIn("viewWriteSemaphore.withPermit", CONTENT_VIEWS)
+        self.assertIn("countReadSemaphore.withPermit", CONTENT_VIEWS)
+        self.assertIn("window.latestAuthoritativeCount != null", CONTENT_VIEWS)
+        self.assertIn("if (hasAuthoritativeWriteResult)", CONTENT_VIEWS)
+        self.assertIn("OfflineMutationStore(context.applicationContext)", CONTENT_VIEWS)
+
+    def test_windows_feed_hydration_is_page_scoped_and_parallel(self):
+        feed = method_body(
+            DESKTOP_CLIENT,
+            "suspend fun fetchFeed(",
+            "private fun recordFeedImpressions(",
+        )
+        self.assertIn("post_id=in.(${pageIdFilter})", feed)
+        self.assertNotIn("fetchMyLikedPostIds()", feed)
+        self.assertNotIn("fetchMyBookmarkedPostIds()", feed)
+        self.assertNotIn("fetchMyRepostedPostIds()", feed)
+        self.assertIn("coroutineScope", feed)
+        self.assertIn("async(Dispatchers.IO)", feed)
+        self.assertIn("get_public_profiles_with_verification_by_ids", feed)
+        self.assertIn("post_reposts", feed)
+        self.assertIn("pollsRequest", feed)
+        impressions = method_body(
+            DESKTOP_CLIENT,
+            "private fun recordFeedImpressions(",
+            "suspend fun createPost(",
+        )
+        self.assertIn("CompletableFuture.runAsync", impressions)
+
+    def test_windows_home_does_not_wait_for_giveaway_decoration_before_posts(self):
+        reload = method_body(DESKTOP, "suspend fun reload()", "suspend fun loadMorePosts()")
+        post_commit = reload.index("posts = page.distinctBy { it.id }")
+        giveaway_job = reload.index("scope.launch {")
+        giveaway_call = reload.index("giveawayRpc.getGiveawayFeedDiscovery(20)")
+        self.assertLess(post_commit, giveaway_job)
+        self.assertLess(giveaway_job, giveaway_call)
+
+    def test_cursor_ranker_preaggregates_per_candidate_distribution_factors(self):
+        migration = RANKED_FEED_SCORING_MIGRATION
+        self.assertIn("early_views as materialized", migration)
+        self.assertIn("join candidates c on c.id=pv.post_id", migration)
+        self.assertIn("left join early_views ev on ev.post_id=c.id", migration)
+        self.assertIn("ap.verification_badge as author_verification_badge", migration)
+        self.assertIn("ap.verification_tier as author_verification_tier", migration)
+        # The deployed ranking function's organic and verification formulas are
+        # expanded from the candidate projection, rather than invoked per row.
+        self.assertEqual(migration.count("public.creator_organic_distribution_factor(c.id,c.rank_as_of)"), 1)
+        self.assertEqual(migration.count("public.creator_badge_distribution_factor(c.id)"), 1)
+        self.assertIn("      * coalesce(round(", migration)
+        self.assertIn("      * case\\n          when upper(coalesce(c.author_verification_badge", migration)
+        for scoring_constant in ("0.05::numeric", "0.35::numeric", "0.08::numeric", "then 5::numeric", "then 3::numeric"):
+            self.assertIn(scoring_constant, migration)
 
 
 if __name__ == "__main__":

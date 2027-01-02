@@ -150,6 +150,21 @@ for(const [from,to] of [
   assert.match(code,/live\(\)/,'Route freshness must be enforced after awaits: '+from);
 }
 assert.match(loadMore,/if\(!live\(\)\)return/,'Feed pagination must reject stale responses');
+const feedRender=cut('  async function renderFeed(', '  async function loadMoreFeed(');
+assert.match(feedRender,/Promise\.all\(\[loadStories\(\),window\.BlinkFeedRecommendation\.fetchPage/,
+  'Stories and ranked feed rows must load in parallel');
+assert.match(feedRender,/const authorIds=\[\.\.\.\(rows\|\|\[\]\)\.map/,
+  'Feed author IDs must be collected after the feed request');
+assert.match(feedRender,/\.\.\.\(storyRows\|\|\[\]\)\.map\(s=>s\.user_id\)/,
+  'Story and post profiles must share one hydration request');
+assert.doesNotMatch(feedRender,/const stories=await loadStories\(\)/,
+  'Do not wait for the Stories pipeline before requesting the feed');
+assert.match(discoverySource,/void recordImpressions\(rpc,rows,session\.feedRequestSeed\)\.catch\(\(\)=>\{\}\)/,
+  'Impression analytics must be non-blocking');
+assert.doesNotMatch(discoverySource,/await recordImpressions\(/,
+  'Feed page response must not await impression telemetry');
+assert.match(loadMore,/isCurrent:live/,
+  'Load more must not advance the feed cursor after leaving the route');
 assert.ok(source.includes('Keep tap-to-play available on older browsers'),'Preserve browser video fallback');
 const profileLoad=cut('  async function loadMyProfile(){','  async function loadFollowing(){');
 assert.match(profileLoad,/owner=uid\(\)/,'Capture account before loading the profile');

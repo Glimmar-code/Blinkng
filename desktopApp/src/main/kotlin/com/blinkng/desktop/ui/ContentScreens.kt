@@ -278,17 +278,21 @@ fun HomeScreen(
         loading = true
         try {
             val page = state.client.fetchFeed(includeReels = true)
-            runCatching { giveawayRpc.getGiveawayFeedDiscovery(20) }.onSuccess { root ->
-                val items = root.optJSONArray("items")
-                giveawayDiscovery = buildList {
-                    repeat(items?.length() ?: 0) { index ->
-                        items?.optJSONObject(index)?.let(::add)
-                    }
-                }
-            }
             posts = page.distinctBy { it.id }
             hasMorePosts = page.firstOrNull()?.hasMore ?: page.isNotEmpty()
             error = null
+
+            // Giveaway discovery decorates the feed; it must not hold the first post frame.
+            scope.launch {
+                runCatching { giveawayRpc.getGiveawayFeedDiscovery(20) }.onSuccess { root ->
+                    val items = root.optJSONArray("items")
+                    giveawayDiscovery = buildList {
+                        repeat(items?.length() ?: 0) { index ->
+                            items?.optJSONObject(index)?.let(::add)
+                        }
+                    }
+                }
+            }
         } catch (cause: Exception) {
             // Keep the previous page and its scroll position on network failures.
             error = cause.message ?: "Could not refresh Home."

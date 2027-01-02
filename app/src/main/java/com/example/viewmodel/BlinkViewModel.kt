@@ -78,6 +78,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -198,6 +200,8 @@ data class BlinkUiState(
     val isLiveSupabaseConnected: Boolean = false,
     val isMessagingRealtimeConnected: Boolean = false,
     val isFeedLoading: Boolean = true,
+    val isLoadingReels: Boolean = false,
+    val isLoadingFollowing: Boolean = false,
     val isRefreshingContent: Boolean = false,
     val isRefreshingHome: Boolean = false,
     val isRefreshingFollowing: Boolean = false,
@@ -334,6 +338,8 @@ class BlinkViewModel(application: Application) : AndroidViewModel(application) {
     private val offlineContentStore = OfflineContentStore(appContext)
     private val networkMonitor = NetworkMonitor(appContext)
     private val syncMutex = Mutex()
+    // Collapse bursts of feed_posts realtime events into one bounded refresh request.
+    private val realtimeFeedRefreshRequests = Channel<Unit>(Channel.CONFLATED)
     private val cacheWriteMutex = Mutex()
     private val chatPrivacySaveMutex = Mutex()
     // CHAT_CACHE_RECONCILIATION_V1: stale async snapshots must never write after newer ones.
@@ -412,6 +418,8 @@ class BlinkViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.value = _uiState.value.copy(
                     destination = AppDestination.MAIN,
                     isFeedLoading = false,
+                    isLoadingReels = false,
+                    isLoadingFollowing = false,
                     isRefreshingContent = false,
                     isSyncingContent = false,
                     isLiveSupabaseConnected = false
@@ -445,6 +453,23 @@ class BlinkViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { Log.w(TAG, "Offline cache pruning failed", it) }
         }
         viewModelScope.launch { realtimeManager.events.collect { handleRealtimeEvent(it) } }
+        viewModelScope.launch {
+            var lastRefreshStartedAt = 0L
+            for (ignored in realtimeFeedRefreshRequests) {
+                // Coalesce a burst of INSERT/UPDATE events before issuing REST reads.
+                delay(650L)
+                while (realtimeFeedRefreshRequests.tryReceive().isSuccess) Unit
+
+                val elapsed = SystemClock.elapsedRealtime()
+                val remainingCooldown = (1_800L - (elapsed - lastRefreshStartedAt)).coerceAtLeast(0L)
+                if (remainingCooldown > 0L) delay(remainingCooldown)
+                // A second burst may have arrived during the cooldown.
+                while (realtimeFeedRefreshRequests.tryReceive().isSuccess) Unit
+
+                lastRefreshStartedAt = SystemClock.elapsedRealtime()
+                refreshFeedsFromRealtime()
+            }
+        }
         viewModelScope.launch {
             BlinkWalletStore.balance.collectLatest { balance ->
                 if (balance != null && _uiState.value.blinkCoinBalance != balance) {
@@ -2106,10 +2131,11 @@ private suspend fun restoreSupabaseSession() {
         if (syncJob?.isActive == true) return
 
         syncJob = viewModelScope.launch {
-            if (_uiState.value.isOnline) runCatching { chatRepository.ackPendingDeliveries() }
             if (!_uiState.value.isOnline) {
                 _uiState.value = _uiState.value.copy(
                     isFeedLoading = false,
+                    isLoadingReels = false,
+                    isLoadingFollowing = false,
                     isRefreshingContent = false,
                     isSyncingContent = false,
                     isLiveSupabaseConnected = false
@@ -2120,6 +2146,13 @@ private suspend fun restoreSupabaseSession() {
                 return@launch
             }
 
+            // Message delivery acknowledgement is useful background work, but it
+            // must not serialize the first feed request behind another RPC.
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { chatRepository.ackPendingDeliveries() }
+                    .onFailure { Log.w(TAG, "Pending delivery acknowledgement failed", it) }
+            }
+
             syncMutex.withLock {
                 val before = _uiState.value
                 val marketVersionAtSyncStart = marketRequestVersion
@@ -2127,10 +2160,13 @@ private suspend fun restoreSupabaseSession() {
                     marketQuery.isBlank() && marketCategory == null && marketSort == "newest" &&
                         marketMinPrice == null && marketMaxPrice == null &&
                         !marketSavedOnly && !marketVerifiedOnly
-                val hadFeed = before.posts.isNotEmpty() || before.reels.isNotEmpty()
+                // The first visible lane is For You. Secondary lanes must not hold its first paint.
+                val hadFeed = before.posts.isNotEmpty()
 
                 _uiState.value = before.copy(
                     isFeedLoading = !hadFeed,
+                    isLoadingReels = before.reels.isEmpty(),
+                    isLoadingFollowing = before.followingPosts.isEmpty(),
                     isRefreshingContent = showRefreshIndicator,
                     isSyncingContent = true,
                     isConversationsLoading = before.conversations.isEmpty(),
@@ -2139,7 +2175,12 @@ private suspend fun restoreSupabaseSession() {
                 )
 
                 try {
-                    runCatching { supabaseService.setMyPresence(true) }
+                    // Presence is independent of feed content and should never
+                    // sit in front of the first ranked-post request.
+                    viewModelScope.launch(Dispatchers.IO) {
+                        runCatching { supabaseService.setMyPresence(true) }
+                            .onFailure { Log.w(TAG, "Presence update failed", it) }
+                    }
                     val activityPulsePolicyRequest = async {
                         runCatching { supabaseService.fetchActivityPulsePolicy() }
                             .onFailure { Log.w(TAG, "Activity pulse policy fetch failed", it) }
@@ -2156,41 +2197,67 @@ private suspend fun restoreSupabaseSession() {
                         runCatching { postRepository.fetchFollowingFeed(limit = 30) }
                             .onFailure { Log.e(TAG, "Following feed fetch failed", it) }
                     }
+                    // Paint the primary For You lane as soon as its own request finishes.
+                    // Reels and Following continue loading in parallel without holding the first feed frame.
                     val postsResult = postsRequest.await()
+                    val afterPosts = _uiState.value
+                    val normalPosts = postsResult.getOrNull()
+                        ?.let { reconcileRefreshedFeed(afterPosts.posts, it) }
+                        ?: afterPosts.posts
+                    if (postsResult.isSuccess) lastSuccessfulSyncAt = SystemClock.elapsedRealtime()
+                    _uiState.value = afterPosts.copy(
+                        posts = normalPosts,
+                        hasMorePosts = postsResult.getOrNull()?.size?.let { it >= 30 } ?: afterPosts.hasMorePosts,
+                        isFeedLoading = false,
+                        isLiveSupabaseConnected = postsResult.isSuccess || afterPosts.isLiveSupabaseConnected,
+                        feedErrorMessage = if (postsResult.isFailure && normalPosts.isEmpty()) {
+                            "Posts couldn't load right now. Pull to retry."
+                        } else null
+                    )
+
                     val reelsResult = reelsRequest.await()
                     val followingResult = followingRequest.await()
                     val activityPulsePolicy = activityPulsePolicyRequest.await()
                         .getOrDefault(before.activityPulsePolicy)
-
-                    val normalPosts = postsResult.getOrNull()
-                        ?.let { reconcileRefreshedFeed(before.posts, it) }
-                        ?: before.posts
+                    val afterSecondaryLanes = _uiState.value
                     val fetchedReels = reelsResult.getOrNull()
-                        ?.let { reconcileRefreshedFeed(before.reels, it) }
-                        ?: before.reels
+                        ?.let { reconcileRefreshedFeed(afterSecondaryLanes.reels, it) }
+                        ?: afterSecondaryLanes.reels
                     val fetchedFollowing = followingResult.getOrNull()
-                        ?.let { reconcileFollowingChronologicalPage(before.followingPosts, it, 30, FeedPost::id) }
-                        ?: before.followingPosts
+                        ?.let {
+                            reconcileFollowingChronologicalPage(
+                                afterSecondaryLanes.followingPosts, it, 30, FeedPost::id
+                            )
+                        }
+                        ?: afterSecondaryLanes.followingPosts
                     val feedSucceeded = postsResult.isSuccess || reelsResult.isSuccess
                     if (feedSucceeded) lastSuccessfulSyncAt = SystemClock.elapsedRealtime()
 
-                    _uiState.value = _uiState.value.copy(
-                        posts = normalPosts,
+                    _uiState.value = afterSecondaryLanes.copy(
+                        // Keep the live primary-lane state: interactions may have happened
+                        // while secondary lanes were still loading.
+                        posts = afterSecondaryLanes.posts,
                         followingPosts = fetchedFollowing,
                         followingRefreshRevision = if (
                             followingResult.isSuccess &&
-                            before.followingPosts.any { older ->
+                            afterSecondaryLanes.followingPosts.any { older ->
                                 fetchedFollowing.none { it.id == older.id }
                             }
-                        ) before.followingRefreshRevision + 1 else before.followingRefreshRevision,
+                        ) afterSecondaryLanes.followingRefreshRevision + 1
+                        else afterSecondaryLanes.followingRefreshRevision,
                         reels = fetchedReels,
-                        hasMorePosts = postsResult.getOrNull()?.size?.let { it >= 30 } ?: before.hasMorePosts,
-                        hasMoreFollowingPosts = followingResult.getOrNull()?.size?.let { it >= 30 } ?: before.hasMoreFollowingPosts,
-                        hasMoreReels = reelsResult.getOrNull()?.size?.let { it >= 30 } ?: before.hasMoreReels,
+                        hasMorePosts = postsResult.getOrNull()?.size?.let { it >= 30 }
+                            ?: afterSecondaryLanes.hasMorePosts,
+                        hasMoreFollowingPosts = followingResult.getOrNull()?.size?.let { it >= 30 }
+                            ?: afterSecondaryLanes.hasMoreFollowingPosts,
+                        hasMoreReels = reelsResult.getOrNull()?.size?.let { it >= 30 }
+                            ?: afterSecondaryLanes.hasMoreReels,
+                        isFeedLoading = false,
+                        isLoadingFollowing = false,
+                        isLoadingReels = false,
                         isLiveSupabaseConnected = feedSucceeded,
                         activityPulsePolicy = activityPulsePolicy,
-                        isFeedLoading = false,
-                        feedErrorMessage = if (postsResult.isFailure && normalPosts.isEmpty()) {
+                        feedErrorMessage = if (postsResult.isFailure && afterSecondaryLanes.posts.isEmpty()) {
                             "Posts couldn't load right now. Pull to retry."
                         } else if (!feedSucceeded) {
                             "Couldn't update your feed. Check your connection and try again."
@@ -2203,7 +2270,11 @@ private suspend fun restoreSupabaseSession() {
                     if (feedSucceeded) {
                         cacheWriteMutex.withLock {
                             runCatching {
-                                offlineContentStore.replaceFeed(normalPosts, fetchedReels, _uiState.value.myProfile.username)
+                                offlineContentStore.replaceFeed(
+                                    _uiState.value.posts,
+                                    fetchedReels,
+                                    _uiState.value.myProfile.username
+                                )
                             }.onFailure { Log.w(TAG, "Feed cache update failed", it) }
                         }
                     }
@@ -2433,6 +2504,8 @@ private suspend fun restoreSupabaseSession() {
                 } finally {
                     _uiState.value = _uiState.value.copy(
                         isFeedLoading = false,
+                        isLoadingReels = false,
+                        isLoadingFollowing = false,
                         isRefreshingContent = false,
                         isSyncingContent = false,
                         isConversationsLoading = false,
@@ -7064,9 +7137,9 @@ private suspend fun restoreSupabaseSession() {
                     persistExtendedCache()
                 }
             }
-            is RealtimeEvent.FeedPostEvent -> viewModelScope.launch {
-                val current = _uiState.value
+            is RealtimeEvent.FeedPostEvent -> {
                 if (event.eventType.equals("DELETE", ignoreCase = true)) {
+                    val current = _uiState.value
                     _uiState.value = current.copy(
                         posts = current.posts.filterNot { it.id == event.postId },
                         followingPosts = current.followingPosts.filterNot { it.id == event.postId },
@@ -7074,13 +7147,30 @@ private suspend fun restoreSupabaseSession() {
                         hiddenFeedPostIds = current.hiddenFeedPostIds + event.postId
                     )
                     persistCurrentFeed()
-                    return@launch
+                } else {
+                    realtimeFeedRefreshRequests.trySend(Unit)
                 }
+            }
+        }
+    }
 
-                // Timeouts are independent for the For You and Following lanes.
-                // Preserve cached lists and do not cancel this realtime handler
-                // on ordinary HTTP/SQL failures. Keep coroutine cancellation intact.
-                val fresh = try {
+    /**
+     * Reconcile feed changes from a coalesced realtime notification.
+     * Keep cached rows on errors and never apply a response to a different account.
+     */
+    private suspend fun refreshFeedsFromRealtime() {
+        val start = _uiState.value
+        if (start.destination != AppDestination.MAIN ||
+            start.selectedTab != MainTab.HOME ||
+            start.feedSubTab !in 0..1 ||
+            !start.isOnline ||
+            start.myProfile.id.isBlank()
+        ) return
+        val accountId = start.myProfile.id
+
+        val (fresh, following) = coroutineScope {
+            val rankedRequest = async {
+                try {
                     postRepository.fetchFeed()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -7088,7 +7178,9 @@ private suspend fun restoreSupabaseSession() {
                     Log.w(TAG, "Realtime ranked refresh failed; retaining cached posts", error)
                     emptyList()
                 }
-                val following = try {
+            }
+            val followingRequest = async {
+                try {
                     postRepository.fetchFollowingFeed(limit = 30)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -7096,29 +7188,36 @@ private suspend fun restoreSupabaseSession() {
                     Log.w(TAG, "Realtime Following refresh failed; retaining cached posts", error)
                     emptyList()
                 }
-                val latest = _uiState.value
-                val muted = latest.mutedUsers
-
-                if (fresh.isNotEmpty() || following.isNotEmpty()) {
-                    val freshPosts = fresh.filter {
-                        it.videoUrl.isNullOrBlank() &&
-                            !it.isReel &&
-                            it.author.lowercase() !in muted
-                    }
-                    val freshReels = fresh.filter {
-                        !it.videoUrl.isNullOrBlank() &&
-                            it.author.lowercase() !in muted
-                    }
-                    _uiState.value = latest.copy(
-                        posts = if (freshPosts.isNotEmpty()) reconcileRefreshedFeed(latest.posts, freshPosts) else latest.posts,
-                        followingPosts = if (following.isNotEmpty())
-                reconcileFollowingChronologicalPage(latest.followingPosts, following, 30, FeedPost::id)
-                else latest.followingPosts,
-                        reels = if (freshReels.isNotEmpty()) reconcileRefreshedFeed(latest.reels, freshReels) else latest.reels
-                    )
-                    persistCurrentFeed()
-                }
             }
+            rankedRequest.await() to followingRequest.await()
+        }
+
+        val latest = _uiState.value
+        if (latest.myProfile.id != accountId ||
+            latest.destination != AppDestination.MAIN ||
+            latest.selectedTab != MainTab.HOME ||
+            latest.feedSubTab !in 0..1
+        ) return
+
+        val muted = latest.mutedUsers
+        if (fresh.isNotEmpty() || following.isNotEmpty()) {
+            val freshPosts = fresh.filter {
+                it.videoUrl.isNullOrBlank() &&
+                    !it.isReel &&
+                    it.author.lowercase() !in muted
+            }
+            val freshReels = fresh.filter {
+                !it.videoUrl.isNullOrBlank() &&
+                    it.author.lowercase() !in muted
+            }
+            _uiState.value = latest.copy(
+                posts = if (freshPosts.isNotEmpty()) reconcileRefreshedFeed(latest.posts, freshPosts) else latest.posts,
+                followingPosts = if (following.isNotEmpty()) {
+                    reconcileFollowingChronologicalPage(latest.followingPosts, following, 30, FeedPost::id)
+                } else latest.followingPosts,
+                reels = if (freshReels.isNotEmpty()) reconcileRefreshedFeed(latest.reels, freshReels) else latest.reels
+            )
+            persistCurrentFeed()
         }
     }
 
