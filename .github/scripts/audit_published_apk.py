@@ -9,15 +9,13 @@ import tempfile
 import time
 import urllib.request
 
-from publish_verified_apk import metadata, verify_apk, verify_web_pack
+from publish_verified_apk import metadata, verify_apk
 from blink_delta import check_delta_assets
 
 EXPECTED_ASSETS = {
     "Blink-latest.apk",
     "Blink-latest.apk.sha256",
     "release-info.txt",
-    "blink-life-web.zip",
-    "blink-life-web.zip.sha256",
 }
 PUBLIC_METADATA_URL = (
     "https://github.com/Glimmar-code/Blinkng/releases/latest/download/release-info.txt"
@@ -82,17 +80,10 @@ def inspect_download(directory, release):
         if names != EXPECTED_ASSETS | {"deltas.txt"} | {row[2] for row in rows}:
             raise ValueError("The downloaded release contains an unexpected asset set")
     verify_apk(folder / "Blink-latest.apk", expected_apk)
-    verify_web_pack(folder / "blink-life-web.zip", info["gamePackSha256"])
-    if (folder / "blink-life-web.zip").stat().st_size != int(info["gamePackSize"]):
-        raise ValueError("Published optional game pack size mismatch")
     if (folder / "Blink-latest.apk.sha256").read_text() != (
         expected_apk + "  Blink-latest.apk\n"
     ):
         raise ValueError("Published APK checksum file mismatch")
-    if (folder / "blink-life-web.zip.sha256").read_text() != (
-        info["gamePackSha256"] + "  blink-life-web.zip\n"
-    ):
-        raise ValueError("Published optional game checksum file mismatch")
     return info
 
 
@@ -142,8 +133,6 @@ def audit(repository, expected_tag=""):
             "--pattern", "Blink-latest.apk",
             "--pattern", "Blink-latest.apk.sha256",
             "--pattern", "release-info.txt",
-            "--pattern", "blink-life-web.zip",
-            "--pattern", "blink-life-web.zip.sha256",
             "--pattern", "deltas.txt",
             "--pattern", "delta-*.bdp",
         )

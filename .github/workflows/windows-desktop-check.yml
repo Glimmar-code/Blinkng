@@ -113,10 +113,6 @@ jobs:
         with:
           gradle-version: '8.12.1'
 
-      - name: Stage pinned Godot 4.3 native Windows runtime
-        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
-        shell: pwsh
-        run: pwsh -NoProfile -File scripts/setup_godot_43_windows.ps1
       - name: Download WiX toolset with transient CDN retry
         if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
         shell: pwsh
@@ -240,17 +236,6 @@ jobs:
             ${{ runner.temp }}/blink-reference-stderr.log
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Verify native Godot assets in Windows installer build
-        if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'
-        shell: pwsh
-        run: |
-          $base = 'desktopApp/build/nativeResources/windows/blink-life'
-          foreach ($file in @('BlinkLife.exe', 'game/project.godot', 'game/scenes/main.tscn', 'game/scripts/world.gd')) {
-            if (-not (Test-Path (Join-Path $base $file))) {
-              throw "BLINK LIFE Windows asset missing: $file"
-            }
-          }
 
       - name: Upload Windows installers
         if: needs.scope.outputs.windows == 'true' && steps.reuse.outputs.reuse != 'true'

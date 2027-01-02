@@ -61,17 +61,6 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/update_apk_provider_paths" />
         </provider>
-        <!-- Isolated WebGL game viewer: optional files never load when BLINK starts. -->
-        <activity android:name=".game.BlinkLifeWebActivity"
-            android:exported="false"
-            android:process=":blink_life_web"
-            android:screenOrientation="sensorLandscape" />
-        <receiver android:name=".game.BlinkLifeGameDownloadReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
-            </intent-filter>
-        </receiver>
         <activity android:name=".BlinkStoreActivity" android:exported="false" android:theme="@style/Theme.MyApplication" />
         <activity android:name=".BlinkDropsActivity" android:exported="false" android:theme="@style/Theme.MyApplication" />
         <activity android:name=".ProfessionalCenterActivity" android:exported="false" android:theme="@style/Theme.MyApplication" />

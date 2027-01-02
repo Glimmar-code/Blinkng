@@ -42,7 +42,6 @@ REQUIRED_STEPS = {
     "windows": (
         "Compile and test desktop app",
         "Build Windows EXE and MSI",
-        "Verify native Godot assets in Windows installer build",
     ),
 }
 JOB_NAME = {"android": "validate", "windows": "windows-build"}
@@ -52,8 +51,8 @@ DIGEST_LABEL = "BLINK verified {scope} input sha256 {digest}"
 # Include every known source, test, asset, build tool, and backend contract
 # that could affect compiled code. Anything unknown or policy-sensitive
 # conservatively invalidates reuse; only known unrelated categories are safe.
-COMMON_PREFIXES = ("shared/", "game3d/", "gradle/", "supabase/")
-ANDROID_PREFIXES = ("app/", "blinkLifeFeature/", ".github/scripts/")
+COMMON_PREFIXES = ("shared/", "gradle/", "supabase/")
+ANDROID_PREFIXES = ("app/", ".github/scripts/")
 WINDOWS_PREFIXES = ("desktopApp/", ".github/scripts/")
 COMMON_ROOTS = {
     "build.gradle.kts", "settings.gradle.kts", "gradle.properties",
@@ -84,7 +83,6 @@ ANDROID_SCRIPTS = {
 }
 WINDOWS_SCRIPTS = {
     "scripts/check_windows_parity.py",
-    "scripts/build_blink_life_web_pack.sh",
 }
 # Explicitly known *unrelated* CI workflow families. Any new workflow
 # defaults to affected until evaluated, rather than silently weakening tests.

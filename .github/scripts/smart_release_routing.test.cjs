@@ -10,7 +10,7 @@ const test = require('node:test');
 const signed = fs.readFileSync('.github/workflows/signed-release.yml', 'utf8');
 const publish = fs.readFileSync('.github/workflows/publish-latest-apk.yml', 'utf8');
 const requiredAndroid = [
-  'app/**', 'shared/**', 'blinkLifeFeature/**', 'game3d/**', 'gradle/**',
+  'app/**', 'shared/**', 'gradle/**',
   'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties',
   'gradlew', 'gradlew.bat', 'scripts/sync_android_launcher_assets.py',
   '.github/workflows/signed-release.yml',

@@ -2,7 +2,6 @@ package com.example
 
 import android.app.Application
 import android.content.Context
-import com.google.android.play.core.splitcompat.SplitCompat
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -43,34 +42,8 @@ class BlinkApplication : Application(), ImageLoaderFactory {
         }
     }
 
-    override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(base)
-        // Make on-demand game splits accessible, including in the isolated Godot process.
-        SplitCompat.install(this)
-    }
-
     override fun onCreate() {
         super.onCreate()
-
-        // Native Godot uses a separate :blink_life process. Never run BLINK
-        // social app initialization, Firebase, calls or workers in that process.
-        val processName = if (android.os.Build.VERSION.SDK_INT >= 28) {
-            getProcessName()
-        } else {
-            val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
-            manager.runningAppProcesses?.firstOrNull {
-                it.pid == android.os.Process.myPid()
-            }?.processName
-        }
-        if (processName?.endsWith(":blink_life") == true) return
-        if (processName?.endsWith(":blink_life_web") == true) {
-            // A WebView hosted in another process must never share Chromium data-dir
-            // with BLINK's normal web/auth screens (Android 9+ requirement).
-            if (android.os.Build.VERSION.SDK_INT >= 28) {
-                android.webkit.WebView.setDataDirectorySuffix("blink_life_web")
-            }
-            return // Game crash/renderer must not initialize BLINK social workers.
-        }
 
         // Apply Blink's 120 Hz-class preference to every Activity before its UI is created.
         startOptionalService("refresh rate") { HighRefreshRateController.install(this) }

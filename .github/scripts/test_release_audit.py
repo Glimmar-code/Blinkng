@@ -24,12 +24,7 @@ class PublishedReleaseAuditTests(unittest.TestCase):
         with zipfile.ZipFile(self.apk, "w") as archive:
             for path in ("AndroidManifest.xml", "classes.dex", "resources.arsc"):
                 archive.writestr(path, b"test")
-        self.pack = self.folder / "blink-life-web.zip"
-        with zipfile.ZipFile(self.pack, "w") as archive:
-            for path in ("index.html", "index.js", "index.wasm", "index.pck"):
-                archive.writestr(path, b"test")
         self.apk_hash = hashlib.sha256(self.apk.read_bytes()).hexdigest()
-        self.pack_hash = hashlib.sha256(self.pack.read_bytes()).hexdigest()
         self.info = self.folder / "release-info.txt"
         self.info.write_text(
             f"applicationId=com.aistudio.blink.appvtwo\n"
@@ -37,14 +32,9 @@ class PublishedReleaseAuditTests(unittest.TestCase):
             f"commit={self.commit}\nproductionSource=main\n"
             f"signingCertificateSha256={'a' * 64}\n"
             f"apkSha256={self.apk_hash}\n"
-            f"gamePackSha256={self.pack_hash}\n"
-            f"gamePackSize={self.pack.stat().st_size}\n"
         )
         (self.folder / "Blink-latest.apk.sha256").write_text(
             f"{self.apk_hash}  Blink-latest.apk\n"
-        )
-        (self.folder / "blink-life-web.zip.sha256").write_text(
-            f"{self.pack_hash}  blink-life-web.zip\n"
         )
 
     def test_valid_published_artifacts(self):
@@ -69,11 +59,6 @@ class PublishedReleaseAuditTests(unittest.TestCase):
     def test_tampered_checksum_manifest_is_blocked(self):
         (self.folder / "Blink-latest.apk.sha256").write_text("fake\n")
         with self.assertRaisesRegex(ValueError, "checksum file"):
-            auditor.inspect_download(self.folder, self.release)
-
-    def test_tampered_game_archive_is_blocked(self):
-        self.pack.write_bytes(self.pack.read_bytes() + b"extra")
-        with self.assertRaisesRegex(ValueError, "Game pack SHA-256 mismatch"):
             auditor.inspect_download(self.folder, self.release)
 
     def test_extra_asset_or_missing_asset_is_blocked(self):

@@ -17,19 +17,14 @@ on:
     paths:
       - 'app/**'
       - 'shared/**'
-      - 'blinkLifeFeature/**'
-      - 'game3d/**'
       - 'gradle/**'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'gradlew'
       - 'gradlew.bat'
-      - 'scripts/build_blink_life_web_pack.sh'
-      - 'scripts/setup_godot_43_web.sh'
       - 'scripts/sync_android_launcher_assets.py'
       - '.github/scripts/restore_google_services.sh'
-      - '.github/scripts/build_full_website_apk.sh'
       - '.github/workflows/signed-release.yml'
       # Publication-security updates must be exercised through a fresh signed build.
       - '.github/scripts/publish_verified_apk.py'
@@ -233,18 +228,6 @@ jobs:
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "Building Blink $VERSION_NAME (versionCode $VERSION_CODE)"
 
-      - name: Install Godot 4.3 Web exporter
-        run: bash scripts/setup_godot_43_web.sh
-
-      - name: Export optional BLINK LIFE Web game package
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash scripts/build_blink_life_web_pack.sh
-          GAME_SHA="$(sha256sum app/build/outputs/publish/blink-life-web.zip | awk '{print $1}')"
-          echo "BLINK_LIFE_WEB_SHA256=$GAME_SHA" >> "$GITHUB_ENV"
-          echo "Optional BLINK LIFE archive ready; exact hash embedded into the signed APK."
-
       - name: Build signed production APK and AAB
         env:
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -260,7 +243,7 @@ jobs:
           gradle :app:assembleRelease --stacktrace --no-daemon
           gradle :app:bundlePlayStoreRelease --stacktrace --no-daemon
 
-      - name: Verify website APK excludes native Godot (no secondary install)
+      - name: Verify release packages exclude retired 3D game
         shell: bash
         run: |
           set -euo pipefail
@@ -269,13 +252,13 @@ jobs:
           test -s "$APK"
           test -s "$AAB"
           unzip -Z1 "$APK" > "$RUNNER_TEMP/blink-website-files.txt"
-          if grep -E '(^|/)libgodot_android\.so$|(^|/)project\.godot$|(^|/)scenes/main\.tscn$' "$RUNNER_TEMP/blink-website-files.txt"; then
-            echo "::error::Website APK unexpectedly contains the 3D engine or game scenes."
-            exit 1
-          fi
           unzip -Z1 "$AAB" > "$RUNNER_TEMP/blink-play-bundle-files.txt"
-          grep -Fxq blinkLifeFeature/manifest/AndroidManifest.xml "$RUNNER_TEMP/blink-play-bundle-files.txt"
-          grep -Fxq blinkLifeFeature/assets/project.godot "$RUNNER_TEMP/blink-play-bundle-files.txt"
+          for forbidden in 'libgodot_android.so' 'project.godot' 'blinkLifeFeature/manifest/AndroidManifest.xml'; do
+            if grep -F "$forbidden" "$RUNNER_TEMP/blink-website-files.txt" "$RUNNER_TEMP/blink-play-bundle-files.txt"; then
+              echo "::error::Retired BLINK LIFE game artifact found in a production package: $forbidden"
+              exit 1
+            fi
+          done
 
           # Website APK may use the user-approved package installer; the Play AAB must not.
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
@@ -292,20 +275,13 @@ jobs:
             echo "::error::Play Store manifest still requests restricted REQUEST_INSTALL_PACKAGES."
             exit 1
           fi
-          # Fail closed: publishing the old ~345 MB universal APK would break Option B.
-          # The optional game is published separately, never silently fused into Blink.
           APK_BYTES="$(stat -c %s "$APK")"
-          PACK_BYTES="$(stat -c %s app/build/outputs/publish/blink-life-web.zip)"
           if [ "$APK_BYTES" -gt 100000000 ]; then
             echo "::error::Website APK is $APK_BYTES bytes (target: below 100 MB). Refusing oversized release."
             exit 1
           fi
-          if [ "$PACK_BYTES" -lt 1 ] || [ "$PACK_BYTES" -gt 167772160 ]; then
-            echo "::error::Optional game pack exceeds the app's 160 MiB download limit."
-            exit 1
-          fi
-          echo "PASS: lightweight website APK, Google Play AAB keeps on-demand native game."
-          du -h "$APK" app/build/outputs/publish/blink-life-web.zip
+          echo "PASS: production packages contain no BLINK LIFE 3D game."
+          du -h "$APK" "$AAB"
 
       - name: Verify embedded source revision
         shell: bash
@@ -318,10 +294,6 @@ jobs:
           fi
           grep -F "BUILD_COMMIT_SHA = \"$GITHUB_SHA\"" "$BUILD_CONFIG" >/dev/null || {
             echo "::error::The release does not embed its exact Git source revision."
-            exit 1
-          }
-          grep -F "BLINK_LIFE_WEB_SHA256 = \"$BLINK_LIFE_WEB_SHA256\"" "$BUILD_CONFIG" >/dev/null || {
-            echo "::error::The signed APK does not pin its matching optional game archive."
             exit 1
           }
           echo "Embedded source revision verified: $GITHUB_SHA"
@@ -423,8 +395,6 @@ jobs:
           signingCertificateSha1=$RELEASE_CERT_SHA1
           signingCertificateSha256=$RELEASE_CERT_SHA256
           apkSha256=$APK_SHA256
-          gamePackSha256=$BLINK_LIFE_WEB_SHA256
-          gamePackSize=$(stat -c %s app/build/outputs/publish/blink-life-web.zip)
           EOF
 
       - name: Upload signed release files
@@ -437,5 +407,3 @@ jobs:
             app/build/outputs/apk/release/*.apk
             app/build/outputs/bundle/playStoreRelease/*.aab
             app/build/outputs/publish/release-info.txt
-            app/build/outputs/publish/blink-life-web.zip
-            app/build/outputs/publish/blink-life-web.zip.sha256

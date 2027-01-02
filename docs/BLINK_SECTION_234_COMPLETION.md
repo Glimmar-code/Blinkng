@@ -1,8 +1,8 @@
-# BLINK completion: Sections 2, 3 and 4 (BLINK LIFE excluded)
+# BLINK completion: Sections 2, 3 and 4
 
 **Scope authorized by owner:** Complete the unfinished functionality and
 verification listed under Sections **2, 3 and 4** of the 2026-10-27
-conversation audit, **excluding BLINK LIFE 3D** and the three independently
+conversation audit, **with BLINK LIFE 3D retired** and the three independently
 managed pull requests described below. Do not equate a merged PR with an
 operational or released feature. Preserve newer main behavior.
 
