@@ -130,7 +130,7 @@ async function allFiles(github, number) {
 // A batch made through a connected account can automatically trigger PR /
 // push workflows. GITHUB_TOKEN-created batches cannot, so dispatch only when
 // no run already exists for the exact candidate SHA. This avoids performing
-// the same Android/Windows/release smoke work twice on identical code.
+// the same Android/release smoke work twice on identical code.
 async function existingWorkflowRun(github, workflow_id, branch, sha) {
   const {data} = await github.rest.actions.listWorkflowRuns({
     ...repoArgs, workflow_id, branch, per_page: 100
