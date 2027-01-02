@@ -1070,7 +1070,7 @@ private fun BlinkWeatherItem() {
         }
     }
 
-    fun refreshWeather() {
+    fun refreshWeather(forceRefresh: Boolean = false) {
         if (!BlinkLocationClient.hasCoarsePermission(context)) {
             message = "Allow approximate location to show local weather."
             return
@@ -1085,7 +1085,7 @@ private fun BlinkWeatherItem() {
                     return@launch
                 }
             BlinkItemPreferences.saveWeatherLocation(context, location.latitude, location.longitude)
-            repository.fetch(location.latitude, location.longitude)
+            repository.fetch(location.latitude, location.longitude, forceRefresh = forceRefresh)
                 .onSuccess {
                     snapshot = it
                     loading = false
@@ -1105,7 +1105,7 @@ private fun BlinkWeatherItem() {
             BlinkItemPreferences.setWeatherEnabled(context, true)
             enabled = true
             requestWeatherNotificationsIfNeeded()
-            refreshWeather()
+            refreshWeather(forceRefresh = true)
         } else {
             message = "Weather stays off until approximate location is allowed."
         }
@@ -1193,7 +1193,7 @@ private fun BlinkWeatherItem() {
                         BlinkItemPreferences.setWeatherEnabled(context, true)
                         enabled = true
                         requestWeatherNotificationsIfNeeded()
-                        refreshWeather()
+                        refreshWeather(forceRefresh = true)
                     } else {
                         locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                     }
@@ -1267,7 +1267,7 @@ private fun BlinkWeatherItem() {
 
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { refreshWeather() }, enabled = enabled && !loading) {
+                TextButton(onClick = { refreshWeather(forceRefresh = true) }, enabled = enabled && !loading) {
                     if (loading) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
