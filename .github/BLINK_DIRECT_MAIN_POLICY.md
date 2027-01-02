@@ -7,7 +7,7 @@ Do **not** push unverified changes to main or create new work on the retired
 1. Create a short-lived `feature/*`, `fix/*` or `chore/*` branch **from
    the current main commit**. Preserve all newer production behavior.
 2. Open a PR directly into `main`. Do not bypass the required branch rules:
-   `validate`, `migration-safety`, `guard`, `windows-build` and `parity`.
+   `validate`, `migration-safety`, `guard`, and `integrity`.
 3. Repair failed checks on the feature branch and rerun them. Never certify an
    older commit as evidence for the latest head. Require staging and real-device
    evidence when the change touches those areas.

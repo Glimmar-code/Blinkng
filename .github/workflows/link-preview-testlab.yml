@@ -9,7 +9,6 @@ on:
       - 'web/styles.css'
       - 'shared/src/main/kotlin/com/blinkng/shared/BlinkRichLinks.kt'
       - 'app/src/main/java/com/example/ui/components/BlinkRichLinkPreview.kt'
-      - 'desktopApp/src/main/kotlin/com/blinkng/desktop/ui/DesktopRichLinkPreview.kt'
       - 'supabase/functions/link-metadata/**'
       - 'supabase/functions/share-preview/**'
       - 'scripts/test-rich-link-contract.mjs'

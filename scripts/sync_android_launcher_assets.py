@@ -73,7 +73,6 @@ def verify_current_approved_assets() -> None:
         "app/src/main/res/drawable/blink_logo_foreground.png",
         "web/blink-logo-v2.png",
         "web/blink-logo.png",
-        "desktopApp/src/main/resources/blink-logo.png",
     ):
         if required not in verified:
             out_of_sync.append(required + " (missing from catalogue)")

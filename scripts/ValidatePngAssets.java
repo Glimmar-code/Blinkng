@@ -27,7 +27,6 @@ public final class ValidatePngAssets {
         List<Path> assets = new ArrayList<>();
         for (String relativeRoot : List.of(
             "app/src/main/res",
-            "desktopApp/src/main/resources",
             "web"
         )) {
             Path assetRoot = repositoryRoot.resolve(relativeRoot);

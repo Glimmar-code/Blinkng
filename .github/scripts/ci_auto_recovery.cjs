@@ -14,7 +14,6 @@ const CHECKS = new Set([
   'Android quality gate',
   'Android runtime smoke',
   'Android release smoke test',
-  'Windows desktop quality gate',
   'APK delivery integrity',
   'Web Parity Testlab Gate',
   'Supabase safety gate',

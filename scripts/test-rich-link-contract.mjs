@@ -28,16 +28,13 @@ test('web rich preview uses inert text and never injects remote metadata HTML', 
   ]) assert.ok(app.includes(marker), marker);
 });
 
-test('Android and Windows share one URL recognition policy', () => {
+test('Android uses the shared URL recognition policy', () => {
   const shared = read('shared/src/main/kotlin/com/blinkng/shared/BlinkRichLinks.kt');
   assert.match(shared, /object BlinkRichLinks/);
   assert.match(shared, /rawUserInfo != null/);
   assert.match(read('app/src/main/java/com/example/ui/components/BlinkRichLinkPreview.kt'),
     /BlinkRichLinks\.all\(text\)/);
-  assert.match(read('desktopApp/src/main/kotlin/com/blinkng/desktop/ui/DesktopRichLinkPreview.kt'),
-    /BlinkRichLinks\.all\(text\)/);
 });
-
 test('private Android chat preview preference still gates metadata', () => {
   const messages = read('app/src/main/java/com/example/ui/screens/PremiumMessagesScreen.kt');
   assert.match(messages, /if \(allowLinkPreviews && !message\.imageViewOnce && !message\.deletedForEveryone\) \{/);

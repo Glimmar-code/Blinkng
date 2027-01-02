@@ -6,7 +6,7 @@ The previous BLINK APK included all Godot 4.3 native engine libraries and the 3D
 ## Delivery architecture
 - `app`: the ordinary BLINK social feed/reels/market/chat and a small BLINK LIFE **Download & Play** / **Game Storage** card. It depends on Google Play Feature Delivery, not Godot.
 - `blinkLifeFeature`: `com.android.dynamic-feature`, `dist:on-demand`, Godot engine, scene assets, and isolated Android `BlinkLifeGodotActivity`.
-- `game3d`: shared Godot scenes and scripts for both Android and Windows; staged into the optional Android feature during its build. The game executable is never fetched as loose unverified native code from a third-party URL.
+- `game3d`: Godot scenes and scripts staged into the optional Android feature during its build. The game executable is never fetched as loose unverified native code from a third-party URL.
 - On first tap: show real download progress, cancel/retry, confirm large transfer if Play requests it, then launch game.
 - On repeat taps: launch installed game without redownloading the full game.
 - Game Storage: user can request Google Play **deferred uninstall** of the module without deleting BLINK social data. Uninstall may finish after an app restart.
@@ -33,4 +33,3 @@ A bare development `assembleDebug` or `assembleRelease` output is **base-only** 
 - Play Store installs must not silently preload game. Fused standalone website APK intentionally embeds game but still initializes the renderer only after Play.
 - Exact optimized size reported after Play splits, not based only on source AAB size.
 - Online dedicated server, optional ticket Edge Function, encrypted public transport, accounts, moderation and scalable persistent multiplayer are separate **not-yet-deployed** concerns.
-- Windows desktop continues to package its native Godot runtime as before.

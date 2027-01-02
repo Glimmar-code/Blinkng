@@ -70,10 +70,6 @@ for name,n in {"blink-logo.png":512,"blink-logo-v2.png":512,"apple-touch-icon.pn
     save(f"web/{name}",(n,n))
 ico=ROOT/"web/favicon.ico"
 image.save(ico,format="ICO",sizes=[(16,16),(32,32),(48,48),(64,64),(256,256)])
-for name,sizes in [("BLINK.ico",(16,24,32,48,64,128,256))]:
-    target=ROOT/"desktopApp/src/main/resources"/name
-    image.save(target,format="ICO",sizes=[(n,n) for n in sizes])
-save("desktopApp/src/main/resources/blink-logo.png",(512,512))
 
 # iOS, store artwork, widget and marketing/library assets.
 save("ios/BLINKiOS/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",(1024,1024))
@@ -88,7 +84,7 @@ for group,sizes in {"ui":(24,32,48,64,72,96,128,200,256,400,512),
                     "game":(64,128,256,512),
                     "app_store":(512,1024),
                     "ios":(60,120,180),
-                    "windows":(16,24,32,40,44,48,64,96,128,150,256,310,512)}.items():
+                    }.items():
     for n in sizes:
         save(f"branding/approved/exports/{group}/BLINK-{n}.png",(n,n))
 for dest,dim in (("web/og-blink.png",(1200,630)),

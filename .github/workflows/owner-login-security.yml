@@ -6,7 +6,6 @@ on:
     paths:
       - 'supabase/functions/username-login/**'
       - 'app/src/main/java/com/example/data/repository/AuthRepository.kt'
-      - 'desktopApp/src/main/kotlin/com/blinkng/desktop/data/DesktopSupabaseClient.kt'
       - 'web/app.js'
       - '.github/workflows/owner-login-security.yml'
   push:
@@ -14,7 +13,6 @@ on:
     paths:
       - 'supabase/functions/username-login/**'
       - 'app/src/main/java/com/example/data/repository/AuthRepository.kt'
-      - 'desktopApp/src/main/kotlin/com/blinkng/desktop/data/DesktopSupabaseClient.kt'
       - 'web/app.js'
 
 concurrency:

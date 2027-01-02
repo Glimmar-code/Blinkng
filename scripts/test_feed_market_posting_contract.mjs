@@ -48,16 +48,13 @@ assert.ok(composer.includes('if(restricted)throw new Error(restricted)'),'Do not
 
 const shared=readFileSync('shared/src/main/kotlin/com/blinkng/shared/BlinkPostGrowthTips.kt','utf8');
 const android=readFileSync('app/src/main/java/com/example/viewmodel/BlinkViewModel.kt','utf8');
-const desktop=readFileSync('desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt','utf8');
-assert.ok(shared.includes('fun marketOnlyReason('),'Android and Windows must share the same business rule');
+assert.ok(shared.includes('fun marketOnlyReason('),'Android must use the shared business rule');
 assert.ok(android.includes('fun schedulePost(post: FeedPost') && android.includes('marketOnlyReason('),
   'Scheduled and immediate Android posts must be checked');
-assert.ok(desktop.includes('BlinkPostGrowthTips.marketOnlyReason('),
-  'Windows must check Market-only posts');
 
 const sql=readFileSync('docs/integration/marketplace-feed-server-policy-staging-20261025.sql','utf8');
 for(const marker of ['before insert or update of category, text, caption, alt_text, is_sponsored, ad_label, ad_cta',
   'feed_route_product_ads_trigger','BLINK_AD_REQUIRES_SERVER_APPROVAL','BLINK_MARKET_LISTING_ONLY']){
   assert.ok(sql.includes(marker),`Missing staging database protection: ${marker}`);
 }
-console.log('PASS BLINK Market-only Feed posting contracts (web, Android, Windows, staging SQL)');
+console.log('PASS BLINK Market-only Feed posting contracts (web, Android, staging SQL)');

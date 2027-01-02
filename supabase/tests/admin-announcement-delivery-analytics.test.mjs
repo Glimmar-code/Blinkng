@@ -51,14 +51,6 @@ const screen = fs.readFileSync(
   new URL('../../app/src/main/java/com/example/ui/screens/BlinkAdminAnnouncementManagerScreen.kt', import.meta.url),
   'utf8'
 );
-const desktopService = fs.readFileSync(
-  new URL('../../desktopApp/src/main/kotlin/com/blinkng/desktop/data/DesktopRpcActions.kt', import.meta.url),
-  'utf8'
-);
-const desktopScreen = fs.readFileSync(
-  new URL('../../desktopApp/src/main/kotlin/com/blinkng/desktop/ui/DesktopAdminAnnouncementManager.kt', import.meta.url),
-  'utf8'
-);
 
 test('admin announcement manager loads and displays server-backed aggregate analytics', () => {
   assert.match(service, /admin_announcement_delivery_analytics/);
@@ -70,10 +62,6 @@ test('admin announcement manager loads and displays server-backed aggregate anal
   assert.match(screen, /Push processing/);
   assert.match(screen, /Legacy record:/);
   assert.match(screen, /not a confirmed handset receipt/i);
-  assert.match(desktopService, /admin_announcement_delivery_analytics/);
-  assert.match(desktopScreen, /Recent delivery analytics/);
-  assert.match(desktopScreen, /notification_tracking_available/);
-  assert.match(desktopScreen, /not a confirmed handset receipt/i);
 });
 
 

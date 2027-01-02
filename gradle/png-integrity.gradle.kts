@@ -11,7 +11,6 @@ val blinkRepositoryRoot = generateSequence(rootProject.projectDir) { it.parentFi
 val blinkPngValidator = File(blinkRepositoryRoot, "scripts/ValidatePngAssets.java")
 val blinkPngAssets = fileTree(blinkRepositoryRoot) {
     include("app/src/main/res/**/*.png")
-    include("desktopApp/src/main/resources/**/*.png")
     include("web/**/*.png")
 }
 

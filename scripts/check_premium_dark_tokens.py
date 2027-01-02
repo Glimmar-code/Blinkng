@@ -35,12 +35,6 @@ def main() -> None:
     require("app/src/main/java/com/example/ui/theme/BlinkDarkTheme.kt",
             "surfaceContainerLowest = DarkBackground",
             "surfaceContainerHigh = DarkSurfaceHighest")
-    require("desktopApp/src/main/kotlin/com/blinkng/desktop/ui/BlinkDesktopTheme.kt",
-            "surfaceContainerLowest = Color(BlinkDesignTokens.Dark.Background)")
-    require("desktopApp/src/main/kotlin/com/blinkng/desktop/DesktopShell.kt",
-            "BlinkDesktopTheme(appearance = appState.settings?.theme)")
-    forbid("desktopApp/src/main/kotlin/com/blinkng/desktop/DesktopShell.kt",
-           "private val BlinkDarkColors", "private val BlinkBackground = Color(0x")
     require("app/src/main/java/com/example/ui/components/BlinkPremiumComponents.kt",
             "PremiumDark.CardOverlayAlpha", "PremiumDark.SubtleBorderAlpha",
             "PremiumDark.ButtonCornerRadius")
@@ -59,8 +53,6 @@ def main() -> None:
     require("app/src/main/java/com/example/ui/components/BlinkAiSheet.kt",
             "val authDark = MaterialTheme.colorScheme.background == Color.Black",
             "BlinkDesignTokens.Brand.PrimaryBright")
-    require("desktopApp/src/main/kotlin/com/blinkng/desktop/ui/DesktopBlinkAiHome.kt",
-            "val authDark = MaterialTheme.colorScheme.background == Color.Black")
     require("app/src/main/java/com/example/AdminControlCenterActivity.kt",
             "MaterialTheme.colorScheme.surfaceContainer")
     forbid("app/src/main/java/com/example/AdminControlCenterActivity.kt",
@@ -80,7 +72,7 @@ def main() -> None:
            "import com.example.ui.theme.FeedElevatedSurface",
            "import com.example.ui.theme.FeedTextPrimary",
            "import com.example.ui.theme.FeedTextSecondary")
-    print("PASS: BLINK Auth-inspired dark surface/brand contracts hold across Android and Windows.")
+    print("PASS: BLINK Auth-inspired dark surface/brand contracts hold across Android.")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,6 @@ const load = path => readFileSync(new URL('../../' + path, import.meta.url), 'ut
 const android = load('app/src/main/java/com/example/ui/components/BlinkContactDiscoveryCard.kt');
 const connect = load('app/src/main/java/com/example/ui/screens/ConnectSection.kt');
 const notifications = load('app/src/main/java/com/example/ui/screens/ActivityScreen.kt');
-const windows = load('desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt');
 const edge = load('supabase/functions/blink-contact-discovery/index.ts');
 const sql = load('supabase/migrations/20261027002000_private_contact_discovery.sql');
 const integration = load('supabase/tests/run-contact-discovery-integration.mjs');
@@ -20,11 +19,10 @@ test('Connect exposes opt-in Find Friends and actionable account suggestions', (
   assert.match(android, /Delete synced contacts/);
 });
 
-test('Windows and Android have no SMS controls and feature gate matching', () => {
-  for (const ui of [windows, android]) {
+test('Android has no SMS controls and uses the matching feature gate', () => {
+  for (const ui of [android]) {
     assert.doesNotMatch(ui, /Send SMS code|Six-digit SMS code|Text\("Verify phone"\)/);
   }
-  assert.match(windows, /contactMutualReady/);
   assert.match(android, /mutualMatchingReady && serviceReady/);
   assert.match(edge, /match_policy: matchPolicy/);
 });

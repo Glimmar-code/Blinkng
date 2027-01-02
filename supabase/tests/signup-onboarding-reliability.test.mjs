@@ -8,9 +8,6 @@ const forms = source('app/src/main/java/com/example/ui/screens/BlinkAuthReferenc
 const onboarding = source('app/src/main/java/com/example/ui/screens/AccountOnboardingScreen.kt');
 const vm = source('app/src/main/java/com/example/viewmodel/BlinkViewModel.kt');
 const service = source('app/src/main/java/com/example/data/supabase/SupabaseService.kt');
-const desktopState = source('desktopApp/src/main/kotlin/com/blinkng/desktop/DesktopAppState.kt');
-const desktopClient = source('desktopApp/src/main/kotlin/com/blinkng/desktop/data/DesktopSupabaseClient.kt');
-const desktopUi = source('desktopApp/src/main/kotlin/com/blinkng/desktop/ui/OnboardingScreen.kt');
 
 test('signup permits deferring university and locks both submit paths until completion', () => {
   assert.doesNotMatch(forms, /university\.isBlank\(\)\s*->/);
@@ -57,26 +54,9 @@ test('a failed avatar upload can be skipped without uploading again', () => {
   assert.match(onboarding, /Remove picture and skip/);
 });
 
-test('both clients restore owner-only birthday data instead of substituting blanks on outages', () => {
+test('Android restores owner-only birthday data instead of substituting blanks on outages', () => {
   assert.match(onboarding, /birthDate = .*fetchMyPrivateBirthDate\(\)/);
   assert.match(onboarding, /birthdayValid &&\s*privateBirthdayLoaded/);
   assert.match(onboarding, /Retry loading birthday/);
   assert.match(service, /profile_private_details\?user_id=eq\.\$\{encodeValue\(uid\)\}&select=birth_date/);
-  assert.match(desktopClient, /if \(userId == ownId\) parsed\.copy\(birthDate = fetchMyPrivateBirthDate\(\)\)/);
-  assert.match(desktopClient, /profile_private_details\?user_id=eq\.\$\{encode\(userId\)\}&select=birth_date/);
-});
-
-test('Windows uses optional private phone saving, no SMS, and shared strict basics validation', () => {
-  assert.doesNotMatch(desktopUi, /Send SMS code|phoneVerified|phoneCodeSent|requestOnboardingPhoneCode/);
-  assert.match(desktopUi, /Phone number \(optional\)/);
-  assert.match(desktopUi, /Birthday \(required\)/);
-  assert.match(desktopUi, /BlinkOnboardingPolicy\.basicsValidationMessage/);
-  const basics = desktopState.split('suspend fun saveOnboardingBasics(')[1].split('suspend fun saveOnboardingInterests(')[0];
-  assert.match(basics, /basicsValidationMessage/);
-  assert.ok(basics.indexOf('client.savePrivateBirthDate') < basics.indexOf('client.saveMyProfilePhone'));
-  assert.ok(basics.indexOf('client.saveMyProfilePhone') < basics.indexOf('client.saveOnboardingProfile'));
-  assert.match(desktopClient, /phone = row\.optNullableString\("phone"\)/);
-  const profileParser = desktopClient.split('private fun parseProfile(')[1].split('\n    private fun ')[0];
-  assert.equal((profileParser.match(/^\s*phone =/gm) || []).length, 1, 'phone is passed exactly once');
-  assert.match(desktopClient, /JSONObject\(\)\.put\("phone", number\)\.put\("phone_visibility", "PRIVATE"\)/);
 });

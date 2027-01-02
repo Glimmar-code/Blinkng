@@ -16,7 +16,7 @@ const requiredAndroid = [
   '.github/workflows/signed-release.yml',
   '.github/scripts/publish_verified_apk.py'
 ];
-const excludedRemote = ['web/**', 'supabase/**', 'desktopApp/**', 'docs/**'];
+const excludedRemote = ['web/**', 'supabase/**', 'docs/**'];
 function signedPaths() {
   const match = signed.match(/\n    paths:\n([\s\S]*?)\npermissions:/);
   assert.ok(match, 'Signed release must use push path filters');

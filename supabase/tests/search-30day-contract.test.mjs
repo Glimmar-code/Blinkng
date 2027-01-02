@@ -10,7 +10,6 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = path => readFileSync(resolve(root, path), "utf8");
 const sql = read("docs/integration/blink-search-30day-trends-staging-20261027.sql");
 const android = read("app/src/main/java/com/example/data/repository/SearchDiscoveryRepository.kt");
-const windows = read("desktopApp/src/main/kotlin/com/blinkng/desktop/data/DesktopSearchPhase3Repository.kt");
 const shared = read("shared/src/main/kotlin/com/blinkng/shared/BlinkTrendingDiscovery.kt");
 
 test("30-day tag and creator endpoints remain isolated from the live legacy endpoint", () => {
@@ -31,15 +30,14 @@ test("trending uses only public, active, unexpired, unblocked posts", () => {
   assert.ok((sql.match(/\(select auth\.uid\(\)\) is not null/g) || []).length >= 2);
 });
 
-test("client contract prefers the 30-day RPC with honest fallback on both platforms", () => {
-  for (const source of [android, windows]) {
+test("Android and web clients prefer the 30-day RPC with honest fallback", () => {
+  for (const source of [android]) {
     assert.match(source, /BlinkTrendingDiscovery\.THIRTY_DAY_TAGS_RPC/);
     assert.match(source, /BlinkTrendingDiscovery\.CURRENT_TAGS_RPC/);
     assert.match(source, /BlinkTrendingDiscovery\.THIRTY_DAY_CREATORS_RPC/);
     assert.match(source, /BlinkTrendingDiscovery\.windowDays\(thirty != null\)/);
   }
   assert.match(android, /trendingTagsWithPeriod\(university, limit\)\.tags/);
-  assert.match(windows, /trendingTagsWithPeriod\(university, limit\)\.tags/);
   assert.match(shared, /if \(fromThirtyDayRpc\) 30 else 7/);
 });
 

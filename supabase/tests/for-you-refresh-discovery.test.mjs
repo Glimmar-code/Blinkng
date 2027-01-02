@@ -5,7 +5,6 @@ import test from "node:test";
 
 const migration = readFileSync(new URL("../migrations/20261115120000_for_you_refresh_discovery_v2.sql", import.meta.url), "utf8");
 const android = readFileSync(new URL("../../app/src/main/java/com/example/data/supabase/SupabaseService.kt", import.meta.url), "utf8");
-const windows = readFileSync(new URL("../../desktopApp/src/main/kotlin/com/blinkng/desktop/data/DesktopSupabaseClient.kt", import.meta.url), "utf8");
 const web = readFileSync(new URL("../../web/app.js", import.meta.url), "utf8");
 const webDiscovery = readFileSync(new URL("../../web/discovery.js", import.meta.url), "utf8");
 
@@ -33,10 +32,8 @@ test("refresh twice returns new posts before previously served impressions", () 
   assert.notDeepEqual(first, second, "a fresh request seed must perturb equal-score ordering");
   assert.match(migration, /hashtextextended\(c\.id::text\|\|':'\|\|c\.seed::text,0\)/);
   assert.match(android, /java\.util\.UUID\.randomUUID\(\)/);
-  assert.match(windows, /UUID\.randomUUID\(\)/);
   assert.match(webDiscovery, /crypto\?\.randomUUID\?\.\(\)/);
   assert.match(android, /get_for_you_feed_page/);
-  assert.match(windows, /get_for_you_feed_page/);
   assert.match(webDiscovery, /get_for_you_feed_page/);
   assert.match(web, /BlinkFeedRecommendation\.fetchPage/);
 });
@@ -107,12 +104,10 @@ test("impressions, qualified views, Reel watch time and view counters are server
   assert.match(migration, /sum\(pv\.weighted_view_count\)/);
   assert.match(migration, /baseline_view_count/);
   assert.match(android, /record_feed_impressions/);
-  assert.match(windows, /record_feed_impressions/);
   assert.match(webDiscovery, /record_feed_impressions/);
 });
 
 test("all platform feed refresh requests bypass client cache", () => {
   assert.match(android, /Cache-Control", "no-cache, no-store/);
-  assert.match(windows, /Cache-Control", "no-cache, no-store/);
   assert.match(web, /cache:'no-store'/);
 });

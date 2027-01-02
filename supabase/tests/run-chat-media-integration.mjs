@@ -18,12 +18,12 @@ const collectMime = value => new Set([...value.matchAll(/"((?:image|video|audio|
 const clientTypes = collectMime(mimeSource);
 const serverTypes = collectMime(sqlMimeSource);
 assert.ok(clientTypes.size >= 20, 'An incomplete MIME allowlist is not acceptable');
-assert.deepEqual([...serverTypes].sort(), [...clientTypes].sort(), 'Storage MIME allowlist must equal Android/Windows shared policy');
+assert.deepEqual([...serverTypes].sort(), [...clientTypes].sort(), 'Storage MIME allowlist must equal Android shared policy');
 assert.ok(!serverTypes.has('application/octet-stream'), 'Reject unrestricted binary uploads');
 assert.ok(source.includes('VIDEO("video", 80L * 1024 * 1024'), 'Bucket ceiling must match max video size');
 assert.ok(migration.includes('file_size_limit=83886080'), 'Missing server-side 80 MiB ceiling');
 assert.ok(migration.includes('BLINK_MESSAGE_MEDIA_BUCKET_CONSTRAINTS_MISSING'), 'Missing post-migration assertions');
-console.log('PASS shared Android/Windows MIME and private bucket contract');
+console.log('PASS shared Android MIME and private bucket contract');
 const db = new PGlite();
 try {
  for (const path of [

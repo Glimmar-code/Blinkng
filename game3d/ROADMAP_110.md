@@ -9,7 +9,7 @@
 - Multiplayer LAN preview is **not** an Internet social network. Unauthenticated nicknames must not masquerade as verified BLINK accounts.
 - No real-money payments, wagering, gambling, cashout or BLINK Coins in the prototype; all Game Cash is fictional and nonredeemable.
 - Homes and vehicles are permission-based. Default invitation policies must be restrictive, with blocking/reporting and abuse safeguards before public launch.
-- Android and Windows run the same Godot scene. Production promotion requires both platforms, multiplayer load tests, low-memory testing, staging and consent controls.
+- Android run the same Godot scene. Production promotion requires both platforms, multiplayer load tests, low-memory testing, staging and consent controls.
 
 ## Feature tracking
 
@@ -159,17 +159,17 @@ Tracked: **109 requests**. The features are not 110 production-ready deliverable
 
 ## Technical milestones and acceptance gates
 
-1. **Current Testlab: local social proof.** 2 devices on one trusted Wi-Fi host/join, nameplates, positions, emote and ephemeral chat. Guest enters a demo home only after owner approval. Passenger boards only after driver approval. Players disconnect without affecting BLINK. Run Android/Windows headless smoke + manual two-device testing.
+1. **Current Testlab: local social proof.** 2 devices on one trusted Wi-Fi host/join, nameplates, positions, emote and ephemeral chat. Guest enters a demo home only after owner approval. Passenger boards only after driver approval. Players disconnect without affecting BLINK. Run Android headless smoke + manual two-device testing.
 2. **Identity and safety:** BLINK account-bound character, user ID, blocked-users integration, friend-only invitations, per-room capacity, rate limits and audited report actions. Staging migration and RLS tests before production.
 3. **Internet multiplayer:** Dedicated authoritative servers (not a user's phone as a public server), region-aware rooms, server reconciliation, validated navigation, proximity interest management, reconnect/session tokens, match invites and monitoring.
 4. **Persistence and economy:** Server-owned virtual account, item inventory, property tenancy, transaction history and rollback-aware migrations. Game Cash never redeemable; prohibit client-awarded balances.
-5. **World/content:** Original optimized assets, interiors, vehicles, collisions, schools, shops, activities, outfits, animations and day/night. Stage on-device profiling on Redmi-class phones and Windows.
+5. **World/content:** Original optimized assets, interiors, vehicles, collisions, schools, shops, activities, outfits, animations and day/night. Stage on-device profiling on Redmi-class phones.
 6. **Moderation:** Abuse reporting, chat filtering, anti-spam, contact preference and restricted community voice before any unrestricted public launch.
 7. **Scale:** Soak/load tests, snapshot replication, region/world shards, latency/drop/rejoin simulations, disaster recovery, cost monitoring, device-level battery/memory benchmarks and staged rollouts.
 
 ## Manual validation still required
 
-- Two Android phones on the same trusted Wi-Fi; Windows/Android LAN compatibility test. Confirm host/join, movement, nameplates, chat and disconnect.
+- Two Android phones on the same trusted Wi-Fi; Android LAN compatibility test. Confirm host/join, movement, nameplates, chat and disconnect.
 - Verify guest cannot teleport to unapproved home; ride request cannot board without approval; players outside normal bounds are rejected.
 - Run 30-minute on-device battery/memory/heat evaluation; test background/resume, app main screens and no-game startup.
-- Confirm Android and Windows production packaging is reliable, signing is valid and login/ad/message features continue working.
+- Confirm Android production packaging is reliable, signing is valid and login/ad/message features continue working.
