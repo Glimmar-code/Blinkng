@@ -16,8 +16,10 @@ operational or released feature. Preserve newer main behavior.
   not merge its branch.
 - **PR #566:** GitHub Actions manual management. Do not change workflow triggers,
   permissions, scheduled workers, CI ownership or that PR's branch.
-- **BLINK LIFE 3D:** excluded by the owner. No game-engine/asset/map/multiplayer
-  changes in this consolidation.
+- **BLINK LIFE 3D:** retired at the owner's request. Its Godot game assets, optional
+  Android module, launchers, server-ticket source, release packaging and game-only
+  CI workflows have been removed. General Games/quiz, points, coins, rewards and
+  leaderboards remain separate and preserved.
 
 These tasks are being handled separately by the owner. Changes in unrelated
 areas must preserve their work rather than silently replace or absorb it.

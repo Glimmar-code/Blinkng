@@ -2,6 +2,8 @@ package com.example
 
 import android.app.Application
 import android.content.Context
+import android.os.Environment
+import java.io.File
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -27,6 +29,37 @@ import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
 class BlinkApplication : Application(), ImageLoaderFactory {
+    /**
+     * Remove files and pending downloads left by the retired optional BLINK LIFE 3D game.
+     * This only touches game-specific app storage; user photos, messages and other media remain intact.
+     */
+    private fun removeRetiredBlinkLifeData() {
+        val migrations = getSharedPreferences("blink_retired_feature_migrations", Context.MODE_PRIVATE)
+        if (migrations.getBoolean("blink_life_cleanup_v1", false)) return
+
+        val gamePreferences = getSharedPreferences("blink_life_web_delivery", Context.MODE_PRIVATE)
+        val downloadId = gamePreferences.getLong("download_id", -1L)
+        if (downloadId >= 0L) {
+            runCatching {
+                (getSystemService(Context.DOWNLOAD_SERVICE) as? android.app.DownloadManager)
+                    ?.remove(downloadId)
+            }
+        }
+        gamePreferences.edit().clear().apply()
+
+        listOf("blink_life_web", "blink_life_web_backup", "blink_life_web_stage")
+            .forEach { File(filesDir, it).deleteRecursively() }
+        getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            ?.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("blink-life-") && it.name.endsWith(".zip") }
+            ?.forEach { it.delete() }
+
+        runCatching {
+            WorkManager.getInstance(this).cancelUniqueWork("blink_life_verify_download")
+        }
+        migrations.edit().putBoolean("blink_life_cleanup_v1", true).apply()
+    }
+
     // Non-essential services must not prevent the main BLINK feed from starting.
     // Do not catch fatal JVM errors (including OutOfMemoryError).
     private fun startOptionalService(name: String, start: () -> Unit) {
@@ -44,6 +77,8 @@ class BlinkApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+
+        startOptionalService("retired BLINK LIFE cleanup") { removeRetiredBlinkLifeData() }
 
         // Apply Blink's 120 Hz-class preference to every Activity before its UI is created.
         startOptionalService("refresh rate") { HighRefreshRateController.install(this) }
