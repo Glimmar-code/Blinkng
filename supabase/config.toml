@@ -84,11 +84,11 @@ verify_jwt = false
 [functions.blink-web]
 verify_jwt = false
 
-# Anonymous browser metric aggregation is disabled by default in Edge.
-# It is additionally gated by BLINK_SITE_ANALYTICS_ENABLED=true and a
-# server-only service key; PostgreSQL enforces global anti-spam caps.
+# Public website analytics is paused. Require JWT at the gateway so anonymous
+# browsers and bots cannot execute this endpoint. Re-enable only after a fresh
+# usage review and explicit owner approval.
 [functions.blink-site-analytics]
-verify_jwt = false
+verify_jwt = true
 
 # AdMob authenticates this public webhook with Google's ECDSA signature, not a
 # Supabase user JWT. The handler rejects invalid signatures before any write.

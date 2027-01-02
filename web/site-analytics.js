@@ -4,7 +4,7 @@
  */
 (() => {
   'use strict';
-  const ENABLED = true; // Owner-authorized production activation (18 Oct 2026).
+  const ENABLED = false; // Temporarily paused to reduce Supabase Edge Function invocations.
   if(!ENABLED)return;
   // Preview builds, insecure local servers and third-party copies never contribute.
   if(location.protocol!=='https:' || location.hostname!=='blink.com.ng')return;

@@ -148,7 +148,6 @@ private val desktopDestinations = listOf(
     DesktopDestination("marketplace", "Marketplace", Icons.Rounded.Storefront),
     DesktopDestination("connect", "Contest", Icons.Rounded.EmojiEvents),
     DesktopDestination("people", "People discovery", Icons.Rounded.Groups),
-    DesktopDestination("communities", "Channels", Icons.Rounded.Groups),
     DesktopDestination("messages", "Messages", Icons.Rounded.Chat),
     DesktopDestination("games", "Games", Icons.Rounded.SportsEsports),
     DesktopDestination("leaderboard", "Leaderboard", Icons.Rounded.Leaderboard),
@@ -608,7 +607,6 @@ private fun AuthenticatedShell(
                         "reels" -> ReelsScreen(state)
                         "connect" -> BlinkDesktopContestScreen(state)
                         "people" -> ConnectScreen(state)
-                        "communities" -> com.blinkng.desktop.ui.DesktopCommunitiesScreen(state)
                         "messages" -> MessagesScreen(state)
                         "marketplace" -> MarketplaceScreen(state)
                         "games" -> GamesScreen(state)

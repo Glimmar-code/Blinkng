@@ -33,7 +33,7 @@ object BlinkFeatureCatalog {
     val all: List<BlinkFeatureSpec> = listOf(
         BlinkFeatureSpec(BlinkFeatureId.HOME, "Home", "Feed, stories and creation"),
         BlinkFeatureSpec(BlinkFeatureId.REELS, "Reels", "Short-form video"),
-        BlinkFeatureSpec(BlinkFeatureId.CONNECT, "Connect", "Campus matching and communities"),
+        BlinkFeatureSpec(BlinkFeatureId.CONNECT, "Connect", "Campus matching and student discovery"),
         BlinkFeatureSpec(BlinkFeatureId.MESSAGES, "Messages", "Chats, voice and video calls"),
         BlinkFeatureSpec(BlinkFeatureId.MARKETPLACE, "Marketplace", "Campus buying and selling"),
         BlinkFeatureSpec(BlinkFeatureId.GAMES, "Games", "Games, challenges and rewards"),

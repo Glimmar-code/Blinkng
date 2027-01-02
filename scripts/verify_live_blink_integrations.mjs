@@ -2,8 +2,8 @@
 /**
  * BLINK production public-integration smoke. Never signs into an account, handles
  * credentials, inspects private data, or accesses Google Search Console.
- * When BLINK_VERIFY_SYNTHETIC_ANALYTICS=1, submit exactly ONE anonymous test
- * page view. This will increment the approximate live metrics by one.
+ * Public website analytics is intentionally disabled during Supabase quota recovery;
+ * this smoke test does not submit synthetic analytics events.
  */
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -153,9 +153,9 @@ await check('Published assetlinks and Android package/certificate',async()=>{
    &&x.target?.package_name==='com.aistudio.blink.appvtwo'
    &&x.target?.sha256_cert_fingerprints?.includes('88:B4:18:51:36:2B:F2:BC:B2:60:58:91:49:3B:B4:1C:40:F3:23:31:84:DF:77:35:69:F8:7D:B9:03:C5:26:64')));
 });
-await check('Production analytics enabled only for public pages',async()=>{
+await check('Public website analytics is paused',async()=>{
  const {body}=await get('/site-analytics.js');
- assert.ok(body.includes('const ENABLED = true;'),'Production JS has stale inactive analytics');
+ assert.ok(body.includes('const ENABLED = false;'),'Production JS must keep analytics paused');
  assert.ok(body.includes("location.hostname!=='blink.com.ng'"));
  assert.ok(body.includes('navigator.globalPrivacyControl === true'));
  assert.ok(body.includes("navigator.doNotTrack === '1'"));
@@ -174,18 +174,8 @@ await check('Authentication provider public readiness (no sign-in)',async()=>{
  if(settings.external?.google!==true)throw new Error('Google provider is not enabled in Supabase Auth settings; enable it in Supabase Auth > Providers');
  console.log('PASS Google identity provider enabled (no real user login attempted)');
 });
-if(process.env.BLINK_VERIFY_SYNTHETIC_ANALYTICS==='1'){
- await check('One synthetic anonymous metric accepted by live Edge handler',async()=>{
-  const response=await fetch(supabase+'/functions/v1/blink-site-analytics',{
-   method:'POST',
-   headers:{Origin:site,'Content-Type':'application/json'},
-   body:JSON.stringify({page:'faq',kind:'view'}),
-   signal:AbortSignal.timeout(14000)
-  });
-  if(response.status!==204)throw new Error('Analytics backend returned HTTP '+response.status+', expected 204');
-  console.log('INFO One synthetic FAQ view was sent for deployment diagnostics; not a unique visitor.');
- });
-}
+// No synthetic analytics submissions are sent while the public endpoint is paused.
+
 // Advisory checks identify DNS/Cloudflare or Pages configuration that cannot
 // be repaired by changing GitHub's static files alone. Never claim they passed.
 const warnings=[];

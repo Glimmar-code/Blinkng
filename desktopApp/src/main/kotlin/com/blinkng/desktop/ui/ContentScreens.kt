@@ -2586,7 +2586,6 @@ private fun DesktopMarketSellerInsights(
 private fun DesktopConnectCampusOverview(
     campus: String,
     people: List<DesktopProfile>,
-    communities: List<com.blinkng.desktop.data.DesktopCommunity>,
     updates: List<DesktopFeedPost>,
     followingIds: Set<String>,
     onOpenStudents: () -> Unit,
@@ -2595,7 +2594,6 @@ private fun DesktopConnectCampusOverview(
     onLikePost: (String) -> Unit,
     onSavePost: (String) -> Unit,
 ) {
-    var showAllCommunities by remember(campus) { mutableStateOf(false) }
     var showAllUpdates by remember(campus) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2630,35 +2628,6 @@ private fun DesktopConnectCampusOverview(
                             fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (student.isOnline) Text("● Online", fontSize = 10.sp,
                             color = Color(BlinkDesignTokens.Semantic.Success))
-                    }
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Campus Channels", fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f))
-            TextButton(onClick = { showAllCommunities = !showAllCommunities }) {
-                Text(if (showAllCommunities) "Show less" else "See all ›")
-            }
-        }
-        if (communities.isEmpty()) {
-            Text("No public channels on this campus yet. Explore Channels in the sidebar.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                communities.take(if (showAllCommunities) 50 else 5).forEach { group ->
-                    Surface(
-                        modifier = Modifier.width(133.dp).height(114.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.Bottom) {
-                            Text(group.name, fontWeight = FontWeight.Black, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis)
-                            Text(group.category, fontSize = 11.sp, maxLines = 1,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
                     }
                 }
             }
@@ -2720,9 +2689,6 @@ private fun DesktopConnectCampusOverview(
 fun ConnectScreen(state: DesktopAppState) {
     var listings by remember { mutableStateOf<List<DesktopConnectListing>>(emptyList()) }
     var students by remember { mutableStateOf<List<DesktopProfile>>(emptyList()) }
-    var campusCommunities by remember(state.profile?.id) {
-        mutableStateOf<List<com.blinkng.desktop.data.DesktopCommunity>>(emptyList())
-    }
     var campusUpdates by remember(state.profile?.id) {
         mutableStateOf<List<DesktopFeedPost>>(emptyList())
     }
@@ -2853,7 +2819,6 @@ fun ConnectScreen(state: DesktopAppState) {
         val studentsResult = runCatching { state.client.fetchOnboardingSuggestions(100) }
         val followingResult = runCatching { state.client.fetchFollowingIds() }
         val inboxResult = runCatching { state.client.fetchConnectInbox() }
-        val communityResult = runCatching { state.client.fetchCommunities() }
         val postsResult = runCatching { state.client.fetchFeed(limit = 25) }
         val policyResult = runCatching { state.client.fetchActivityPulsePolicy() }
 
@@ -2864,9 +2829,6 @@ fun ConnectScreen(state: DesktopAppState) {
         directoryApplications = applicationsResult.getOrDefault(directoryApplications)
         students = studentsResult.getOrDefault(students).filterNot { it.id == state.profile?.id }
         val campus = state.profile?.university.orEmpty()
-        campusCommunities = communityResult.getOrDefault(campusCommunities)
-            .filter { it.visibility.equals("public", true) &&
-                (campus.isBlank() || it.university.equals(campus, true)) }
         campusUpdates = postsResult.getOrDefault(campusUpdates)
             .filter { post -> !post.isReel && post.videoUrl.isNullOrBlank() &&
                 (campus.isBlank() || students.any { student ->
@@ -2882,7 +2844,6 @@ fun ConnectScreen(state: DesktopAppState) {
             studentsResult.exceptionOrNull()?.let { "Student discovery" },
             followingResult.exceptionOrNull()?.let { "Following" },
             inboxResult.exceptionOrNull()?.let { "Connect inbox" },
-            communityResult.exceptionOrNull()?.let { "Campus channels" },
             postsResult.exceptionOrNull()?.let { "Campus posts" },
         ).takeIf { it.isNotEmpty() }?.joinToString(", ")
         loading = false
@@ -3102,7 +3063,6 @@ fun ConnectScreen(state: DesktopAppState) {
                     campus = myCampus,
                     people = if (myCampus.isBlank()) visibleStudents
                         else visibleStudents.filter { it.university.orEmpty().equals(myCampus, true) },
-                    communities = campusCommunities,
                     updates = campusUpdates,
                     followingIds = followingIds,
                     onOpenStudents = { selectedPane = 1 },
