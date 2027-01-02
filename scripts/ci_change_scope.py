@@ -15,8 +15,8 @@ BUILD_INPUTS = {
     "build.gradle.kts", "settings.gradle.kts", "gradle.properties",
     "gradlew", "gradlew.bat",
 }
-ANDROID_ROOTS = ("app/", "shared/", "blinkLifeFeature/", "game3d/", "gradle/")
-WINDOWS_ROOTS = ("desktopApp/", "shared/", "game3d/", "gradle/")
+ANDROID_ROOTS = ("app/", "shared/", "gradle/")
+WINDOWS_ROOTS = ("desktopApp/", "shared/", "gradle/")
 BACKEND_ROOTS = ("supabase/",)
 ANDROID_FILES = BUILD_INPUTS | {
     ".github/workflows/android-build-check.yml",
@@ -34,9 +34,6 @@ ANDROID_FILES = BUILD_INPUTS | {
     ".github/workflows/domain-integration-check.yml",
     ".github/workflows/release-smoke-test.yml",
     ".github/scripts/restore_google_services.sh",
-    ".github/scripts/build_full_website_apk.sh",
-    "scripts/build_blink_life_web_pack.sh",
-    "scripts/setup_godot_43_web.sh",
     "scripts/sync_android_launcher_assets.py",
 }
 WINDOWS_FILES = BUILD_INPUTS | {
@@ -45,7 +42,6 @@ WINDOWS_FILES = BUILD_INPUTS | {
     "scripts/test_ci_verified_reuse.py",
     "scripts/check_windows_parity.py",
     "scripts/check_premium_dark_tokens.py",
-    "scripts/setup_godot_43_windows.ps1",
     "platform-parity/changes.md",
 }
 BACKEND_FILES = {
@@ -116,7 +112,7 @@ def classify(paths: list[str] | None) -> dict[str, bool]:
     android = any(matches(p, ANDROID_ROOTS, ANDROID_FILES) for p in paths)
     windows = any(matches(p, WINDOWS_ROOTS, WINDOWS_FILES) for p in paths)
     backend = any(matches(p, BACKEND_ROOTS, BACKEND_FILES) for p in paths)
-    parity_roots = ("app/", "desktopApp/", "shared/", "game3d/", "gradle/")
+    parity_roots = ("app/", "desktopApp/", "shared/", "gradle/")
     parity_files = {
         "scripts/check_windows_parity.py", "scripts/check_premium_dark_tokens.py",
         "platform-parity/changes.md", ".github/workflows/windows-desktop-check.yml",

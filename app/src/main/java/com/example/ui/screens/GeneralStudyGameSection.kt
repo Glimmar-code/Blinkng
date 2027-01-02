@@ -64,7 +64,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import com.example.game.BlinkLifeDownloadCard
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -331,9 +330,6 @@ private fun CatalogPane(onOpenGeneralStudy: () -> Unit) {
                 }
             }
         }
-
-        Spacer(Modifier.height(18.dp))
-        BlinkLifeDownloadCard()
 
         Spacer(Modifier.height(18.dp))
         Surface(

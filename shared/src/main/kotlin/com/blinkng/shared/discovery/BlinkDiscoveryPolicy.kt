@@ -23,7 +23,7 @@ object BlinkDiscoveryPolicy {
         BlinkGuideStep("coins", "EARN BLINK COINS", "Explore the available rewards and missions in BLINK.", "Got it", earliestSessionMs = 90_000),
         BlinkGuideStep("connect", "MEET YOUR COMMUNITY", "Discover Connect and find people across campus.", "Open Connect", "connect", 120_000),
         BlinkGuideStep("market", "DISCOVER MARKET", "Explore products and services from BLINK members.", "Visit Market", "marketplace", 180_000),
-        BlinkGuideStep("games", "EXPLORE GAMES", "Discover games and optional BLINK LIFE experiences.", "View Games", "games", 240_000),
+        BlinkGuideStep("games", "EXPLORE GAMES", "Discover games and activities in BLINK.", "View Games", "games", 240_000),
     )
 
     const val MAX_PER_SESSION = 3

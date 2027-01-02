@@ -67,7 +67,7 @@ class TestInputScope(unittest.TestCase):
 
     def test_windows_packaging_invalidation(self):
         for path in ("desktopApp/src/main/kotlin/Chat.kt",
-                     "shared/src/Common.kt", "game3d/project.godot",
+                     "shared/src/Common.kt", "desktopApp/src/main/kotlin/com/blinkng/desktop/ui/ContentScreens.kt",
                      "scripts/check_windows_parity.py",
                      ".github/workflows/windows-desktop-check.yml"):
             with self.subTest(path=path):

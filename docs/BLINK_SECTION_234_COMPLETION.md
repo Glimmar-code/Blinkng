@@ -1,8 +1,8 @@
-# BLINK completion: Sections 2, 3 and 4 (BLINK LIFE excluded)
+# BLINK completion: Sections 2, 3 and 4
 
 **Scope authorized by owner:** Complete the unfinished functionality and
 verification listed under Sections **2, 3 and 4** of the 2026-10-27
-conversation audit, **excluding BLINK LIFE 3D** and the three independently
+conversation audit, **with BLINK LIFE 3D retired** and the three independently
 managed pull requests described below. Do not equate a merged PR with an
 operational or released feature. Preserve newer main behavior.
 
@@ -16,8 +16,10 @@ operational or released feature. Preserve newer main behavior.
   not merge its branch.
 - **PR #566:** GitHub Actions manual management. Do not change workflow triggers,
   permissions, scheduled workers, CI ownership or that PR's branch.
-- **BLINK LIFE 3D:** excluded by the owner. No game-engine/asset/map/multiplayer
-  changes in this consolidation.
+- **BLINK LIFE 3D:** retired at the owner's request. Its Godot game assets, optional
+  Android module, launchers, server-ticket source, release packaging and game-only
+  CI workflows have been removed. General Games/quiz, points, coins, rewards and
+  leaderboards remain separate and preserved.
 
 These tasks are being handled separately by the owner. Changes in unrelated
 areas must preserve their work rather than silently replace or absorb it.
