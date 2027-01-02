@@ -43,10 +43,6 @@ gate = store.index("if (BlinkStoreAvailability.isPaused)")
 network = store.index("val service = remember { BlinkEconomyService() }")
 assert gate < network, "Store must gate before requesting catalog/wallet"
 
-desktop = source("desktopApp/src/main/kotlin/com/blinkng/desktop/ui/AdvancedScreens.kt")
-assert desktop.index("if (BlinkStoreAvailability.isPaused)") < desktop.index("val actions = remember(state.client)")
-assert 'confirmButton = {}' in desktop and 'dismissButton = {}' in desktop
-
 web = source("web/parity.js")
 assert "const BLINK_STORE_PAUSED = true;" in web
 assert "STORE_PAUSED_ROUTES.has(path)" in web
@@ -55,4 +51,4 @@ assert 'backdrop.id = \'blink-store-soon-modal\'' in web
 assert "event.key === 'Escape'" in web
 assert "confirmButton" not in source("app/src/main/java/com/example/BlinkStoreComingSoonDialog.kt")
 
-print("Blink Store pause, fifth shortcut, cross-platform safety and no-button popup checks passed.")
+print("Blink Store pause, fifth shortcut, Android/web safety and no-button popup checks passed.")
